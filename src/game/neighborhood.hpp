@@ -7,6 +7,7 @@
 #include "posthouse.hpp"
 #include "press.hpp"
 #include "rainwell.hpp"
+#include "saltcut.hpp"
 namespace gs {
 
 enum class Place {Street, Habitats, Purifier, Substation, Causeway, Switchworks, Kilns};
@@ -151,7 +152,9 @@ struct Fabric : Borough {
         if(!far()&&rows>1){
             for(int side:{-1,1}){
                 V p=q+b.x*((.5f*w-.61f)*side);
-                block(p,{.94f,h-.14f,d+.64f},Kind::Masonry,panes?Bay:Steam,b);
+                // Seat the vertical frame inside its supporting balcony.
+                // Its bottom cap must clear the underside of the window bay.
+                block(p-Y*.043f,{.94f,h-.097f,d+.64f},Kind::Masonry,panes?Bay:Steam,b);
             }
             block(q+Y*(h-.52f),{w+.54f,.38f,d+.58f},Kind::Cornice,Bay,b);
         }
@@ -425,7 +428,7 @@ struct Fabric : Borough {
             V below=feet+along*((j-1)*6.74f);
             V peak=below+Y*(span+12.1f+j*4.66f)-cross*2.11f;
             if(far())continue;
-            conduit({peak,peak-cross*21.13f,below-cross*23.24f},.76f+j*.21f);
+            conduit({peak,peak-cross*21.13f,below-cross*23.24f-Y*.452f},.76f+j*.21f);
         }
         if(!broad()){
             V q=at-cross*2.21f+along*7.81f;
@@ -438,8 +441,7 @@ struct Fabric : Borough {
         }
     }
     void pierhead(bool depot){
-        bool station=ch.id==Cell{0,0,-2};
-        float rise=station?7.78f:rng2.range(6.f,16.f);
+        float rise=rng2.range(6.f,16.f);
         float width=depot?31.f:16.31f;
         float depth=depot?32.8f:23.3f;
         // Service houses and passenger concourses, open on all four sides.
@@ -462,9 +464,9 @@ struct Fabric : Borough {
         if(depot){
             // The relief plenum bleeds air through a broad grille. The
             // flow offsets weight, without firing a standing person upwards.
-            if(!broad()&&(station||land.model%3==1)){
-                V bleed=at+Y*.087f;
-                tube(bleed-Y*.3f,bleed,4.17f,Kind::Vent,Lift);
+            if(!broad()&&land.model%3==1){
+                V bleed=at+Y*.034f;
+                tube(bleed-Y*.42f,bleed,4.17f,Kind::Vent,Lift);
                 ch.fields.push_back({bleed,4.12f,7.41f,1});
                 for(float k:{-1.f,1.f}){
                     V p=at+axis*(k*4.38f);
@@ -513,24 +515,9 @@ struct Fabric : Borough {
             for(int end:{-1,1}){
                 float width=aisle(end<0?ch.id:ch.id+CZ,seed);
                 float farSeat=end*streetEdge(ch.id,end),near=farSeat-end*width;
-                auto grade=Fold::grade(ch.id,end);
-                int bend=Fold::turn(ch.id,end);
-                if(!bend){
+                if(!Fold::turn(ch.id,end)){
                     volume(x-.5f*w,x+.5f*w,near,farSeat,underside,street,Kind::Concrete,Avenue|Viaduct|(edge<0?Reverse:Plain));
-                }else{
-                    Road strip;
-                    strip.half=w*.5f;strip.thick=2.f;
-                    strip.marks=Avenue|Track;
-                    int n=broad()?2:6;
-                    float radius=width/grade.ratio;
-                    for(int i=0;i<=n;i++){
-                        float a=fabsf(grade.theta)*.5f*i/n;
-                        V center={x,street+bend*radius*(1.f-cosf(a)),near+end*radius*sinf(a)};
-                        strip.points.push_back({center,Basis::along(Z*end).turn(X,-end*bend*a)});
-                    }
-                    strip.finish();
-                    ch.roads.push_back(std::move(strip));
-                }
+                }else roundEdge(end,x,w*.5f,2.f,Avenue|Track);
             }
             if(land.empty){
                 float keel=edge*(40.f-.58f*w);
@@ -603,7 +590,11 @@ struct Fabric : Borough {
     Chunk make(bool connect=true){
         if(land.empty){serviceStreet();return std::move(ch);}
         bool town=home||yard(ch.id,seed)||land.place==Place::Street;
-        if(ch.id==-CX){
+        auto seam=SaltCut::measure(ch.id,seed);
+        if(seam){
+            serviceStreet();
+            SaltCut{{*this},seam}.make();
+        }else if(ch.id==-CX){
             ch.hub=at;
             Headgate{{*this}}.make();
         }else if(ch.id==CX-CZ){
@@ -646,7 +637,7 @@ struct Fabric : Borough {
                 default:break;
             }
         }
-        if(!wharf){
+        if(!wharf&&!seam){
             tramStop();
             if(ch.id!=CX-CZ)bank();
             if(ch.id==Cell{0,0,-9})waterTower();

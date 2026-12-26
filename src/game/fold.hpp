@@ -112,7 +112,9 @@ struct Fold {
         float s=bend*sinf(u),c=cosf(u);
         Basis axes{X,{0,c,s},{0,-s,c}};
         float r=wall-bend*span.y*a.y;
-        V point={0,bend*r*(1.f-c),-r*sinf(u)};
+        // The sag of a shallow arc is much smaller than its radius.
+        // Avoid cancellation at the join between two vertical quay walls.
+        V point={0,2.f*bend*r*sq(sinf(.5f*u)),-r*sinf(u)};
         return {point+axes.y*height,axes};
     }
 };

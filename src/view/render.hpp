@@ -166,6 +166,7 @@ struct Stream {
     std::vector<Placed<Site>> fans;
     std::vector<Placed<Hauler>> freight;
     std::vector<Placed<Scout>> scouts;
+    std::vector<Placed<Cutter>> cutters;
     std::vector<Placed<LiftCar>> lifts;
     std::vector<Placed<ParcelHoist>> sorters;
     Batch scratch;
@@ -175,7 +176,7 @@ struct Stream {
     float radius=0;
     int made=0,vertices=0,pending=0,live=0;
     void update(City &city,Lens cam,float aspect,float range,bool prime){
-        draws.clear();fans.clear();freight.clear();scouts.clear();lifts.clear();sorters.clear();order.clear();
+        draws.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();sorters.clear();order.clear();
         if(city.seed!=seed){seed=city.seed;tiles.clear();}
         Cell mid=Fold::nearest(city.origin,cam.p);
         V x=cam.right(),y=norm(cross(x,cam.dir));
@@ -248,6 +249,7 @@ struct Stream {
             if(tile.lod>3)continue;
             if(tile.lod<2){
                 const auto &ch=city.get(n.id);
+                for(auto& mill:ch.cutters)cutters.emplace_back(mill,n.pose);
                 for(auto& chain:ch.sorters)sorters.emplace_back(chain,n.pose);
                 for(auto& car:ch.lifts)lifts.emplace_back(car,n.pose);
                 if(ch.hasScout)scouts.emplace_back(makeScout(ch.hub,n.id,city.seed),n.pose);
@@ -420,6 +422,9 @@ struct Renderer {
         });
         for(auto &s:stream.lifts)place(s.pose,[&]{
             TransitArt{dynamic}.winch(s,travel,s.pose.local(camera.p));
+        });
+        for(auto &s:stream.cutters)place(s.pose,[&]{
+            TransitArt{dynamic}.miner(s,travel,s.pose.local(camera.p));
         });
         for(auto &s:stream.scouts)place(s.pose,[&]{
             Survey{dynamic}.draw(s,travel,s.pose.local(camera.p));

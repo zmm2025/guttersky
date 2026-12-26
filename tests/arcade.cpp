@@ -13,7 +13,7 @@ struct Circuit {
         r.p=goals[0]+Y*.002f;r.forward=norm(reject(goals[1]-goals[0],Y));
         game.city.refresh(r.p,true);
         ArcadeRun run;
-        for(int j=0;j<int(goals.size())*471;j++){
+        for(int j=0;j<int(goals.size())*720;j++){
             Input in=run.follow(game,base,goals,early);
             corner=run.corner;
             if(run.done)return true;
@@ -153,6 +153,60 @@ int main(){
         printf("updraft %.2f / %.2f to %.2f, contact %d kick %d %s\n",offset,maxY,r.p.y,r.grounded,drift,pass?"ok":"FAIL");
         failures+=!pass;
     }
+    // An old mine straddles the tracks. Follow a ridge over the cutting,
+    // both lower passages and the two different grades of cart ramp.
+    c.base=ArcadeRun::cutting;
+    auto ridge=std::to_array(ArcadeRun::salt);
+    run("ridge",ridge);
+    std::reverse(ridge.begin(),ridge.end());run("ridge east",ridge);
+    V underground[]={{0,-1,50.34f},{-.692f,-5.6f,-22.356f},{80.692f,-5.6f,-22.356f},{80.692f,-16,53.62f}};
+    run("cart",underground);
+    std::reverse(std::begin(underground),std::end(underground));run("cart return",underground);
+    V mezzanine[]={{14.031f,16.64f,51.49f},{14.031f,16.68f,23.41f},{65.969f,16.68f,23.41f},{65.969f,16.64f,53.27f}};
+    run("gallery",mezzanine);
+    std::reverse(std::begin(mezzanine),std::end(mezzanine));run("gallery return",mezzanine);
+    for(int sign:{-1,1}){
+        auto seam=SaltCut::measure({sign>0,0,-2},homeSeed);
+        float k=sign<0?seam.bay:1.61f-.78f*seam.bay;
+        V curve[]={{40+sign*25.084f,-5.6f,-23.68f},{40+sign*25.084f,-5.6f,-18.476f},
+            {40+sign*(25.084f+k*.5f),-.03f,-9.1255f},{40+sign*(25.084f+k),5.54f,.225f},
+            {40+sign*(25.084f+k*.5f),11.11f,9.5755f},{40+sign*25.084f,16.68f,18.926f},{40+sign*25.084f,16.68f,25.41f}};
+        run(sign<0?"west bow":"east bow",curve);
+    }
+    g.city.origin=c.base;
+    g.city.refresh({32,1,0},true);
+    weather({8.41f,3,7},true);weather({40,-15.1f,8},true);weather({65,15,3},true);
+    weather({40,42,7},false);weather({40,9,34.81f},false);
+    // Walk up from either approach, then stay aboard for two reversals.
+    c.base=ArcadeRun::cutting+CX;
+    g.city.origin=c.base;
+    g.city.refresh({6.5f,13,0},true);
+    if(g.city.cutters.size()!=1){printf("missing cutter\n");return 11;}
+    Cutter rig=g.city.cutters.front();
+    float yDock=rig.pivot.y;
+    V toDock[]={{-3.14f,-5.6f,23.07f},{-3.14f,yDock,-17.093f},{4.842f,yDock,-17.093f}};
+    run("quarry stairs",toDock);
+    std::reverse(std::begin(toDock),std::end(toDock));run("from dock",toDock);
+    V toStair[]={{-13.298f,16.68f,23.41f},{-5.824f,yDock,23.41f},{-5.824f,yDock,11.82f},{4.779f,yDock,11.82f}};
+    run("carriage",toStair);
+    std::reverse(std::begin(toStair),std::end(toStair));run("carriage out",toStair);
+    g.city.origin=c.base;r=Runner{};
+    g.haulTime=rig.period-rig.delay;
+    r.p=rig.at(g.haulTime)+Y*.005f;r.forward=-X;
+    g.city.refresh(r.p,true);
+    float deviation=0,maxS=0,maxAudio=0,lowAudio=1;
+    int slips=0;
+    for(int t=0;t<=2456;t++){
+        g.step({});g.events.sounds.clear();
+        V pos=rig.at(g.haulTime);
+        deviation=std::max(deviation,len(pos-r.p));
+        maxS=std::max(maxS,len(r.supportVelocity));
+        maxAudio=std::max(maxAudio,g.garden.cutter);
+        lowAudio=std::min(lowAudio,g.garden.cutter);
+        if(r.carrier!=rig.id||!r.grounded)slips++;
+    }
+    printf("cutter drift %.6f max %.2f m/s sound %.2f..%.2f slips %d\n",deviation,maxS,lowAudio,maxAudio,slips);
+    if(deviation>.052f||slips||maxS<4.25f||lowAudio<.29f||maxAudio<.917f||g.garden.salt<.98f)failures++;
     // Check the dispatch roof and loading lane with no privileged movement.
     g.restart(homeSeed);
     ArcadeRun corridor;

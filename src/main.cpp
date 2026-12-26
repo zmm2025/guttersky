@@ -55,20 +55,31 @@ struct Capture {
             audio.open(dir+"/capture.f32",std::ios::binary);
         }
     }
-    void save(int i,Mixer &mixer){
+    bool save(int i,Mixer &mixer){
         int count=48000/fps;
         if(mixer.loaded){
             samples.resize(2*count);mixer.mix(samples.data(),count);
-            if(audio)audio.write((char*)samples.data(),std::streamsize(samples.size()*sizeof(float)));
+            if(audio.is_open()){
+                audio.write((char*)samples.data(),std::streamsize(samples.size()*sizeof(float)));
+                if(!audio)return false;
+            }else if(video)return false;
         }
         bool still=!bench&&(!plates.empty()||frames<25||i==0||i==frames-1||i%(fps/2)==0||i==73||i==114||i==131);
         if(still||video){
             rlDrawRenderBatchActive();
             auto img=LoadImageFromScreen();
-            if(video&&rgba)rgba.write((const char*)img.data,std::streamsize(w*h*4));
-            if(still)ExportImage(img,TextFormat("%s/%s-%04d.png",dir.c_str(),take.c_str(),plates.empty()?i:0));
+            if(!img.data)return false;
+            if(video&&(img.width!=w||img.height!=h||img.format!=PIXELFORMAT_UNCOMPRESSED_R8G8B8A8)){
+                std::fprintf(stderr,"Readback %dx%d (%d), expected %dx%d RGBA\n",img.width,img.height,img.format,w,h);
+                UnloadImage(img);
+                return false;
+            }
+            if(video)rgba.write((const char*)img.data,std::streamsize(w*h*4));
+            bool ok=!still||ExportImage(img,TextFormat("%s/%s-%04d.png",dir.c_str(),take.c_str(),plates.empty()?i:0));
             UnloadImage(img);
+            if(!ok||(video&&!rgba))return false;
         }
+        return true;
     }
 };
 
@@ -111,6 +122,13 @@ struct App {
             if(cap.take=="crossarm"||cap.take=="wallstep"){
                 game.r.forward=RoofRun::approach(cap.take=="crossarm");
                 game.r.pitch=.118f;
+                pose=previous=game.r;
+            }
+            if(cap.take=="salt"){
+                game.city.origin=ArcadeRun::cutting;
+                game.r.p=ArcadeRun::salt[0]+Y*.002f;
+                game.r.forward=-X;
+                game.city.refresh(game.r.p,true);
                 pose=previous=game.r;
             }
             if(cap.take=="rainwell"){
@@ -252,6 +270,7 @@ struct App {
                     }
                     else if(cap.take=="crossarm"||cap.take=="wallstep")in=roof.input(game,cap.take=="crossarm");
                     else if(cap.take=="exchange"||cap.take=="rainwell")in=hall.input(game,cap.take=="rainwell");
+                    else if(cap.take=="salt")in=hall.follow(game,ArcadeRun::cutting,ArcadeRun::salt,2.41f);
                     else if(cap.take=="print")in=hall.follow(game,{},ArcadeRun::printWorks,2.41f);
                     else if(cap.take=="garden")in=gardens.input(game);
                     else if(cap.take=="waters")in=spill.input(game);
@@ -340,7 +359,11 @@ inline int run(Capture &cap,Bundle& files){
         }
         BeginDrawing();ClearBackground(BLACK);
         app.paint(dt);
-        if(cap.test)cap.save(frame,app.mixer);
+        if(cap.test&&!cap.save(frame,app.mixer)){
+            EndDrawing();
+            std::fprintf(stderr,"Could not save frame %d\n",frame);
+            return 5;
+        }
         auto ready=cap.bench?GetTime():0.;
         EndDrawing();
         if(cap.test&&frame>=5){
@@ -400,6 +423,10 @@ int main(int argc,char** argv){
                               (FLAG_WINDOW_RESIZABLE|FLAG_WINDOW_ALWAYS_RUN));
     InitWindow(cap.w,cap.h,"Guttersky");
     if(!IsWindowReady())return 3;
+    // The desktop work area can constrain the initial client rectangle,
+    // even on a hidden window. Set the capture surface after creation.
+    if(cap.test&&(GetScreenWidth()!=cap.w||GetScreenHeight()!=cap.h))
+        SetWindowSize(cap.w,cap.h);
     SetExitKey(KEY_NULL);
     if(!cap.test)SetWindowMinSize(800,450);
     int rc=run(cap,files);

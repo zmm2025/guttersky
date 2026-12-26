@@ -37,10 +37,10 @@ struct Sample {
 struct Mixer {
     static constexpr int hz=48000;
     enum Id:int {Foot=0,Grid=10,Land=20,Glove=23,Skid=25,Air=28,Click=29,
-                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Clasp,Snap=Clasp+6,Silt=Snap+6,Brook,Leaves,Splash,Conveyor=Splash+6,Ratchet,Letters,Spray,Tide,Rollers,Last};
+                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Clasp,Snap=Clasp+6,Silt=Snap+6,Brook,Leaves,Splash,Conveyor=Splash+6,Ratchet,Letters,Spray,Tide,Rollers,Brine,Cutting,Last};
     std::array<Sample,Last> samples;
     struct Voice { int id=-1;double pos=0;float pitch=1,gain=0,pan=0;float start=0,end=0,fade=0; };
-    std::array<Voice,40> voices{};
+    std::array<Voice,42> voices{};
     struct Mix {float master=.7f,fx=.85f,music=.62f,rush=0,air=0,yard=0,quiet=1,duct=0,rain=0,speedway=0,depth=0,inside=0,motor=0,side=0,fan=0,fanSide=0,chain=0;TransitSound transit{};GardenSound garden{};};
     struct Message {Mix mix{};Voice cue{};};
     std::array<Message,256> queue{};
@@ -55,7 +55,7 @@ struct Mixer {
     std::array<float,10949> echoB{};
     int delayA=0,delayB=0;
     float tailA=0,tailB=0;
-    static constexpr int beds=22;
+    static constexpr int beds=24;
     static inline Mixer* currentDevice=nullptr;
     AudioStream stream{};
     bool enabled=false,loaded=false;
@@ -106,6 +106,8 @@ struct Mixer {
         samples[Spray].load(files,"spray");
         samples[Tide].load(files,"tide");
         samples[Rollers].load(files,"rollers");
+        samples[Brine].load(files,"brine");
+        samples[Cutting].load(files,"cutter");
         for(int i=0;i<17;i++)samples[Sole+i].load(files,"sole"+std::to_string(i));
         samples[Winch].load(files,"drum");
         samples[Catch].load(files,"catch");
@@ -126,6 +128,8 @@ struct Mixer {
         voices[14].id=Silt;voices[15].id=Brook;voices[16].id=Leaves;
         voices[17].id=Conveyor;voices[18].id=Letters;
         voices[19].id=Spray;voices[20].id=Tide;voices[21].id=Rollers;
+        voices[22].id=Brine;voices[23].id=Cutting;
+        voices[22].pos=samples[Brine].frames*.482f;
         voices[14].pos=samples[Silt].frames*.34;
         voices[3].pos=samples[Strings].frames*.116;
         voices[7].pos=samples[Undertow].frames*.084;
@@ -292,10 +296,17 @@ struct Mixer {
         smoothGain(place.growth,arrive.growth,arrive.growth>place.growth?.76f:.34f);
         smoothGain(place.spray,arrive.spray,4.17f);smoothGain(place.sprayPan,arrive.sprayPan,5.63f);
         smoothGain(place.reservoir,arrive.reservoir,arrive.reservoir>place.reservoir?.811f:.46f);
-        float tide=ease(.119f,.819f,place.reservoir);
+        if(place.cutter<.0001f&&arrive.cutter>.0001f)
+            voices[23].pos=arrive.toolPhase*samples[Cutting].frames;
+        smoothGain(place.salt,arrive.salt,arrive.salt>place.salt?.84f:.36f);
+        smoothGain(place.ridge,arrive.ridge,1.63f);
+        smoothGain(place.cutter,arrive.cutter,7.f);
+        smoothGain(place.toolPan,arrive.toolPan,7.6f);
+        float mineral=ease(.105f,.829f,place.salt);
+        float tide=ease(.119f,.819f,place.reservoir)*(1.f-mineral);
         float orchard=ease(.208f,.86f,place.growth);
         float letters=ease(.088f,.817f,s.sorting);
-        float district=current.music*(1.f-tide);
+        float district=current.music*(1.f-tide-mineral);
         float musical=district*(1.f-current.duct*.21f)*(1.f-orchard)*(1.f-letters);
         float drive=ease(.25f,.90f,t);
         float sweep=ease(-.66f,.66f,sinf(float(elapsed)*.057f-1.1f));
@@ -335,6 +346,9 @@ struct Mixer {
         loop(20,current.music*tide*(.787f+.18f*drive),1.f);
         loop(21,current.fx*s.press*.437f,1.f);
         voices[21].pan=s.pressPan*.875f;
+        loop(22,current.music*mineral*(.74f+.12f*drive+.267f*place.ridge),1.f);
+        loop(23,current.fx*place.cutter*.296f,1.f);
+        voices[23].pan=place.toolPan*.873f;
         for(int k=0;k<int(voices.size());k++){
             auto &voice=voices[k];if(voice.id<0)continue;
             auto &s=samples[voice.id];if(!s.frames)continue;
@@ -342,7 +356,7 @@ struct Mixer {
             float l=g*sqrtf(1-voice.pan),r=g*sqrtf(1+voice.pan);
             double step=voice.pitch*s.step;
             if(g<.0001f&&k<beds){voice.pos=fmod(voice.pos+step*frames,s.frames);continue;}
-            bool inRoom=k>=beds||(k>=10&&k<=13)||k==15||k==17||k==19||k==21;
+            bool inRoom=k>=beds||(k>=10&&k<=13)||k==15||k==17||k==19||k==21||k==23;
             int last=voice.end>0?std::min(s.frames,int(voice.end)):s.frames;
             for(int i=0;i<frames;i++){
                 if(voice.pos>=last){

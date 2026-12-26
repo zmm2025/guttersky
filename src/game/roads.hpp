@@ -12,6 +12,7 @@ struct Section {
 struct Road {
     std::vector<Section> points;
     float half=2,thick=1;
+    float batter=0; // Inset of the lower edge of a retaining wall.
     Kind kind=Kind::Road;
     unsigned marks=0;
     V center{},extent{};
@@ -38,8 +39,9 @@ struct Road {
     template<class T>void walls(int i,T output)const{
         auto &a=points[i],&b=points[i+1];
         V am=a.point(-half,0),ap=a.point(half,0),bm=b.point(-half,0),bp=b.point(half,0);
-        V c=a.point(-half,-thick),d=a.point(half,-thick);
-        V e=b.point(-half,-thick),f=b.point(half,-thick);
+        float foot=half-batter;
+        V c=a.point(-foot,-thick),d=a.point(foot,-thick);
+        V e=b.point(-foot,-thick),f=b.point(foot,-thick);
         // A twisted quad divided down a single diagonal forms a ridge.
         // Narrow strips keep the foot contact close to the ruled surface.
         int lanes=dot(a.b.x,b.b.x)<.998f&&half>1.5f?3:1;

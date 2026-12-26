@@ -37,6 +37,7 @@ inline void Fabric::undercity(){
     plinth.half=half;
     plinth.thick=std::min(apron-bottom,128.f);
     plinth.marks=Block;
+    plinth.batter=.73f+float(ch.key%103)*.0091f;
     float extent=nearHome?40.f:gap?21.42f:lerp(31.02f,40.f,weight);
     for(int k=0;k<=n;k++){
         float z=(2.f*k/n-1.f)*extent;
@@ -62,10 +63,16 @@ inline void Fabric::undercity(){
         float top=std::min(-21.36f,apron+plan.range(5.f,27.f));
         float inset=plan.range(2.4f,4.07f);
         if(top-y<1.1f)continue;
-        V q={x,y,z};
-        V cap={x,top,z};
         Basis front=Basis{}.turn(Y,plan.range(-.311f,.311f));
         float low=std::max(bottom+4.f,apron-50.8f);
+        // Project the turned block and its projecting intake onto the lot.
+        // Adjacent roofs can share a water level, never a patch of paving.
+        V reach=abs3(front.x)*(.5f*w+1.38f)+abs3(front.z)*(.5f*depth+.496f);
+        x=std::clamp(x,reach.x-39.93f,39.93f-reach.x);
+        float bank=std::min(Fold::side(id,end,low),Fold::side(id,end,top+1.5f));
+        z=end*std::max(0.f,std::min(fabsf(z),bank-reach.z-.16f));
+        V q={x,y,z};
+        V cap={x,top,z};
         block({x,low,z},{w,top-low,depth},i%2?Kind::Housing:Kind::Workshop,i==2?Steam:Spine,front);
         if(far())continue;
         block(cap-Y*.72f,{w+.82f,.68f,depth+.81f},Kind::Cornice,Steam,front);

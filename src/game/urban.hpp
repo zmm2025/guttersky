@@ -35,6 +35,44 @@ struct Borough : Planner {
         if(c.x==0&&c.z>=-3&&c.z<0)f=3.56f*(c.z==-2?-1:0);
         return f;
     }
+    // The deck on either side of a bend runs to the angle bisector.
+    // Rail strips, roads and the quay all use the same tangent and radius.
+    void roundEdge(int end,float center,float half,float depth,unsigned flags){
+        float width=aisle(end<0?ch.id:ch.id+CZ,seed);
+        float near=end*(streetEdge(ch.id,end)-width);
+        int bend=Fold::turn(ch.id,end);
+        auto grade=Fold::grade(ch.id,end);
+        Road strip;
+        strip.half=half;strip.thick=depth;strip.marks=flags;
+        int n=broad()?2:6;
+        float radius=width/grade.ratio;
+        for(int i=0;i<=n;i++){
+            float t=fabsf(grade.theta)*.5f*i/n;
+            float h=street+2.f*bend*radius*sq(sinf(.5f*t));
+            V p={center,h,near+end*radius*sinf(t)};
+            strip.points.push_back({p,Basis::along(Z*end).turn(X,-end*bend*t)});
+        }
+        strip.finish();ch.roads.push_back(std::move(strip));
+    }
+    // The interior of a fold narrows below street level. Keep the head of
+    // each column vertical, then rake its buried leg into its own footing.
+    void pier(float x,float z,float base,float roof,float w,float d){
+        int side=z<0?-1:1;
+        float room=Fold::side(ch.id,side,base)-.5f*d-.45f;
+        if(ch.id.y||Fold::turn(ch.id,side)>=0||room>=fabsf(z)){
+            Planner::pier(x,z,base,roof,w,d);
+            return;
+        }
+        auto grade=Fold::grade(ch.id,side);
+        float end=std::min(roof-1.46f,(fabsf(z)+.5f*d+.45f)/grade.ratio-grade.radius+1.f);
+        Planner::pier(x,z,end,roof,w,d);
+        bar({x,base,side*std::max(.02f,room)},{x,end+.3f,z},w-.07f,d-.07f,Kind::Support,Pylon);
+    }
+    float bottomAt(float minimum,int side,float distance)const{
+        auto grade=Fold::grade(ch.id,side);
+        if(grade.theta>=0)return minimum;
+        return std::max(minimum,(distance+.19f)/grade.ratio-grade.radius);
+    }
     void carriageway(){
         // The deep footings and service passages continue beneath the bridge.
         float w=avenueWidth(ch.id);
@@ -52,28 +90,9 @@ struct Borough : Planner {
             float width=aisle(end<0?ch.id:ch.id+CZ,seed);
             float edge=end*streetEdge(ch.id,end),near=edge-end*width;
             int bend=Fold::turn(ch.id,end);
-            if(!bend||level>=3)streetbed(-40.f,40.f,near,edge,Main|(end<0?Reverse:Plain));
-            else{
-                // Round the joint between two tangent streets with a circular
-                // fillet. Both neighbours calculate the same half-angle seat.
-                const auto grade=Fold::grade(ch.id,end);
-                float ratio=grade.ratio;
-                float radius=width/ratio;
-                Road strip;
-                strip.half=40.f;strip.thick=1.54f;
-                strip.marks=Avenue|Main|(end<0?Reverse:Plain);
-                int n=broad()?2:6;
-                for(int i=0;i<=n;i++){
-                    float angle=fabsf(grade.theta)*.5f*(i/float(n));
-                    float h=street+bend*radius*(1.f-cosf(angle));
-                    V p={0,h,near+end*radius*sinf(angle)};
-                    V up=rotate(Y,X,-end*bend*angle);
-                    V forward=rotate(Z*end,X,-end*bend*angle);
-                    strip.points.push_back({p,Basis::along(forward,up)});
-                }
-                strip.finish();
-                ch.roads.push_back(std::move(strip));
-            }
+            unsigned flags=Main|(end<0?Reverse:Plain);
+            if(!bend)streetbed(-40.f,40.f,near,edge,flags);
+            else roundEdge(end,0,40.f,1.54f,Avenue|flags);
             if(level>=3)continue;
             float z=near+end*1.f;
             bar({-40,street-2.f,z},{40,street-2.f,z},1.86f,1.09f,Kind::Support,Spine);
@@ -296,7 +315,7 @@ struct Borough : Planner {
         ch.hub={0,0,3.5f};
     }
     static bool yard(Cell c,u64 seed){
-        return c==-CZ||c==Cell{2,0,-9}||(c.x!=0&&c!=CX&&c!=-CX&&c!=CX-CZ&&c!=Cell{1,0,-9}&&hashCell(c,seed+805)%17==0);
+        return c==-CZ||c==Cell{2,0,-9}||(c.x!=0&&c!=CX&&c!=-CX&&c!=CX-CZ&&c!=Cell{1,0,-2}&&c!=Cell{1,0,-9}&&hashCell(c,seed+805)%17==0);
     }
     static Hauler worker(Cell c,u64 seed){
         bool main=c==-CZ;
@@ -317,7 +336,13 @@ struct Borough : Planner {
         for(float sign:{-1.f,1.f}){
             float z=sign*15.5f;
             float end=sign*28.9f;
-            volume(-18.4f,18.4f,end-3.12f,end+3.12f,base,top,Kind::Workshop,Bay|Dock,Z*sign);
+            float sill=bottomAt(base,int(sign),32.02f);
+            volume(-18.4f,18.4f,end-3.12f,end+3.12f,sill,top,Kind::Workshop,Bay|Dock,Z*sign);
+            if(sill>base+.1f){
+                float inner=bottomAt(base,int(sign),24.26f);
+                volume(-14.17f,14.17f,z-8.51f,z+8.51f,inner,sill,Kind::Workshop,Bay|Dock,Z*sign);
+                bar({0,inner,z},{0,sill+.22f,end},27.4f,1.93f,Kind::Girder,Spine);
+            }
             volume(14.56f,28.43f,z-8.76f,z+8.76f,base,top+3.27f,Kind::Workshop,Dock|Steam,-X);
             volume(-28.46f,-15.78f,z-8.76f,z+8.76f,base,top,Kind::Workshop,Dock,X);
             V socket={14.57f,h.rise-3.98f,z};

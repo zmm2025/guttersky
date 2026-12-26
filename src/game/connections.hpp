@@ -144,6 +144,8 @@ inline void Fabric::link(Cell target){
     Cell id=ch.id;
     if(home&&target==-CZ)return;
     if(id==-CZ&&target==CX-CZ)return; // Three connected floors span this avenue.
+    if((id==-CZ||id==CX-CZ)&&target==id-CZ)return; // Upper and lower salt galleries.
+    if(target==id+CX&&Land::thoroughfare(id.x)&&SaltCut::measure(id,seed))return;
     Land next=Land::at(target,seed);
     if(next.empty||(land.place==Place::Street&&next.place==Place::Street&&!yard(id,seed)&&!yard(target,seed)))return;
     // Thin galleries disappear at the last detail level. The foundations
@@ -155,7 +157,6 @@ inline void Fabric::link(Cell target){
     const Frame3 other=Fold::frame(id,target);
     Rng plan{hashCell(id,seed+(east?9174:10698))};
     float side=plan.range(-19.f,19.f);
-    if(id==-CZ&&target==-CZ-CZ)side=-3.f;
     if(home)side=east?-2.f:2.4f;
     bool occupied=land.place==Place::Habitats||next.place==Place::Habitats;
     bool station=land.place==Place::Switchworks||next.place==Place::Switchworks;

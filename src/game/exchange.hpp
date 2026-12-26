@@ -377,6 +377,7 @@ struct Exchange:Stonework {
         }
     }
     void make(){
+        b.ch.name="Dye Exchange";
         b.ch.halls.push_back({{0,.81f,3.88f},{28.47f,31.01f,28.14f},{.123f,.266f,.405f},.86f});
         b.ch.halls.push_back({{0,-6.88f,-28.14f},{28.47f,23.52f,3.88f},{.281f,.173f,.139f},.77f});
         lower();high();walls();ribs();rooms();roof();postal();

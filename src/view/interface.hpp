@@ -66,7 +66,9 @@ struct Ui {
         DrawRectangleGradientV(0,0,int(w*s),int(106*s),alpha(dark,.48f),alpha(dark,0));
         DrawRectangleGradientV(0,int((h-106)*s),int(w*s),int(108*s),alpha(dark,0),alpha(dark,.54f));
         marker(32,35,21,paper);
-        text(plain,wardName[g.ward],63,25,31,paper);
+        auto lot=g.city.chunks.find(g.city.origin);
+        const char* place=lot!=g.city.chunks.end()?lot->second.name:nullptr;
+        text(plain,place?place:wardName[g.ward],63,25,31,paper);
         digits(TextFormat("S%05llu    /    %+.2lld  %+.2lld",g.city.seed,(long long)g.city.origin.x,(long long)-g.city.origin.z),64,58,13.8f,fog);
         float travel=r.carrier?len(r.v+r.supportVelocity):r.speed();
         digits("M/S",103,h-54,14.5f,paper);

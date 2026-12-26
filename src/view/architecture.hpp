@@ -407,7 +407,7 @@ struct Architecture {
         }
     }
     static Ink cover(const Solid& s){
-        constexpr Ink treatments[]={Lime,Enamel,Ultramarine,Fir,Cinder,Sandstone,Suncloth,SeaGlass,Hibiscus,Moss,Mosaic,SlateGlass,Fieldstone};
+        constexpr Ink treatments[]={Lime,Enamel,Ultramarine,Fir,Cinder,Sandstone,Suncloth,SeaGlass,Hibiscus,Moss,Mosaic,SlateGlass,Fieldstone,SaltVein,Crust};
         return treatments[s.key];
     }
     void planted(const Solid& s){
@@ -720,7 +720,10 @@ struct Architecture {
             float depth=dot(delta,z);
             for(int i=0;i<n;i++){
                 V center=start+delta*(i+.5f)+Y*(delta.y*.5f);
-                m.box(center-Y*.154f,{2*r.x,.308f,depth},i%2?Steel:Slate,flat);
+                // The first riser stops at its landing. A skirt below the
+                // floor duplicates the lip of stairs in the next parcel.
+                float riser=i==0?delta.y:.308f;
+                m.box(center-Y*(riser*.5f),{2*r.x,riser,depth},i%2?Steel:Slate,flat);
                 m.rect(center+Y*.006f-z*(depth*.5f-.044f),flat.x*r.x,-z*.035f,i==n-1?Yellow:Chalk);
             }
         }else if(s.kind==Kind::Stair){

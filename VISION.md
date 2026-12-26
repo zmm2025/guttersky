@@ -20,6 +20,10 @@ The ground itself carries gravity. The same field should turn the runner, fallin
 
 Keep the first controls simple. Sprint automatically unless the player opts into holding Shift. Give a vault a generous window and let a particularly good plant earn speed over several strides. Wall contact carries the approach speed along the wall, with gravity still pulling down. Timing should be audible at push-off. Keep directions and control lists out of the running view.
 
+Stairs are part of the run. A runner who holds forward and banks through the landing should carry their pace up the next flight. A hand on a rail, a foot against a wall and a swing from a streetlight can each lead somewhere different. A first attempt should get the player across. A good plant earns a longer jump or a quicker exit.
+
+Design the section as carefully as the street plan. A ceiling can carry a garden, a reservoir or a second home on its back. Let the runner hear machinery overhead, climb through the building that houses it and look down through a different opening. Save a stretch of sky for the moment it can surprise someone.
+
 Mirror’s Edge and Titanfall are movement references. BLAME!, Manifold Garden, industrial hive cities and hand-printed comics inform scale, rhythm, light and texture. The world, characters, routes, artwork and score should have their own identity.
 
 The original game, code and media are all rights reserved. Bundled third-party material retains its own terms.

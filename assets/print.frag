@@ -398,6 +398,35 @@ void main(){
             base+=warm*(.086+.49*glint*vis)*max(.4,rim);
         }
     }
+    if(ink==55||ink==56){
+        // Follow the same buried layers through both sides of the cut.
+        // The two local X coordinates at the rail differ by exactly 80 m.
+        float x=local.x*.07853981634;
+        float z=local.z;
+        float y=local.y;
+        float drift=sin(2.*x+z*.176)+.35*sin(z*.516-3.*x);
+        float fold=sin(x+.093*z+.034*y+drift*.363);
+        float bed=y*.193+z*.089+fold*.83+.17*drift+.091*sin(z*.271+5.*x+.396*y);
+        float wave=bed+.019*sin(7.*x-.426*z+.822*y);
+        float w=max(.0004,fwidth(wave));
+        float veins=line(wave,.029,w*.64)*(1.-smoothstep(.076,.4,w));
+        float fine=line(wave*5.+.37,.047,w*2.8)*(1.-smoothstep(.018,.09,w));
+        float blue=smoothstep(-.82,.76,sin(bed*3.14159)+.41*drift);
+        float sand=smoothstep(.017,.893,cos(x*3.+z*.12+y*.049));
+        vec3 rock=mix(vec3(.097,.117,.233),vec3(.202,.444,.521),blue);
+        rock=mix(rock,vec3(.485,.181,.302),sand*.49);
+        vec3 quartz=mix(vec3(.496,.926,.927),vec3(.988,.693,.561),sand);
+        if(ink==56){
+            float pool=.56+.21*drift+.27*fold;
+            rock=mix(vec3(.194,.403,.286),vec3(.862,.714,.604),smoothstep(.21,.81,pool));
+            rock=mix(rock,vec3(.614,.776,.717),.31*blue);
+            quartz=vec3(.962,.914,.728);
+        }
+        vec3 deposit=mix(rock,quartz,.84*veins+.108*fine);
+        float fleck=hash(floor(uv*vec2(31.,41.)));
+        deposit+=(fleck-.5)*.078*(1.-smoothstep(.005,.075,pixel));
+        base=deposit*(.55+.39*value+.26*lit)*tone+rim*quartz*(.046+.124*veins);
+    }
     if(ink==54){
         // Thirty-two front pages circulate around the two drums. The
         // printed web is a continuous mesh around both ends of the roll.

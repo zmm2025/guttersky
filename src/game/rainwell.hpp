@@ -325,6 +325,7 @@ struct Rainwell:Stonework {
         b.prop(Monument::IntakeHall,{(tie+west)*.5f,1.166f,6.72f},{},1.625f,{13.44f,0,.433f});
     }
     void make(){
+        b.ch.name="Rainwell";
         b.ch.halls.push_back({{0,16.44f,0},{32.15f,37.28f,32.48f},{.063f,.34f,.292f},.965f,fall+Y*drain,4.73f});
         b.ch.halls.push_back({{-41.68f,7.011f,4.674f},{13.36f,24.81f,26.366f},{.217f,.212f,.292f},.748f});
         b.ch.hub={x0,platform,0};

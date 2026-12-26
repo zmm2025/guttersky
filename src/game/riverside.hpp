@@ -29,6 +29,11 @@ struct Quay:Stonework {
         // the stream. A shallow intake runs into the roofed wash house.
         float a=-Borough::streetEdge(b.ch.id,-1);
         float c=Borough::streetEdge(b.ch.id,1);
+        for(int end:{-1,1})if(Fold::turn(b.ch.id,end)){
+            float trim=Borough::aisle(end<0?b.ch.id:b.ch.id+CZ,b.seed);
+            if(end<0)a+=trim;else c-=trim;
+            b.roundEdge(end,0,40.f,2.63f,Laundry|Bay);
+        }
         float lo=std::clamp(port.river-5.f,a,c);
         float hi=std::clamp(port.river+5.f,a,c);
         if(hi-lo>.134f){

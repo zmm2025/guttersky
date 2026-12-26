@@ -139,7 +139,28 @@ struct Game {
                 if(gain>garden.leaves){garden.leaves=gain;garden.leafPan=pan;}
             }
         }
+        for(const auto& cutter:city.cutters){
+            V ear=r.p+r.up*1.43f;
+            V delta=cutter.pose.point(cutter.tool(haulTime))-ear;
+            float level=ease(48.f,3.3f,len(delta))*(.475f+.525f*cutter.bite(haulTime));
+            if(level>garden.cutter){
+                garden.cutter=level;
+                garden.toolPan=dot(norm(delta),right);
+                garden.toolPhase=cutter.phase(haulTime);
+            }
+        }
         for(const auto& room:city.halls){
+            if(room.quarry){
+                // Let the music carry the runner out of the mine and across
+                // its roof. Only the acoustic reflections stop at the hatch.
+                V q=room.pose.local(r.p)-room.center;
+                V d=room.half-abs3(q);
+                float high=ease(0,room.half.y,q.y);
+                float end=std::min({d.x,d.y+13.f,d.z});
+                float presence=ease(-9.6f,3.2f,end);
+                garden.salt=std::max(garden.salt,presence);
+                garden.ridge=std::max(garden.ridge,presence*high);
+            }
             if(room.radius<=0)continue;
             V ear=r.p+r.up*1.46f;
             V mouth=room.outlet;

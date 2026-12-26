@@ -446,6 +446,20 @@ struct Interior {
             }
         }
     }
+    void saltSign(){
+        m.casing(at(0,0,.142f),{w,h,.295f},h*.142f,Ultramarine,site.frame);
+        m.casing(at(0,0,.306f),{w-.22f,h-.235f,.086f},h*.107f,Cinder,site.frame);
+        lettering(m,at(0,0,.372f),x,y,h*.51f,"SALT CUT",Light);
+        for(float side:{-1.f,1.f}){
+            V q=at(.406f*w*side,0,.374f);
+            for(int i=-1;i<=1;i++){
+                V c=q+y*(h*.183f*i);
+                V u=x*(h*(.191f-.037f*i)),v=y*(.049f*h);
+                m.quad(c-u+v,c-v,c,c-u+v*2,i==0?SeaGlass:Apricot);
+                m.quad(c-v,c+u+v,c+u+v*2,c,i==0?SeaGlass:Apricot);
+            }
+        }
+    }
     void gazette(){
         m.casing(at(0,0,.052f),{w-.131f,h-.146f,.094f},.247f,Hibiscus,site.frame);
         m.casing(at(0,0,.108f),{w-.293f,h-.292f,.053f},.193f,Cinder,site.frame);
@@ -537,6 +551,7 @@ struct Interior {
             case Monument::Gazette:gazette();break;
             case Monument::TypeCase:typeCase();break;
             case Monument::Letterpress:letterpress();break;
+            case Monument::SaltSign:saltSign();break;
             case Monument::Cataract:cataract();break;
             case Monument::IntakeHall:intakeSign();break;
             case Monument::DyeWorks:exchange();break;

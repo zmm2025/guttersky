@@ -45,6 +45,67 @@ struct TransitArt {
                 m.rect({40.f+side*1.755f,Borough::street+.043f,sign*9.f},X*.043f,-Z*9.f,Yellow);
         }
     }
+    void miner(const Cutter& rig,double time,V eye){
+        auto [x,y,z]=rig.rail;
+        V p=rig.at(time),q=rig.tool(time);
+        if(len2(p-eye)>sq(172.f))return;
+        bool close=len2(p-eye)<sq(68.f);
+        float bite=rig.bite(time);
+        float angle=rig.phase(time)*tau*9.f;
+        m.casing(p-y*1.543f,{6.12f,3.06f,7.376f},.382f,Yellow,rig.rail);
+        m.casing(p-y*1.64f,{6.188f,1.846f,7.447f},.39f,Cinder,rig.rail);
+        m.casing(p+x*2.161f+y*.562f,{1.782f,1.124f,4.152f},.14f,Vermilion,rig.rail);
+        m.rect(p-x*.661f,x*1.86f,-z*3.325f,DarkPlate);
+        m.rect(p-x*2.733f+y*.012f,x*.081f,-z*3.36f,Ice);
+        m.box(p+x*4.33f-y*1.61f,{2.76f,1.87f,3.14f},Steel,rig.rail);
+        m.pipe(q-z*2.54f,q+z*2.54f,1.717f,1.717f,DarkPlate,18);
+        for(float side:{-1.f,1.f}){
+            V face=p+z*(side*3.746f)-y*1.59f;
+            m.rect(face,x*(side*2.751f),y*.662f,Deep);
+            for(float u:{-2.18f,2.18f})
+                m.rect(face+x*u+z*(side*.029f),x*(side*.283f),y*.228f,Light);
+            for(float u:{-2.012f,1.903f}){
+                V hub=p-y*2.924f+z*(side*2.527f)+x*u;
+                m.pipe(hub-x*.53f,hub+x*.53f,.494f,.494f,Carbon,12);
+                m.pipe(hub-x*.54f,hub+x*.54f,.28f,.28f,Enamel,10);
+            }
+            V pivot=p+x*3.07f-y*1.576f+z*(side*2.94f);
+            V wrist=q+z*(side*2.841f);
+            m.bar(pivot,wrist,1.047f,.896f,Yellow);
+            m.pipe(pivot+y*.62f,wrist+y*.51f,.179f,.146f,Steel,7);
+            m.pipe(wrist-z*.413f,wrist+z*.413f,.732f,.732f,Vermilion,12);
+            if(close){
+                m.band(wrist+z*(side*.422f),x*side,y,.51f,.116f,Chalk,16,angle*side,pi*1.36f);
+                lettering(m,face+z*(side*.041f),x*side,y,.682f,"CUT",Suncloth);
+                if(side>0)for(int i=-5;i<=5;i++){
+                    V g=p+x*1.224f+y*.634f+z*(i*.328f);
+                    m.rect(g,z*.064f,y*.367f,Carbon);
+                }
+                m.rect(p-y*1.641f-x*3.104f+z*(side*2.614f),z*.399f,y*.428f,Ice);
+            }
+        }
+        if(close)lettering(m,p-x*.732f+y*.021f,x,-z,.914f,"SALT",Chalk);
+        for(int row=-3;row<=3;row++){
+            V at=q+z*(row*.711f);
+            m.pipe(at-z*.189f,at+z*.189f,1.952f,1.952f,row%2?Coral:Steel,close?18:9);
+            if(!close)continue;
+            for(int j=0;j<10;j++){
+                float a=angle+j*tau/10.f+row*.258f;
+                Basis wheel=rig.rail.turn(z,a);
+                m.box(at+wheel.x*2.041f,{.478f,.254f,.382f},j%3?Chalk:Yellow,wheel);
+            }
+        }
+        if(close&&bite>.05f){
+            Rng grit{rig.id};
+            for(int i=0;i<44;i++){
+                float t=fmodf(2.71f*rig.phase(time)*20.4f+grit.uniform(),1.f);
+                V along=x*grit.range(.843f,2.26f)+z*grit.range(-1.13f,1.13f);
+                V dust=q+x*1.793f+z*grit.range(-2.14f,2.14f)-along*t-y*(.32f+t*(1.271f+6.14f*t));
+                float w=grit.range(.021f,.105f)*bite*(1.f-t);
+                m.tri(dust+z*w,dust-z*w,dust+y*(w*3.19f),Batch::mat(i%5?Chalk:Light));
+            }
+        }
+    }
     void coach(const Tramway::Car& car,float distance){
         constexpr float a=Tramway::width*.5f,b=Tramway::apron,c=Tramway::length*.5f;
         bool close=distance<78,nearby=distance<159;
