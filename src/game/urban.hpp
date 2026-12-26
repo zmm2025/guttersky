@@ -422,14 +422,6 @@ struct Borough : Planner {
     void access();
     bool clearance(V p,V half,size_t skip)const;
     void facades();
-    Chunk generate(){
-        carriageway();
-        if(home){centre();headworks();}
-        else if(yard(ch.id,seed))refinery();
-        else blocks();
-        if(!broad()){access();facades();}
-        return std::move(ch);
-    }
 };
 } // namespace gs
 #include "details.hpp"

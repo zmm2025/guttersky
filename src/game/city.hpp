@@ -1,5 +1,5 @@
 #pragma once
-#include "urban.hpp"
+#include "neighborhood.hpp"
 #include <unordered_map>
 #include <functional>
 #include <string>
@@ -21,7 +21,7 @@ public:
     V sampled{1.e9f,0,0};
     Chunk& get(Cell p){
         auto it=chunks.find(p);
-        if(it==chunks.end())it=chunks.emplace(p,Borough(p,seed).generate()).first;
+        if(it==chunks.end())it=chunks.emplace(p,Fabric(p,seed).make()).first;
         return it->second;
     }
     void reset(u64 k,Cell base={}){

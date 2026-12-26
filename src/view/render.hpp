@@ -35,7 +35,7 @@ struct Lens {
     float fov=74;
     Camera3D camera() const{return {p,p+dir,up,fov,CAMERA_PERSPECTIVE};}
     Matrix vp(int w,int h) const{
-        auto proj=MatrixPerspective(double(fov*rad),double(w)/h,.052,1400.);
+        auto proj=MatrixPerspective(double(fov*rad),double(w)/h,.052,1660.);
         return MatrixMultiply(MatrixLookAt(p,p+dir,up),proj);
     }
     V right()const{return norm(cross(dir,up));}
@@ -145,9 +145,9 @@ struct Stream {
         V x=cam.right(),y=norm(cross(x,cam.dir));
         float v=tanf(cam.fov*rad*.5f),u=v*aspect;
         float wPad=sqrtf(1.f+u*u),hPad=sqrtf(1.f+v*v);
-        float nearDetail=std::max(92.f,range*.142f),midDetail=range*.241f;
+        float nearDetail=std::max(92.f,range*.091f),midDetail=range*.165f;
         int extent=int(ceilf(range/80))+2;
-        for(int k=-44;k<=44;k++){
+        for(int k=-48;k<=48;k++){
             Cell column{mid.x,0,mid.z+k};
             Frame3 z=Fold::frame(city.origin,column);
             if(len2(z.p-cam.p)>sq(range+170))continue;
@@ -156,14 +156,14 @@ struct Stream {
                 Frame3 at=z;at.p.x+=span.x*i;
                 V to=at.p-cam.p;
                 float dist2=len2(to);
-                if(dist2>sq(range+151))continue;
+                if(dist2>sq(range+201))continue;
                 float depth=dot(to,cam.dir);
-                float pad=136.f;
+                float pad=214.f;
                 bool seen=depth>=-pad&&fabsf(dot(to,x))<=depth*u+pad*wPad&&fabsf(dot(to,y))<=depth*v+pad*hPad;
                 bool shadow=dist2<sq(171.f);
                 if(!seen&&!shadow)continue;
                 float dist=sqrtf(dist2);
-                int lod=dist<nearDetail?0:dist<midDetail?1:dist<range*.44f?2:3;
+                int lod=dist<nearDetail?0:dist<midDetail?1:dist<range*.31f?2:3;
                 order.push_back({id,at,dist,lod,seen,shadow});
             }
         }
@@ -172,7 +172,7 @@ struct Stream {
         made=vertices=pending=0;
         for(auto &n:order){
             auto &tile=tiles[n.id];tile.touched=pass;
-            float limit=tile.lod==0?nearDetail:tile.lod==1?midDetail:range*.44f;
+            float limit=tile.lod==0?nearDetail:tile.lod==1?midDetail:range*.31f;
             bool generate=n.lod<tile.lod || (n.lod>tile.lod&&n.depth>limit+21);
             if(generate){
                 if(prime||work<45||n.depth<92){
@@ -183,7 +183,7 @@ struct Stream {
                         tile.mesh.upload(scratch);tile.lod=n.lod;
                     };
                     if(n.lod<2)bake(city.get(n.id));
-                    else bake(Borough(n.id,city.seed,n.lod).generate());
+                    else bake(Fabric(n.id,city.seed,n.lod).make());
                     work+=n.lod==0?14:n.lod==1?5:1;made++;
                 }else pending++;
             }
@@ -291,7 +291,7 @@ struct Renderer {
     }
     void render(City &city,Lens camera,float time,float rush,float impact,float power,float dim=0){
         int w=color.t.texture.width,h=color.t.texture.height;
-        float range=std::max(740.f,945.f*detail);
+        float range=std::max(915.f,1330.f*detail);
         stream.update(city,camera,float(w)/h,range,prime);prime=false;
         auto place=[&](Frame3 pose,auto bake){
             size_t first=dynamic.data.size();

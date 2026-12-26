@@ -346,15 +346,19 @@ struct Architecture {
                 m.quad(p,b.point(pos-width*.5f,lift),b.point(pos+width*.5f,lift),a.point(pos+width*.5f,lift),k);
             };
             path.walls(int(i),[&](V a,V b,V c,V d,int wall){
-                Ink color=wall==0?surface:wall==1?DarkPlate:highway?Steel:Slate;
+                Ink color=wall==0?surface:wall==1?DarkPlate:(path.marks&Block)?Kiln:highway?Steel:Slate;
                 m.tri(a,b,c,Batch::mat(color));m.tri(c,d,a,Batch::mat(color));
             });
             if(lod>=2)continue;
+            if(path.marks&Block){
+                for(float side:{-1.f,1.f})ribbon((h-1.95f)*side,.23f,.04f,DarkPlate);
+                continue;
+            }
             if(path.marks&Avenue){
                 if(i==0||i+2==path.points.size()){
                     float offset=i==0?.24f:.78f;
                     V p=lerp(a.p,b.p,offset)+a.b.y*.023f;
-                    m.rect(p,a.b.x*40.f,-a.b.z*.057f,i==0?Chalk:Yellow);
+                    m.rect(p,a.b.x*h,-a.b.z*.057f,i==0?Chalk:Yellow);
                 }
                 continue;
             }
@@ -479,7 +483,40 @@ struct Architecture {
     void asset(const Solid& s){
         auto [u,v,w]=s.b;
         V r=s.r,p=s.c,top=p+v*r.y;
-        if(s.kind==Kind::Vent){
+        if(s.kind==Kind::Masonry){
+            m.box(p,r*2,s.key&Steam?Oxide:s.key&Relief?Panel:s.key&Bay?Stone:DarkPlate,s.b);
+            if(lod>1)return;
+            for(float k:{-1.f,1.f}){
+                V plane=p+w*((r.z+.018f)*k);
+                m.rect(plane-u*(r.x*.74f),u*(k*.094f),v*r.y,s.key&Relief?Vermilion:Slate);
+                for(float f=-r.y+3.2f;f<r.y-.46f;f+=6.77f){
+                    m.rect(plane+v*f,u*(k*r.x*.98f),v*.25f,Carbon);
+                    m.rect(plane+v*f+w*k*.018f,u*(k*r.x*.39f),v*.06f,s.key&Bay?Ice:Yellow);
+                }
+            }
+        }else if(s.kind==Kind::Cornice){
+            m.box(p,r*2,s.key&Bay?Stone:s.key&Steam?Oxide:Metal,s.b);
+            if(lod<2)for(float k:{-1.f,1.f}){
+                m.rect(p+w*(k*(r.z+.014f)),u*(k*r.x),v*(r.y*.59f),Deep);
+                m.rect(p+u*(k*(r.x+.014f)),w*(-k*r.z),v*(r.y*.59f),Deep);
+            }
+        }else if(s.kind==Kind::Glazing){
+            m.box(p,r*2,s.key&Main?Glass:s.key&Reverse?Louver:Tint,s.b);
+            if(lod<2){
+                for(float side:{-1.f,1.f})
+                    m.rect(top+v*.012f+w*((r.z-.055f)*side),u*r.x,-w*.062f,Deep);
+                for(float at=-r.x+.42f;at<r.x;at+=2.13f)
+                    m.rect(top+v*.018f+u*at,u*.046f,-w*r.z,Steel);
+            }
+        }else if(s.kind==Kind::Girder){
+            m.box(p,r*2,s.key&Steam?Oxide:s.key&Bay?Metal:DarkPlate,s.b);
+            if(lod<2&&r.z>1.2f){
+                for(float side:{1.f,-1.f}){
+                    V a=p+u*(r.x+.01f)*side;
+                    m.rect(a,w*(-r.z*side),v*(.54f*r.y),Deep);
+                }
+            }
+        }else if(s.kind==Kind::Vent){
             m.casing(p,r*2,.082f,Steel,s.b);
             if(lod==0){
                 for(float k:{-1.f,1.f}){
@@ -619,7 +656,7 @@ struct Architecture {
     }
     void build(const Chunk &ch){
         for(const Solid &s:ch.shapes){
-            if(lod>1&&std::max({s.r.x,s.r.y,s.r.z})<2.4f)continue;
+            if(lod>1&&std::max({s.r.x,s.r.y,s.r.z})<(lod>2?3.71f:1.85f))continue;
             if(s.form==Solid::Form::Cylinder){round(s);continue;}
             switch(s.kind){
                 case Kind::Shopfront:frontage(s);break;

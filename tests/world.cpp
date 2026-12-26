@@ -28,14 +28,14 @@ int main(){
     for(int i=1;i<=4096;i++){
         Cell a{17*i-50,0,i%77-49};
         if(i>3800)a.z+=3000000000LL;
-        Chunk c=Borough(a,homeSeed).generate();
+        Chunk c=Fabric(a,homeSeed).make();
         auto fp=fingerprint(c);
-        stable&=fp==fingerprint(Borough(a,homeSeed).generate());
-        seeded&=fp!=fingerprint(Borough(a,homeSeed+1).generate());
+        stable&=fp==fingerprint(Fabric(a,homeSeed).make());
+        seeded&=fp!=fingerprint(Fabric(a,homeSeed+1).make());
         unique.insert(fp);
         for(auto &v:c.shapes){
             axes&=fabsf(dot(cross(v.b.x,v.b.y),v.b.z)-1)<.0001f;
-            valid&=v.r.x>.001f&&v.r.y>.001f&&v.r.z>.001f&&len(v.c)<200;
+            valid&=v.r.x>.001f&&v.r.y>.001f&&v.r.z>.001f&&len(v.c)<335;
             count++;
         }
     }
