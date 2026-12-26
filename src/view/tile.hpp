@@ -4,6 +4,7 @@
 #include <atomic>
 #include <thread>
 #include <mutex>
+#include <span>
 #include <condition_variable>
 
 namespace gs {
@@ -29,14 +30,18 @@ struct TileGeometry {
     }
 };
 
-// At most one replacement is in flight. Re-evaluate what the camera
-// needs each frame instead of queueing an old view after a quick turn.
+// Keep just one job in flight. One nearby upgrade has priority over
+// speculative skyline work. Bound the latter to a short strip of blocks
+// so a new view or seed can never build up a long queue.
 class TileWorker {
-    struct Job {Cell id;u64 seed;int lod;};
-    Job task{};
+public:
+    static constexpr int strip=12;
+private:
+    struct Slot {Cell id;TileGeometry result;Chunk chunk;};
+    std::array<Slot,strip> slots;
+    int count=0,level=0;
+    u64 seed=0;
     PanelCuts cuts;
-    TileGeometry result;
-    Chunk chunk;
     std::mutex gate;
     std::condition_variable wake;
     bool posted=false,stopping=false;
@@ -46,35 +51,43 @@ class TileWorker {
 
     void work(){
         for(;;){
-            Job job;
             {
                 std::unique_lock lock(gate);
                 wake.wait(lock,[&]{return posted||stopping;});
                 if(stopping)return;
-                job=task;
                 posted=false;
             }
-            chunk=City::build(job.id,job.seed,job.lod<2?0:job.lod);
-            result.bake(chunk,job.seed,job.lod,cuts);
+            for(int i=0;i<count;i++){
+                Slot& slot=slots[i];
+                slot.chunk=City::build(slot.id,seed,level<2?0:level);
+                slot.result.bake(slot.chunk,seed,level,cuts);
+            }
             ready.store(true,std::memory_order_release);
         }
     }
-public:
-    bool occupied()const{return busy;}
-    void submit(Cell id,u64 seed,int lod){
-        if(busy)return;
+    void queue(std::span<const Cell> ids,u64 key,int lod){
+        if(busy||ids.empty())return;
         busy=true;
         if(!thread.joinable())thread=std::thread(&TileWorker::work,this);
         {
             std::lock_guard lock(gate);
-            task={id,seed,lod};
+            count=std::min(int(ids.size()),strip);
+            for(int i=0;i<count;i++)slots[i].id=ids[i];
+            seed=key;level=lod;
             posted=true;
         }
         wake.notify_one();
     }
+public:
+    bool occupied()const{return busy;}
+    void submit(Cell id,u64 key,int lod){queue({&id,1},key,lod);}
+    void skyline(std::span<const Cell> ids,u64 key){queue(ids,key,3);}
     template<class Consume>void collect(Consume consume){
         if(!busy||!ready.load(std::memory_order_acquire))return;
-        consume(task.id,task.seed,task.lod,result,chunk);
+        for(int i=0;i<count;i++){
+            Slot &slot=slots[i];
+            consume(slot.id,seed,level,slot.result,slot.chunk);
+        }
         ready.store(false,std::memory_order_relaxed);
         busy=false;
     }

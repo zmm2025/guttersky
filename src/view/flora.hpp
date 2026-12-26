@@ -100,6 +100,53 @@ struct Botany {
             }
         }
     }
+    // Trained trees grow in the plane of a wire frame. Leave the
+    // aisle clear even where the crown hangs over a low planter.
+    void citrus(){
+        int levels=lod?3:4;
+        float span=site.dims.x;
+        for(int i=0;i<levels;i++){
+            float f=(i+.5f)/levels;
+            for(float k:{-1.f,1.f}){
+                V root=p+v*(h*(.194f+.517f*f));
+                V knuckle=root+(u*k*.716f+v*.681f)*(.76f+.39f*f);
+                V tip=root+u*(span*k*r.range(.326f,.456f)*(1.f-.366f*f))+v*h*(.189f+.113f*f);
+                tip+=w*r.range(-.16f,.216f);
+                Ink tint=i==levels-1?Leaf:i%2?Herb:Evergreen;
+                m.pipe(root,knuckle,.083f,.061f,Bark,5,false);
+                m.pipe(knuckle,tip,.061f,.021f,Bark,5,false);
+                V o=lerp(knuckle,tip,.78f);
+                if(lod){crown(o,.982f,.841f,tint,false);continue;}
+                for(int j=0;j<6;j++){
+                    V q=lerp(knuckle,tip,j*.195f);
+                    V shoot=q+v*r.range(.154f,.593f)+w*r.range(-.226f,.294f);
+                    m.pipe(q,shoot,.023f,.014f,Herb,4,false);
+                    for(int l=0;l<4;l++){
+                        V d=radial(2.4f*l+j)*r.range(.259f,.493f)+v*r.range(-.319f,.321f);
+                        blade(shoot,shoot+d,v,r.range(.083f,.173f),l%3?tint:Leaf,1.043f);
+                    }
+                    if(j==0||r.chance(.36f))continue;
+                    float a=r.range(.087f,.158f);
+                    V fruit=shoot-v*(a+.213f)+w*r.range(-.351f,.363f);
+                    m.pipe(shoot,fruit,.016f,.013f,Herb,4,false);
+                    Ink flesh=r.chance(.75f)?OchreCanvas:Apricot;
+                    for(int l=0;l<4;l++){
+                        float b=pi*(l*.25f-.5f),t=b+.25f*pi;
+                        m.pipe(fruit+v*(.923f*a*sinf(b)),fruit+v*(.923f*a*sinf(t)),
+                               a*std::max(.014f,cosf(b)),a*std::max(.014f,cosf(t)),
+                               flesh,7,false,.921f+.113f*l);
+                    }
+                    blade(fruit+v*(a*.81f),fruit+u*(a*1.853f)+v*(a*1.19f),v,a*.473f,Herb,1.21f);
+                }
+                // Heart leaves remain visible behind the fruit.
+                V centre=lerp(root,tip,.438f)+v*.39f;
+                for(int l=0;l<5;l++){
+                    V d=radial(2.4f*l)*r.range(.473f,.849f)+v*r.range(-.428f,.456f);
+                    blade(centre-v*.218f,centre+d,w,.21f,tint,.862f);
+                }
+            }
+        }
+    }
     void reeds(){
         int count=lod>1?5:lod?9:21;
         for(int i=0;i<count;i++){
@@ -162,6 +209,7 @@ struct Botany {
     void grow(){
         switch(site.type){
             case Monument::Fig:case Monument::Flowering:tree();break;
+            case Monument::Citrus:citrus();break;
             case Monument::Reed:reeds();break;
             case Monument::Vine:curtain();break;
             case Monument::HerbBox:window();break;

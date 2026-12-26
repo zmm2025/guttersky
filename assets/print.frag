@@ -219,7 +219,8 @@ void main(){
     if(ink==31)a=.25;
     // Enclose the surface being shaded. A sunlit street through a
     // doorway must stay bright when the viewer moves into the building.
-    float cover=0.,weft=0.;
+    float cover=0.,weft=0.,bazaar=0.,trade=0.;
+    vec3 aisle=vec3(0.);
     vec3 mill=vec3(0.);
     vec3 interior=vec3(0.);
     if(dist<157.)for(int i=0;i<boundsCount;i+=4){
@@ -237,7 +238,12 @@ void main(){
         }
         float inside=smoothstep(-.16,6.24,min(gaps.x,gaps.z))*smoothstep(.036,1.02,gaps.y);
         float weight=inside*chambers[i+2].w*(1.-smoothstep(104.,157.,dist));
-        if(mouth.w<0. && weight>weft){
+        if(mouth.w< -1.5 && weight>bazaar){
+            bazaar=weight;
+            trade=-mouth.w;
+            aisle=d-mouth.xyz;
+        }
+        if(mouth.w== -1. && weight>weft){
             weft=weight;
             mill=d-mouth.xyz;
         }
@@ -521,6 +527,98 @@ void main(){
         float fold=.79+.09*cos(29.*wash.x+1.4*wash.y)+.092*stitch;
         base=dye*fold*(.63+.536*value+.337*lit+.162*rim)*tone;
     }
+    if(ink==63){
+        // Daylight through rolled glass. Both sides are referenced to the
+        // same ridge, so the muntins follow the turn in the vault.
+        bool gable=abs(surfaceNormal.z)>.99;
+        vec2 pane=gable?local.xy*vec2(.379,.414):
+            vec2(local.z*(8./12.495),(.793*abs(local.x)+local.y)*.523);
+        vec2 id=floor(pane);
+        vec2 edge=abs(fract(pane)-.5);
+        vec2 grad=max(.0001*vec2(1.),fwidth(pane));
+        float bar=max(line(pane.x,.024,grad.x*.42),line(pane.y,.018,grad.y*.42));
+        float wear=hash(id);
+        float blur=max(grad.x,grad.y);
+        float roundel=1.-smoothstep(.012,.026+blur*.48,abs(length(edge)-.305));
+        float lead=1.-smoothstep(.012,.017+blur*.48,abs(edge.x+edge.y-.49));
+        vec3 blue=mix(vec3(.136,.486,.553),vec3(.514,.865,.753),wear);
+        vec3 amber=mix(vec3(.961,.431,.15),vec3(1.,.919,.597),wear);
+        float cut=abs(fract(pane.x*.125)-.5);
+        float medallion=1.-smoothstep(.154,.189+blur*.03,cut);
+        float inner=1.-smoothstep(.21,.264+blur*.42,length(edge));
+        vec3 glass=mix(blue,amber,clamp(.14+medallion*.74+inner*.41,.0,1.));
+        glass=mix(glass,vec3(.995,.894,.613),roundel*(1.-medallion)*.94);
+        float filigree=max(bar,max(.76*lead,.72*roundel*medallion));
+        base=mix(glass*(.88+.24*sin(local.z*.279+local.y*1.63)+.144*rim),
+                 vec3(.064,.095,.127),filigree*(1.-smoothstep(.11,.44,blur)));
+        emitting=.87;
+    }
+    if(ink==64){
+        vec2 q=vec2(uv.x-uv.y,uv.x+uv.y)*.649;
+        vec2 id=floor(q),edge=abs(fract(q)-.5);
+        vec2 blur=max(vec2(.0001),fwidth(q));
+        float grain=hash(floor(uv*vec2(46.,54.)));
+        float fleck=hash(id);
+        float joint=max(line(q.x,.009,blur.x*.4),line(q.y,.009,blur.y*.4));
+        float trim=smoothstep(.649,.669+length(blur)*.33,edge.x+edge.y);
+        float cream=step(.5,mod(id.x+id.y,2.));
+        vec3 marble=mix(vec3(.721,.458,.25),vec3(.906,.794,.565),.38+cream*.32+fleck*.28);
+        marble=mix(marble,vec3(.196,.369,.334),trim*.842);
+        float fade=1.-smoothstep(.069,.447,pixel);
+        marble=mix(vec3(.714,.609,.451),marble*(.958+.132*grain-.31*joint),fade);
+        base=marble*(.342+.537*value+.361*lit)*tone+warm*vis*(.051*rim+.18*glint);
+    }
+    if(ink>=65&&ink<=67){
+        bool brick=ink==65;
+        vec2 grid=uv*(brick?vec2(1.63,3.77):ink==66?vec2(.279,.482):vec2(.721,.289));
+        grid.x+=brick?.5*mod(floor(grid.y),2.):0.;
+        vec2 id=floor(grid);
+        vec2 grad=aa*(brick?vec2(1.63,3.77):vec2(.579,.482));
+        float mortar=max(line(grid.x,.012,grad.x*.44),line(grid.y,.026,grad.y*.44));
+        float flake=hash(floor(uv*vec2(12.,25.)));
+        float stain=hash(floor(uv*vec2(4.54,.196)));
+        float fade=1.-smoothstep(.029,brick?.103:.309,pixel);
+        float part=hash(id);
+        vec3 paint=brick?mix(vec3(.417,.156,.088),vec3(.683,.317,.176),part):
+                   ink==66?mix(vec3(.76,.631,.432),vec3(.984,.903,.641),part):
+                           mix(vec3(.044,.129,.192),vec3(.137,.33,.382),part);
+        paint*=.88+.149*stain+(.103*flake+(brick?.29:-.28)*mortar)*fade;
+        base=paint*tone*(.411+.613*value+.432*lit)+warm*(.059*rim+(ink==67?.45:.13)*vis*glint);
+    }
+    if(ink==68){
+        // Split slate. Each row has a different bond, with small flecks of
+        // quartz in the grain and a moving reflection from the race.
+        vec2 q=uv*vec2(1.223,.758);
+        float bed=hash(vec2(floor(q.y),8.13));
+        q.x=q.x*(.736+bed*.509)+2.344*bed;
+        vec2 tile=floor(q);
+        float mineral=hash(tile);
+        float edge=max(line(q.x,.009,aa.x*.79),line(q.y,.007,aa.y*.58));
+        float run=uv.y*5.4+1.535*uv.x+mineral*7.;
+        float grain=sin(run+1.18*sin(run*.736+uv.x*.74));
+        float veil=1.-smoothstep(.031,.231,pixel);
+        float ore=hash(floor(uv*vec2(15.6,43.)));
+        vec3 pigment=mix(vec3(.122,.233,.297),vec3(.429,.578,.542),mineral);
+        pigment=mix(pigment,vec3(.529,.542,.473),.282*bed);
+        pigment=mix(vec3(.296,.423,.471),pigment*(.85+.071*grain+.18*ore-.348*edge),veil);
+        float glimmer=sin(uv.y*.847+clockTime*.713+sin(uv.x*2.11+clockTime));
+        glimmer=pow(max(0.,glimmer),8.);
+        base=pigment*tone*(.492+.514*value+.484*lit)+warm*vis*(.124*rim+.487*glint);
+        base+=vec3(.058,.159,.171)*glimmer*clamp(rim*1.8,.194,1.)*veil;
+    }
+    if(ink==69){
+        vec2 q=uv*vec2(1.957,.526);
+        q.y+=hash(vec2(floor(q.x),.712))*.831;
+        vec2 id=floor(q);
+        float shade=hash(id);
+        float edge=max(line(q.x,.013,aa.x*1.41),line(q.y,.006,aa.y*.48));
+        float fade=1.-smoothstep(.04,.296,pixel);
+        float fibre=uv.x*64.81+sin(uv.y*6.8+shade*7.)*2.157;
+        float grain=sin(fibre)+.612*sin(fibre*.762+uv.y*4.18);
+        vec3 oak=mix(vec3(.443,.183,.106),vec3(.861,.562,.243),shade);
+        vec3 plank=mix(vec3(.612,.347,.164),oak*(.947+.071*grain-.416*edge),fade);
+        base=plank*tone*(.453+.619*value+.525*lit)+warm*(.07*rim+.181*vis*glint);
+    }
     if(cover>0. && ink!=9 && ink!=10 && ink!=13){
         float indirect=.53+.21*up+.14*rim;
         vec3 pigment=base*(vec3(.7,.772,.85)+interior*.72);
@@ -551,6 +649,25 @@ void main(){
         float source=max(tube,clamp(emitting,0.,1.));
         base=mix(base,moody,weft*(1.-source));
     }
+    if(bazaar>0.){
+        float damp=1.-step(.5,abs(trade-3.));
+        vec3 honey=mix(vec3(1.,.684,.372),vec3(.382,.923,1.),damp);
+        vec3 night=mix(vec3(.241,.439,.538),vec3(.194,.419,.666),damp);
+        vec2 rays=vec2(aisle.z-.372*aisle.y+.091*aisle.x,aisle.x+.521*aisle.y);
+        float rib=smoothstep(.032,.09,abs(fract(rays.x/12.495+.5)-.5));
+        float spill=1.-smoothstep(.11,.36,abs(fract(rays.y*.0691+sin(.024*rays.x))-.5));
+        float noon=smoothstep(6.,26.,aisle.y);
+        float side=smoothstep(16.,29.,abs(aisle.x));
+        float skylight=(.266+.731*rib)*(.331+.54*spill)*(.691+.309*noon);
+        float scatter=.238+.562*up+.224*abs(n.z)+.154*rim;
+        float pools=1.-smoothstep(.08,.417,abs(fract(aisle.z/12.495+.5)-.5));
+        float shop=side*(.365+.683*pools)*(.841+.159*sin(aisle.y*.343));
+        vec3 reflected=mix(vec3(.372,.436,.577),vec3(.694,.477,.379),side);
+        vec3 drift=base*(reflected+skylight*(night+.413)*(.46+.694*scatter)+shop*honey*.824);
+        drift+=honey*(.026+.085*skylight+.141*shop)*scatter;
+        float source=max(float(ink==9||ink==10||ink==13),clamp(emitting,0.,1.));
+        base=mix(base,drift,bazaar*(1.-source));
+    }
     if(dist<27.){
         vec3 light=vec3(0.);
         for(int i=0;i<fixtureCount;i++){
@@ -578,6 +695,12 @@ void main(){
         dust=mix(dust,vec3(.091,.412,.433),.83*smoothstep(51.,98.,mill.z));
         air=mix(air,dust,weft);
         fog=mix(fog,1.-exp(-.0081*max(0.,dist-2.)),.79*weft);
+    }
+    if(bazaar>0.){
+        vec3 beams=mix(vec3(.167,.296,.387),vec3(.551,.391,.242),smoothstep(9.,26.,aisle.y));
+        if(trade==3.)beams=vec3(.117,.416,.467);
+        air=mix(air,beams,bazaar);
+        fog=mix(fog,1.-exp(-.0063*max(0.,dist-3.)),bazaar);
     }
     vec3 color=mix(base,air,fog);
     color+=warm*glow*min(.27,dist*.0017)*(1.-cover);

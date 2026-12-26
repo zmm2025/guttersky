@@ -144,6 +144,10 @@ struct Crossing {
 inline void Fabric::link(Cell target){
     Cell id=ch.id;
     if(home&&target==-CZ)return;
+    if(auto a=Concourse::plan(id,seed)){
+        auto b=Concourse::plan(target,seed);
+        if(b&&a.centre==b.centre)return;
+    }
     if(Loom::ward(id)&&target==id-CZ)return; // Spinning shed and post loft.
     if(id==-CZ&&target==CX-CZ)return; // Three connected floors span this avenue.
     if((id==-CZ||id==CX-CZ)&&target==id-CZ)return; // Upper and lower salt galleries.

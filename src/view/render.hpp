@@ -155,12 +155,19 @@ struct Stream {
     struct Need {Cell id;Frame3 pose;float depth;int lod;bool visible,shadow;};
     std::unordered_map<Cell,Tile,Hasher> tiles;
     std::vector<Need> order;
+    struct Candidate {Cell id;float score;};
+    std::vector<Candidate> fringe;
     std::vector<Visible> draws;
+    struct Dial {Site site;Frame3 pose;double offset;};
+    std::vector<Dial> clocks;
     std::vector<Placed<Site>> fans;
     std::vector<Placed<Hauler>> freight;
     std::vector<Placed<Scout>> scouts;
     std::vector<Placed<Cutter>> cutters;
     std::vector<Placed<LiftCar>> lifts;
+    std::vector<Placed<Porter>> porters;
+    std::vector<Placed<DropForge>> presses;
+    std::vector<Placed<Noria>> wheels;
     std::vector<Placed<ParcelHoist>> sorters;
     std::vector<Placed<WarpHoist>> spindles;
     TileGeometry scratch;
@@ -172,7 +179,7 @@ struct Stream {
     int made=0,vertices=0,pending=0,live=0,upgrades=0;
     bool background=true;
     void update(City &city,Lens cam,float aspect,float range,bool prime){
-        draws.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();sorters.clear();spindles.clear();order.clear();
+        draws.clear();clocks.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();order.clear();
         if(city.seed!=seed){seed=city.seed;tiles.clear();}
         Cell mid=Fold::nearest(city.origin,cam.p);
         V x=cam.right(),y=norm(cross(x,cam.dir));
@@ -192,6 +199,10 @@ struct Stream {
                     len2(Fold::frame(city.origin,p.first).p-cam.p)>sq(range+295.f);
             });
         }
+        fringe.clear();
+        auto anticipate=[&](Cell id,float d,float forward){
+            if(background&&!prime&&!tiles.contains(id))fringe.push_back({id,.43f*d-forward});
+        };
         for(int k=-48;k<=48;k++){
             Cell column{mid.x,0,mid.z+k};
             Frame3 z=Fold::frame(city.origin,column);
@@ -206,7 +217,7 @@ struct Stream {
                 float pad=214.f;
                 bool seen=depth>=-pad&&fabsf(dot(to,x))<=depth*u+pad*wPad&&fabsf(dot(to,y))<=depth*v+pad*hPad;
                 bool shadow=dist2<sq(171.f);
-                if(!seen&&!shadow)continue;
+                if(!seen&&!shadow){anticipate(id,sqrtf(dist2),depth);continue;}
                 float dist=sqrtf(dist2);
                 int lod=dist<nearDetail?0:dist<midDetail?1:dist<range*.31f?2:3;
                 order.push_back({id,at,dist,lod,seen,shadow});
@@ -218,14 +229,23 @@ struct Stream {
             constexpr float pad=162.f;
             if(d>range+pad)return;
             bool seen=depth>=-pad&&fabsf(dot(to,x))<=depth*u+pad*wPad&&fabsf(dot(to,y))<=depth*v+pad*hPad;
-            if(seen||d<171.f)order.push_back({id,at,d,d<nearDetail?0:d<midDetail?1:d<range*.31f?2:3,seen,d<171.f});
+            if(!seen&&d>=171.f){anticipate(id,d,depth);return;}
+            order.push_back({id,at,d,d<nearDetail?0:d<midDetail?1:d<range*.31f?2:3,seen,d<171.f});
         });
         std::sort(order.begin(),order.end(),[](auto &a,auto &b){return a.depth<b.depth;});
         int work=0;
         made=vertices=pending=upgrades=0;
         prep.collect([&](Cell id,u64 key,int lod,const TileGeometry& prepared,Chunk& chunk){
             auto entry=tiles.find(id);
-            if(key!=seed||entry==tiles.end()||entry->second.lod==lod)return;
+            if(key!=seed)return;
+            if(entry==tiles.end()){
+                if(lod!=3)return;
+                Frame3 pose=id.y?Weir::from(id,key).pose(city.origin,id):Fold::frame(city.origin,id);
+                if(len2(pose.p-cam.p)>sq(range+242.f))return;
+                tiles[id].upload(prepared,lod);made++;
+                return;
+            }
+            if(entry->second.lod==lod)return;
             auto want=std::find_if(order.begin(),order.end(),[&](const Need& n){return n.id==id;});
             if(want==order.end()||want->lod!=lod)return;
             if(lod<2)city.chunks.try_emplace(id,std::move(chunk));
@@ -254,6 +274,9 @@ struct Stream {
             if(tile.lod>3)continue;
             if(tile.lod<2){
                 const auto &ch=city.get(n.id);
+                for(auto& cart:ch.porters)porters.emplace_back(cart,n.pose);
+                for(auto& press:ch.presses)presses.emplace_back(press,n.pose);
+                for(auto& wheel:ch.wheels)wheels.emplace_back(wheel,n.pose);
                 for(auto& mill:ch.cutters)cutters.emplace_back(mill,n.pose);
                 for(auto& chain:ch.spindles)spindles.emplace_back(chain,n.pose);
                 for(auto& chain:ch.sorters)sorters.emplace_back(chain,n.pose);
@@ -261,8 +284,9 @@ struct Stream {
                 if(ch.hasScout)scouts.emplace_back(makeScout(ch.hub,n.id,city.seed),n.pose);
                 if(ch.activeFreight)freight.emplace_back(ch.route,n.pose);
                 for(Site site:ch.sites){
-                    if(site.type!=Monument::Turbine)continue;
-                    fans.emplace_back(site,n.pose);
+                    if(site.type==Monument::Turbine)fans.emplace_back(site,n.pose);
+                    if(site.type==Monument::Roundel)
+                        clocks.push_back({site,n.pose,Tramway::clockOffset(n.id,seed)});
                 }
             }
             bool inside=n.visible&&tile.visible(n.pose,cam.p,planes);
@@ -272,6 +296,18 @@ struct Stream {
                 draws.push_back({&tile,n.pose,inside,n.shadow,z-half-.02f,z+half+.02f});
             }
             if(inside)vertices+=tile.mesh.vertices();
+        }
+        // Prepare the blocks just outside the view cone in spare worker
+        // time. Turning across a landing can reveal both sides of a folded
+        // street at once. Prefer the nearer and more exposed silhouettes.
+        if(!prep.occupied()&&!fringe.empty()){
+            int count=std::min(int(fringe.size()),TileWorker::strip);
+            std::partial_sort(fringe.begin(),fringe.begin()+count,fringe.end(),
+                              [](auto a,auto b){return a.score<b.score;});
+            Cell ids[TileWorker::strip];
+            int needed=0;
+            for(int i=0;i<count;i++)if(!tiles.contains(fringe[i].id))ids[needed++]=fringe[i].id;
+            prep.skyline({ids,size_t(needed)},seed);
         }
         live=int(tiles.size());
     }
@@ -351,7 +387,7 @@ struct Renderer {
             bounds[count++]={c.x,c.y,c.z,space.pose.b.y.y};
             bounds[count++]={h.x,h.y,h.z,space.pose.b.y.z};
             bounds[count++]={space.light.x,space.light.y,space.light.z,gain};
-            bounds[count++]={mouth.x,mouth.y,mouth.z,space.mill?-1.f:space.radius};
+            bounds[count++]={mouth.x,mouth.y,mouth.z,space.market?-1.f-space.market:space.mill?-1.f:space.radius};
         }
         if(count)rlSetUniform(paint.loc("chambers[0]"),bounds,RL_SHADER_UNIFORM_VEC4,count);
         rlSetUniform(paint.loc("boundsCount"),&count,RL_SHADER_UNIFORM_INT,1);
@@ -410,6 +446,9 @@ struct Renderer {
                 auto &v=dynamic.data[i];v.pos=pose.point(v.pos);v.normal=pose.b*v.normal;
             }
         };
+        for(auto &s:stream.clocks)place(s.pose,[&]{
+            MarketArt(dynamic,s.site,0).hands(Tramway::phase(travel,s.offset));
+        });
         for(auto &s:stream.fans)place(s.pose,[&]{
             float t=time*(.12f+float(s.key%200)*.001f);
             Landmark(dynamic,s,len(s.pose.point(s.at)-camera.p)<55?0:1).fan(t,9+int(s.key%5),0);
@@ -428,6 +467,15 @@ struct Renderer {
         });
         for(auto& sorter:stream.sorters)place(sorter.pose,[&]{
             TransitArt{dynamic}.mail(sorter,travel,sorter.pose.local(camera.p));
+        });
+        for(auto& press:stream.presses)place(press.pose,[&]{
+            TransitArt{dynamic}.forge(press,travel,press.pose.local(camera.p));
+        });
+        for(auto& wheel:stream.wheels)place(wheel.pose,[&]{
+            TransitArt{dynamic}.noria(wheel,travel,wheel.pose.local(camera.p));
+        });
+        for(auto& cart:stream.porters)place(cart.pose,[&]{
+            TransitArt{dynamic}.porter(cart,travel,cart.pose.local(camera.p));
         });
         for(auto &s:stream.lifts)place(s.pose,[&]{
             TransitArt{dynamic}.winch(s,travel,s.pose.local(camera.p));

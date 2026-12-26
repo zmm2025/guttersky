@@ -156,11 +156,19 @@ int moving(){
         art.winch(LiftCar{},t,zero);check("lift",i);
         art.mail(ParcelHoist{{},32,11},t,zero);check("post",i);
         art.miner(Cutter{},t,zero);check("cutter",i);
+        art.porter(Porter{zero,i%2?1.f:-1.f,.724f,16u,unsigned(i%4)},t,zero);check("porter",i);
         WarpHoist chain{Loom::winding,Loom::travel,300};
         art.winder(chain,t,chain.deck(t,0));check("spindles",i);
         Site unit{Monument::Turbine,{-1.74f,25.62f,28.38f},Basis::along(-Z),16.925f,u64(i)};
         Landmark fan(mesh,unit,i%2);
         fan.turbine();fan.fan(float(t),9+i%5,0);check("fan",i);
+        Noria wheel{{0,0,0},8.836f,i%2?1:-1,i%3?1:-1,128};
+        art.noria(wheel,t,X*12.72f);check("waterwheel",i);
+        DropForge forge{{},Basis::along(X*(i%2?1.f:-1.f)),0,34u};
+        art.forge(forge,t,{-3.f,5.f,2.2f});check("forge",i);
+        Site dial{Monument::Roundel,{40,11.119f,21.184f},{},3.674f,13};
+        MarketArt clock(mesh,dial,i%2);
+        clock.dial();clock.hands(Tramway::phase(t,0.));check("clock",i);
         Tramway::Car car{};
         car.first=i%3==0;car.last=i%3==2;car.stopped=i%2;car.line=i;
         art.coach(car,3);check("tram",i);
@@ -183,10 +191,22 @@ int main(){
     errors+=inspect({-CZ,{0,0,-2},{1,0,-2}},1,2);
     errors+=inspect({{1,0,-2},{0,0,-2},{1,0,-3},{0,0,-3}},2,3);
     errors+=inspect({{0,0,-2},{0,0,-3}},1,2);
-    errors+=inspect({{0,0,-4},{0,0,-5}},1,2);
+    for(int level:{0,1,2,3}){
+        int next=(level+1)%4;
+        errors+=inspect({{0,0,-4},{1,0,-4},{0,0,-5},{1,0,-5}},level,next);
+        errors+=inspect({{0,0,4},{1,0,4},{0,0,3},{1,0,3}},level,next);
+    }
+    for(int level:{0,1,2}){
+        errors+=inspect({{5,0,-4},{6,0,-4}},level,level+1);
+        errors+=inspect({{-5,0,8},{-4,0,8},{-5,0,7},{-4,0,7}},level,level+1);
+    }
     errors+=inspect({{0,0,-8},{0,0,-9}},2,3);
     errors+=inspect({{-3,0,3},{-2,0,3}},0);
     errors+=inspect({{0,0,-83},{0,0,-84},{1,0,-83},{1,0,-84}},1,2);
+    for(int level:{0,1,2}){
+        errors+=inspect({{-5,0,5},{-4,0,5},{-5,0,4},{-4,0,4}},level,level+1);
+        errors+=inspect({{-4,0,5},{-5,0,5}},level+1,level);
+    }
     errors+=inspect({{4,0,-44},{4,0,-45}},1,2);
     errors+=inspect({{-10,0,-53},{-10,0,-54}},1,2);
     auto weir=Weir::plan(0,0,homeSeed);

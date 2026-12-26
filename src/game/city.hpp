@@ -12,6 +12,8 @@ template<class T>struct Placed : T {
 struct GardenSound {
     float water=0,waterPan=0,leaves=0,leafPan=0,growth=0;
     float spray=0,sprayPan=0,reservoir=0;
+    float market=0,stalls=0,porters=0,cartPan=0;
+    float sluice=0,rhythm=0,forge=0,beat=0,spices=0;
     float silk=0,loom=0,loomPan=0,stroke=0,phrase=0;
     float salt=0,ridge=0,cutter=0,toolPan=0,toolPhase=0;
 };
@@ -25,6 +27,9 @@ public:
     std::vector<Placed<Scout>> scouts;
     std::vector<Placed<Cutter>> cutters;
     std::vector<Placed<LiftCar>> lifts;
+    std::vector<Placed<Porter>> porters;
+    std::vector<Placed<DropForge>> presses;
+    std::vector<Placed<Noria>> wheels;
     std::vector<Placed<ParcelHoist>> sorters;
     std::vector<Placed<WarpHoist>> spindles;
     std::vector<Tramway::Car> cars;
@@ -47,7 +52,7 @@ public:
         return it->second;
     }
     void reset(u64 k,Cell base={}){
-        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();halls.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();sorters.clear();spindles.clear();
+        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();halls.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
         cars.clear();staticNear=staticTargets=0;sampled={1.e9f,0,0};
     }
     void moving(V pos,double clock,double last){
@@ -71,6 +76,9 @@ public:
         });
         for(const auto& chain:spindles)chain.parts(clock,last,[&](Solid s){add(chain.pose,s);});
         for(const auto& chain:sorters)chain.parts(clock,last,[&](Solid s){add(chain.pose,s);});
+        for(const auto& press:presses)press.parts(clock,last,[&](Solid s){add(press.pose,s);});
+        for(const auto& wheel:wheels)wheel.parts(clock,last,[&](Solid s){add(wheel.pose,s);});
+        for(const auto& cart:porters)cart.parts(clock,last,[&](Solid s){add(cart.pose,s);});
         for(const auto& car:lifts)car.parts(clock,last,[&](Solid s){add(car.pose,s);});
         for(const auto& mill:cutters)mill.parts(clock,last,[&](Solid s){add(mill.pose,s);});
         for(const auto &unit:scouts)unit.parts(clock,last,[&](Solid s){add(unit.pose,s);});
@@ -78,7 +86,7 @@ public:
     void refresh(V pos,bool force=false){
         if(!force && len2(pos-sampled)<sq(4.f))return;
         sampled=pos;
-        near.clear();targets.clear();fields.clear();halls.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();sorters.clear();spindles.clear();
+        near.clear();targets.clear();fields.clear();halls.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
         auto visit=[&](Cell id,Frame3 frame){
             V q=frame.local(pos);
             if(fabsf(q.x)>112||fabsf(q.z)>144)return;
@@ -88,6 +96,9 @@ public:
             for(const auto& mill:ch.cutters)cutters.emplace_back(mill,frame);
             for(const auto& chain:ch.spindles)spindles.emplace_back(chain,frame);
             for(const auto& chain:ch.sorters)sorters.emplace_back(chain,frame);
+            for(const auto& cart:ch.porters)porters.emplace_back(cart,frame);
+            for(const auto& press:ch.presses)presses.emplace_back(press,frame);
+            for(const auto& wheel:ch.wheels)wheels.emplace_back(wheel,frame);
             for(const auto &lift:ch.lifts)lifts.emplace_back(lift,frame);
             if(ch.activeFreight)freight.emplace_back(ch.route,frame);
             auto add=[&](const Solid& s){

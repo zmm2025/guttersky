@@ -21,10 +21,24 @@ struct Tramway {
         double p;float speed;
         bool stopped;
     };
+    // The roundel reads the same dispatch as the carriages. Opposite
+    // directions alternate stops at the same even/odd station intervals.
+    static constexpr double period=leg*headway/stationInterval;
+    static_assert(headway==2*stationInterval);
+    static double offset(i64 line,u64 seed){
+        return line==0?0.:double(hashCell({line,0,0},seed+501)%5241)*.01;
+    }
+    static double clockOffset(Cell station,u64 seed){
+        return offset(station.x,seed)+(imod(station.z,headway)?leg:0.);
+    }
+    static float phase(double t,double shift){
+        double q=(t+shift)/period;
+        return float(q-floor(q));
+    }
     static Trip trip(double t,i64 line,u64 seed){
-        double offset=line==0?0.:double(hashCell({line,0,0},seed+501)%5241)*.01;
-        double n=floor((t+offset)/leg);
-        double sec=std::max(0.,(t+offset)-n*leg-dwell);
+        double local=t+offset(line,seed);
+        double n=floor(local/leg);
+        double sec=std::max(0.,local-n*leg-dwell);
         double s=sec<accel?.5*cruise*sec*sec/accel:sec<run-accel?
             cruise*(sec-.5*accel):spacing-.5*cruise*(run-sec)*(run-sec)/accel;
         int direction=imod(line,10)==0?1:-1;

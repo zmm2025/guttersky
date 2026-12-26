@@ -3,6 +3,229 @@
 namespace gs {
 struct TransitArt {
     Batch &m;
+    void forge(const DropForge& h,double time,V eye){
+        if(len2(h.base-eye)>sq(159.f))return;
+        float t=h.phase(time),y=DropForge::die+DropForge::travel*h.stroke(time);
+        bool near=len2(h.base-eye)<sq(65.f);
+        V x=h.facing.x,z=h.facing.z;
+        V head=h.at(0,y,0);
+        m.casing(head+Y*.731f,{3.894f,1.274f,2.971f},.228f,Zinc,h.facing);
+        m.box(head+Y*.11f,{2.673f,.22f,2.417f},Cinder,h.facing);
+        m.box(head+Y*.972f,{3.944f,.317f,3.039f},Bronze,h.facing);
+        m.pipe(head+Y*1.357f,h.at(0,9.342f,0),.798f,.789f,Steel,near?16:8);
+        m.pipe(head+Y*1.293f,head+Y*1.723f,1.042f,1.091f,Cinder,near?16:8);
+        V p=h.platform(time);
+        m.casing(p-Y*.246f,{2.291f,.346f,2.382f},.079f,Vermilion,h.facing);
+        m.box(p-Y*.051f,DropForge::load-X*.044f-Z*.047f-Y*.309f,Grating,h.facing);
+        m.box(p-Y*.21f,{2.372f,.174f,2.504f},Cinder,h.facing);
+        for(float k:{-1.f,1.f}){
+            V chain=p+x*(k*1.008f)-z*1.144f;
+            m.pipe(chain-Y*.034f,chain+Y*(h.base.y-p.y+9.244f),.041f,.041f,Black,6);
+            m.box(p+z*.947f-Y*.029f+x*(k*.857f),{.397f,.067f,.13f},Yellow,h.facing);
+            m.box(head+Y*.526f+x*(k*1.142f)+z*1.498f,{1.183f,.233f,.053f},Light,h.facing);
+        }
+        if(!near)return;
+        V axle=h.at(-1.629f,10.389f,2.011f);
+        float a=pi*h.stroke(time)+1.133f;
+        for(int j=0;j<6;j++){
+            V d=x*cosf(a)+Y*sinf(a);
+            m.bar(axle+d*.141f,axle+d*1.498f,.173f,.091f,Bronze,1.f,z);
+            a+=tau/6;
+        }
+        for(float f:{1.f,-1.f})m.band(axle+z*(.083f*f),x*f,Y,1.653f,.306f,Vermilion,22);
+        m.pipe(axle-z*.631f,axle+z*.188f,.39f,.31f,Zinc,10);
+        m.pipe(axle+z*.184f,axle+z*.216f,.224f,.224f,Apricot,10);
+        // Each fleck starts at the die and cools before the next lift.
+        if(t>.773f)return;
+        Rng r{hash64(h.id+u64(floor(h.cycle(time))))};
+        for(int i=0;i<61;i++){
+            float age=t-r.range(0,.091f);
+            if(age<0||age>r.range(.24f,.676f))continue;
+            V v=x*r.range(-6.1f,6.1f)+Y*r.range(2.17f,7.8f)+z*r.range(1.16f,5.58f);
+            V o=h.at(r.range(-1.127f,1.127f),DropForge::die,1.177f);
+            V q=o+v*age-Y*(9.82f*age*age);
+            if(q.y<h.base.y+.057f)continue;
+            V tip=q+(v-Y*(19.64f*age))*.022f;
+            m.bar(q,tip,.026f,.023f,age>.275f?Vermilion:age>.172f?Yellow:Light);
+        }
+    }
+    void spray(const Noria& w,double time,int i,V seat){
+        float level=w.axle.y-w.radius-Noria::offset+.5f*Noria::tray.y+Noria::water;
+        V out=w.side();
+        float a=w.angle(time,i),high=-cosf(a),dy=seat.y-level;
+        // Spray from the leading edge as the scoop enters the race.
+        // Each bead follows its own parabola before falling below the water.
+        if(dy<2.1f){
+            float t=std::remainder(a+w.contact(),tau)*float(Noria::turn/tau);
+            if(t>0&&t<.996f)for(int j=0;j<18;++j){
+                float dt=t-.021f*j;
+                if(dt<0)continue;
+                V pick=w.seat(time-dt,i);
+                V root={seat.x+(j%7-3)*.529f,level,pick.z+1.531f*w.drive};
+                float up=dt*((j%4)*.743f+1.841f-6.88f*dt);
+                if(up<0.f)continue;
+                V bead=root+Z*(dt*4.913f*w.drive)+Y*up+out*(dt*cosf(4.241f*j));
+                m.pipe(bead,bead+Z*(w.drive*.139f)+Y*(.074f-.163f*dt),.054f,.018f,Foam,4,false);
+            }
+        }
+        if(high>.954f){
+            float spread=ease(.954f,.995f,high);
+            V lip=seat+out*1.824f+Y*.813f;
+            V a=lip;
+            for(int j=1;j<=6;j++){
+                float t=j/6.f;
+                V d=lip+out*(3.191f-1.824f)*t-Y*(.697f*t*t)+Z*(t*.468f*w.drive);
+                V edge=Z*(.873f*spread);
+                m.quad(a-edge,a+edge,d+edge,d-edge,Runoff);
+                m.quad(a+edge,a-edge,d-edge,d+edge,Runoff);
+                a=d;
+            }
+        }
+        if(sinf(a)>.11f&&dy>-.045f){
+            for(int n=0;n<9;n++){
+                float t=float(fmod(time*1.647+i*.137+n*.32156,1.));
+                V root=w.seat(time-t*.46f,i)+out*((n%5-2)*.737f)+Y*(-.38f)+Z*(1.417f*w.drive);
+                float rate=cosf(a-.249f*t)*w.radius*float(tau/Noria::turn);
+                V end=root+Z*(w.drive*rate*.46f*t)-Y*(1.091f*t*t);
+                if(end.y>level)m.pipe(end,end-Y*(.068f+.13f*t),.033f,.016f,Ice,4,false);
+            }
+        }
+    }
+    void noria(const Noria& w,double time,V eye){
+        V p=w.axle,x=w.side();
+        float r=w.radius,dist=len(p-eye);
+        bool near=dist<62.f;
+        int count=near?32:14;
+        // Form the wheel as annular strips. The mitres follow a single
+        // continuous circle, even as the spokes turn past their uprights.
+        auto rim=[&](float inside,float outer,float mid,float width,Ink skin){
+            V center=p+x*mid,half=X*(width*.5f);
+            V a=w.radial(w.angle(time,0));
+            for(int j=1;j<=Noria::links;++j){
+                V d=w.radial(w.angle(time,0)+tau*j/Noria::links);
+                V ai=center+a*inside,ao=center+a*outer;
+                V di=center+d*inside,doo=center+d*outer;
+                V h=half*(-w.drive);
+                m.quad(ao-h,doo-h,doo+h,ao+h,skin);
+                m.quad(ai+h,di+h,di-h,ai-h,skin,.782f);
+                m.quad(ai+h,ao+h,doo+h,di+h,skin);
+                m.quad(ao-h,ai-h,di-h,doo-h,skin);
+                a=d;
+            }
+        };
+        rim(r-.258f,r+.251f,0,.499f,Verdigris);
+        rim(r-1.518f,r-1.262f,0,.32f,Bronze);
+        m.pipe(p-x*.316f,p+x*1.136f,1.013f,1.013f,Zinc,count);
+        m.pipe(p-x*.373f,p+x*.328f,1.378f,1.378f,Bronze,count);
+        m.pipe(p-x*.403f,p-x*.349f,1.144f,1.163f,Cinder,count);
+        m.band(p-x*.421f,Y,-Z*w.bank,.908f,.093f,Ice,count);
+        m.pipe(p-x*.489f,p-x*.397f,.511f,.59f,Verdigris,10);
+        for(int i=0;i<Noria::buckets;++i){
+            float a=w.angle(time,i);
+            V radial=w.radial(a);
+            V brace=p+radial*r;
+            m.bar(p+radial*.694f,brace,.382f,.442f,Zinc,1,X);
+            if(near){
+                V end=p+w.radial(a+pi/Noria::buckets)*(r-1.31f);
+                m.bar(brace,end,.135f,.273f,Verdigris,1,X);
+                V foot=p+radial*(r-1.38f);
+                m.bar(foot,p+w.radial(a+pi/Noria::buckets)*(r-.132f),.108f,.257f,Bronze,1,X);
+                m.bar(p+radial*.77f-x*.219f,foot-x*.219f,.098f,.071f,Verdigris,1,X);
+                V bolt=p+radial*1.246f;
+                m.pipe(bolt-x*.396f,bolt-x*.298f,.086f,.092f,Lime,6);
+            }
+            m.pipe(brace-x*.589f,brace+x*.293f,.364f,.366f,Bronze,10);
+            // The basket floor pivots independently of the rim. The
+            // raised back carries the dipper and its pouring lip.
+            V seat=w.seat(time,i);
+            Ink paint=i%5==0?Hibiscus:i%2==0?Ultramarine:Enamel;
+            m.casing(seat-Y*.076f,{3.621f,.638f,3.177f},.183f,paint);
+            V tread=seat+Y*.327f;
+            m.box(tread,{3.743f,.164f,3.286f},Bronze);
+            m.box(tread+Y*.046f,{3.541f,.103f,3.092f},Grating);
+            V lip=seat+x*1.798f;
+            m.box(lip+Y*.377f,{.144f,.927f,2.793f},Verdigris);
+            for(float k:{-1.f,1.f}){
+                m.box(seat+Z*(1.547f*k)-Y*.074f,{3.657f,.179f,.188f},Cinder);
+                if(!near)continue;
+                m.box(tread+Z*(1.595f*k)+Y*.069f,{3.659f,.063f,.081f},Suncloth);
+                m.bar(brace-x*.353f,lip+Z*(k*1.25f)+Y*.719f,.134f,.132f,Bronze,1,x);
+                m.box(seat+Z*(k*1.601f)-Y*.201f,{2.144f,.051f,.062f},Ice);
+            }
+            if(!near)continue;
+            V front=seat-x*1.832f;
+            m.box(front-Y*.05f,{.091f,.471f,2.83f},Zinc);
+            for(float k:{-1.f,1.f}){
+                m.box(front-x*.069f+Z*(k*.859f)-Y*.024f,{.054f,.113f,.88f},Ice);
+                V rivet=front+Z*(k*1.136f)-Y*.192f;
+                m.pipe(rivet-x*.091f,rivet,.044f,.046f,Bronze,6);
+            }
+            numeral(m,front-x*.08f-Y*.06f,Z*w.bank,Y,.326f,i,Suncloth);
+            spray(w,time,i,seat);
+        }
+    }
+    void porter(const Porter& cart,double time,V eye){
+        auto s=cart.at(time);
+        V a=s.base,bin=cart.load(s);
+        float distance=len(a-eye);
+        if(distance>122.f)return;
+        V out=X*cart.bank;
+        constexpr Ink shell[]={Suncloth,Enamel,Ultramarine,Fired};
+        Ink paint=shell[cart.cargo];
+        // Ceramic bumper with a recessed strip of proximity sensors.
+        m.casing(a+Y*.461f,{1.829f,.653f,2.589f},.211f,Zinc);
+        m.casing(a+Y*.984f,{1.767f,1.047f,2.613f},.263f,paint);
+        m.casing(a+Y*1.525f,{1.83f,.209f,2.387f},.043f,Cinder);
+        m.casing(bin,{1.184f,.473f,1.969f},.078f,Fir);
+        m.box(bin+Y*.19f,{1.201f,.091f,1.986f},Lime);
+        if(distance>76.f)return;
+        float wave=sinf(float(fmod(time,18.0))*tau/3.f+cart.delay);
+        for(float k:{-1.f,1.f}){
+            V f=a+Z*(k*1.307f)+Y*.984f;
+            m.casing(f,{1.362f,.462f,.153f},.163f,Cinder);
+            m.casing(f+Z*(.092f*k)+X*(.317f*wave),{.437f,.236f,.114f},.08f,s.handing?Light:Ice);
+            for(float u:{-1.f,1.f}){
+                V foot=a+Z*(k*.803f)+X*(u*.736f)+Y*.328f;
+                V axle=X*u;
+                m.pipe(foot-axle*.134f,foot+axle*.24f,.326f,.326f,Rubber,10);
+                m.pipe(foot+axle*.241f,foot+axle*.275f,.216f,.216f,Bronze,9);
+                if(distance<26.f){
+                    float t=a.z/.326f;
+                    m.rect(foot+axle*.281f,(Y*cosf(t)+Z*sinf(t))*.177f,(Z*cosf(t)-Y*sinf(t))*(.042f*u),Cinder);
+                }
+                V tip=f+X*(u*.753f)-Y*.528f;
+                m.box(tip,{.124f,.184f,.043f},k>0?Coral:Light);
+            }
+            V rail=bin+Z*(.722f*k);
+            m.box(rail,{1.216f,.451f,.119f},Bronze);
+            if(distance>36.f)continue;
+            m.rect(rail+Y*.244f,X*.598f,-Z*.061f,Zinc);
+            V panel=a+Y*1.038f+X*(.918f*k);
+            m.casing(panel,{.116f,.622f,1.818f},.049f,paint);
+            m.rect(panel+X*(.064f*k),-Z*(.528f*k),Y*.164f,Zinc);
+            for(int j=0;j<=4;j++)
+                m.rect(panel+X*(.078f*k)+Z*((j-2)*.191f),-Z*(.072f*k),Y*.107f,j==4?Cinder:Ice);
+            numeral(m,panel+X*(k*.068f)-Z*.742f,-Z*k,Y,.327f,int(cart.id%10),Lime);
+        }
+        // A telescoping fork and two folding stays follow the actual tray.
+        V shelf=a+Y*1.667f+out*(.992f*s.arm);
+        m.box(shelf,{1.31f+s.arm*1.976f,.137f,1.63f},Verdigris);
+        for(float k:{-1.f,1.f}){
+            V anchor=a+out*.931f+Y*1.138f+Z*(k*.438f);
+            V plate=bin+out*.43f-Y*.301f+Z*(k*.438f);
+            V d=plate-anchor;
+            V elbow=(anchor+plate)*.5f+norm(cross(d,Z*cart.bank))*sqrtf(std::max(.001f,.765f-.25f*len2(d)));
+            m.bar(anchor,elbow,.193f,.18f,Cinder,1,Z);
+            m.bar(elbow,plate,.138f,.144f,Yellow,1,Z);
+            m.pipe(elbow-Z*.121f,elbow+Z*.121f,.117f,.117f,Bronze,7);
+        }
+        if(distance<39.f){
+            V tag=bin+Y*.248f;
+            m.rect(tag,Z*.433f,X*.297f,Plaster);
+            for(int j=0;j<8;++j)
+                m.rect(tag+Z*((j-3.7f)*.086f)+Y*.008f,Z*(j%3?.017f:.033f),X*.225f,Carbon);
+        }
+    }
     void tracks(Cell id,u64 seed,int lod){
         if(!Land::thoroughfare(id.x)||lod>1)return;
         // Each moulded rail is one continuous extrusion. Use the same six
@@ -35,9 +258,9 @@ struct TransitArt {
             advance({40.f,Borough::street,sign*seat},Y);
             if(bend){
                 float radius=trim/grade.ratio;
-                for(int i=1;i<=6;i++){
-                    float a=fabsf(grade.theta)*.5f*i/6;
-                    advance({40.f,Borough::street+bend*radius*(1.f-cosf(a)),sign*(seat+radius*sinf(a))},
+                for(int i=1;i<=Borough::bedSteps;i++){
+                    float a=fabsf(grade.theta)*.5f*i/Borough::bedSteps;
+                    advance({40.f,Borough::street+2.f*bend*radius*sq(sinf(.5f*a)),sign*(seat+radius*sinf(a))},
                             rotate(Y,X,-sign*bend*a));
                 }
             }

@@ -26,6 +26,10 @@ Design the section as carefully as the street plan. A ceiling can carry a garden
 
 Give a large room a reason for its height. In Selvedge, a bolt of cloth can travel past the market, the looms and the pattern library on the same chain. Follow the goods to find the loading door. Follow loose threads to find the air current. A player who misses a landing should see another way through.
 
+Let the paths cross. In a station, a tram passes under the market clock while a porter makes its rounds and someone runs across a shade. The clock tells you when the next car will arrive. The stairs let the weavers reach the shade. Give the runner the same access, and let the sound of their shoes tell them when they have stepped onto cloth. If they climb those stairs at speed, a level landing should feel like the end of a stride.
+
+Let people start where they want to explore. A new starting point is an address in the world. A runner who arrives on foot should find the same place, and the machinery should keep its own time whichever way they get there.
+
 Check the world in motion. The eye picks up a flickering spoke or a changing silhouette long before it picks up a tiny error in a still. Look at the painted triangles from several distances, including both sides of a change in detail. Listen from the next floor as well as beside the machine.
 
 Mirror’s Edge and Titanfall are movement references. BLAME!, Manifold Garden, industrial hive cities and hand-printed comics inform scale, rhythm, light and texture. The world, characters, routes, artwork and score should have their own identity.

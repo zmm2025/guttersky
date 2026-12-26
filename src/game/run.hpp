@@ -12,6 +12,78 @@ struct Anchor {
     Cell cell{};
     V at{0,.015f,3.5f},dir=-Z,up=Y;
 };
+// All starting points are addresses in the current seed. Browsing one
+// must never move the runner, reset a trial, or change a machine's phase.
+struct Departure {
+    const char *name,*note;
+    Cell cell;
+    V foot,heading;
+    float pitch;
+    V lookout,aim;
+    bool orchard=false;
+    int trade=-1;
+
+    // Use a real station within this world. Search successive rings of
+    // junctions instead of changing the seed or reserving extra lots.
+    Concourse locate(u64 seed)const{
+        auto preferred=Concourse::plan(cell,seed);
+        if(preferred&&preferred.trade==trade)return preferred;
+        for(int n=1;n<=12;n++)for(int i=-n;i<n;i++){
+            for(Cell id:{Cell{5*i,0,-4*n},Cell{5*n,0,4*i},Cell{-5*i,0,4*n},Cell{-5*n,0,-4*i}}){
+                auto site=Concourse::plan(id,seed);
+                if(site&&site.trade==trade)return site;
+            }
+        }
+        return {};
+    }
+    const char* title(u64 seed)const{
+        if(trade<0)return name;
+        auto c=locate(seed);
+        return c?c.name():"Heat Exchange";
+    }
+
+    Anchor anchor(u64 seed)const{
+        if(orchard){
+            Weir w=Weir::plan(0,0,seed);
+            Wetland wet(w,seed);
+            auto f=wet.place(w.shoulder()*.78f,-55.f,.135f);
+            auto bank=Weir::read(w.foot,f.p,seed).cell;
+            auto at=Fold::frame(bank,w.foot)*f;
+            return {bank,at.p,-at.b.z,at.b.y};
+        }
+        if(trade>=0){
+            auto c=locate(seed);
+            if(!c)return {};
+            V p=foot;
+            if(c.trade==Concourse::Foundry)p.z*=c.sign;
+            else p.y+=c.deck;
+            return {c.centre,p,heading,Y};
+        }
+        return {cell,foot,norm(heading),Y};
+    }
+};
+inline constexpr Departure stops[]={
+    {"Heat Exchange","The original roof above the public baths.",
+        {},{0,.015f,3.5f},-Z,-.064f,{.51f,1.869f,3.5f},{-11.537f,12.386f,-39.6f}},
+    {"Orange Market","The gallery above a working fruit market.",
+        {0,0,-4},{23.414f,3.198f,-21.512f},{.23f,0,1},.138f,{20.44f,5.34f,-21.483f},{29,12.41f,15}},
+    {"East Cistern","A waterwheel carries baskets up to the aqueduct.",
+        {0,0,4},{37.19f,-15.986f,2.343f},-X,.47f,{36.73f,-14.16f,10.45f},{27.6f,-7.27f,.51f}},
+    {"Selvedge","A silk mill stretching from the dye vats to the gardens.",
+        CZ,{-17.219f,Loom::street+.014f,2.138f},X,.206f,{.65f,3.44f,-19},{-7,8.4f,11}},
+    {"Salt Cut","Open stairs, mineral cliffs and a moving cutter.",
+        {0,0,-2},{36.4f,-15.985f,0},-X,.16f,{33.941f,-12.711f,4.787f},{2.117f,2.11f,0}},
+    {"Rainwell","A winding climb inside the storm drains.",
+        CX-CZ,{-36.46f,-15.985f,0},X,.146f,{-25.67f,-5.11f,22.77f},{-8.186f,13.875f,-1}},
+    {"Orchard Wall","The river turns up the face of the old dam.",
+        {},{},-Z,.104f,{},{},true},
+    {"Spice Bazaar","Run on woven shades above the spice traders.",
+        {-5,0,8},{16.742f,.015f,0},Z,.384f,{36.73f,20.43f,3.699f},{9.611f,-.92f,-5.82f},false,Concourse::Spices},
+    {"Foundry","Ride the counterweight beside a working drop forge.",
+        {5,0,-4},{21.61f,-15.985f,12.249f},-X,.373f,{22.f,-6.512f,6.f},{12.1f,-11.f,11.62f},false,Concourse::Foundry}
+};
+constexpr int stopCount=int(std::size(stops));
+
 struct Game {
     City city;
     Runner r;
@@ -37,13 +109,23 @@ struct Game {
         trial=!trial;
         reset(true);
     }
-    void restart(u64 seed){
+    void restart(u64 seed,Anchor from={}){
         double pb=city.seed==seed?best:0;
-        city.reset(seed);
-        safe=Anchor{};r=Runner{};r.p=safe.at;checkpoint={};clock=0;signal=0;
+        city.reset(seed,from.cell);
+        transit={};garden={};ventilation=fanPan=0;events.sounds.clear();
+        safe=from;r=Runner{};r.p=safe.at;r.forward=safe.dir;r.up=r.floorN=safe.up;
+        checkpoint=from.cell;clock=resetFlash=signal=0;
         time=0;firstTime=0;chamber=0;machinery=enginePan=0;sense=0;visits=0;ward=0;running=false;finished=false;valid=true;best=pb;
         city.refresh(r.p,true);
         city.moving(r.p,haulTime,haulTime);
+    }
+    void depart(int stop){
+        const auto &place=stops[stop];
+        trial=false;
+        restart(city.seed,place.anchor(city.seed));
+        r.pitch=place.pitch;
+        ward=place.orchard?2:district(city.origin,city.seed);
+        listenToGarden(place.orchard?1.f:0.f);
     }
     void reset(bool full=false){
         if(full){restart(city.seed);}
@@ -149,7 +231,55 @@ struct Game {
                 garden.toolPhase=cutter.phase(haulTime);
             }
         }
+        for(const auto& press:city.presses){
+            if(!press.strikes(haulTime,haulTime-tick))continue;
+            V d=press.pose.point(press.at(0,DropForge::die,0))-r.p-r.up*1.422f;
+            float distance=len(d);
+            if(distance<52.f)events.emit(Cue::Strike,ease(52.f,1.994f,distance),dot(d,right)/std::max(2.4f,distance));
+        }
+        for(const auto& wheel:city.wheels){
+            V source=wheel.pose.point(wheel.foot(0,0))-r.p-r.up*1.43f;
+            float dist=len(source);
+            float level=ease(39.62f,2.54f,dist);
+            float pan=dot(right,source)/std::max(dist,2.92f);
+            if(level>0&&wheel.scoop(haulTime,haulTime-tick))events.emit(Cue::Dip,level,pan);
+            level*=.624f;
+            if(level>garden.water){garden.water=level;garden.waterPan=pan;}
+        }
+        for(const auto& cart:city.porters){
+            auto s=cart.at(haulTime),before=cart.at(haulTime-tick);
+            V source=cart.pose.point(cart.load(s))-r.p-r.up*1.39f;
+            float dist=len(source);
+            if(dist>29.f)continue;
+            float gain=ease(29.f,1.36f,dist);
+            float pan=dot(right,source)/std::max(dist,1.426f);
+            if(s.handing&&!before.handing)events.emit(Cue::Delivery,gain,pan);
+            float moving=len(cart.load(s)-cart.load(before))/tick;
+            float level=gain*ease(.038f,4.373f,moving);
+            if(level>garden.porters){garden.porters=level;garden.cartPan=pan;}
+        }
         for(const auto& room:city.halls){
+            if(room.market){
+                // Open doors let the trading floor carry across the stairs.
+                // The music can still be heard outside the glazed roof.
+                V ear=room.pose.local(r.p+r.up*1.52f);
+                V gap=room.half-abs3(ear-room.center);
+                float doors=std::min(gap.x,gap.z);
+                float blend=ease(-16.1f,1.48f,std::min(doors,gap.y+8.16f));
+                if(room.market==1+Concourse::Water){
+                    garden.sluice=std::max(garden.sluice,blend);
+                    garden.rhythm=float(fmod(haulTime,Noria::beat*56)/(Noria::beat*56));
+                }
+                else if(room.market==1+Concourse::Foundry){
+                    garden.forge=std::max(garden.forge,blend);
+                    garden.beat=float(fmod(haulTime,60.)/60.);
+                }else if(room.market==1+Concourse::Spices)garden.spices=std::max(garden.spices,blend);
+                else garden.market=std::max(garden.market,blend);
+                float bustle=ease(-3.81f,6.f,std::min(doors,gap.y));
+                if(room.market==1+Concourse::Water)bustle*=.36f;
+                if(room.market==1+Concourse::Foundry)bustle=0;
+                garden.stalls=std::max(garden.stalls,bustle);
+            }
             if(room.mill){
                 V ear=room.pose.local(r.p+r.up*1.51f);
                 V d=room.half-abs3(ear-room.center);

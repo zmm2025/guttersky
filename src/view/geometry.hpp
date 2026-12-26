@@ -9,7 +9,8 @@ enum Ink:u8 {
     Flats, Kiln, Offices, Oxide, Canvas, Porcelain, Louver, Tarmac, Tint, Uniform,
     Evergreen, Herb, Leaf, Petal, Apricot, Bark, Fir, Lime, Enamel, Ultramarine,
     Sandstone, Moss, Lagoon, Foam, SlateGlass, Suncloth, Mosaic, Hibiscus, Cinder, SeaGlass, Fieldstone, Runoff, Newsprint, SaltVein, Crust,
-    Verdigris, Bronze, Madder, Peacock, Marigold, Violet
+    Verdigris, Bronze, Madder, Peacock, Marigold, Violet, Skylight, Terrazzo, Fired, Plaster, Zinc, Shale, Plank,
+    RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas
 };
 struct Vertex { V pos,normal;Color rgba; };
 struct Batch {

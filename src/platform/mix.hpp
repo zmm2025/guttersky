@@ -37,10 +37,10 @@ struct Sample {
 struct Mixer {
     static constexpr int hz=48000;
     enum Id:int {Foot=0,Grid=10,Land=20,Glove=23,Skid=25,Air=28,Click=29,
-                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Clasp,Snap=Clasp+6,Silt=Snap+6,Brook,Leaves,Splash,Conveyor=Splash+6,Ratchet,Letters,Spray,Tide,Rollers,Brine,Cutting,Bias,Jacquard,Last};
+                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Clasp,Snap=Clasp+6,Silt=Snap+6,Brook,Leaves,Splash,Conveyor=Splash+6,Ratchet,Letters,Spray,Tide,Rollers,Brine,Cutting,Bias,Jacquard,Parade,Produce,Rattle,Crate,Millrace,Scoop,WoodSoles,WetSoles,Redcast,Cardamom,Drop,CanvasSoles,Last};
     std::array<Sample,Last> samples;
     struct Voice { int id=-1;double pos=0;float pitch=1,gain=0,pan=0;float start=0,end=0,fade=0; };
-    std::array<Voice,44> voices{};
+    std::array<Voice,50> voices{};
     struct Mix {float master=.7f,fx=.85f,music=.62f,rush=0,air=0,yard=0,quiet=1,duct=0,rain=0,speedway=0,depth=0,inside=0,motor=0,side=0,fan=0,fanSide=0,chain=0;TransitSound transit{};GardenSound garden{};};
     struct Message {Mix mix{};Voice cue{};};
     std::array<Message,256> queue{};
@@ -56,12 +56,12 @@ struct Mixer {
     std::array<float,10949> echoB{};
     int delayA=0,delayB=0;
     float tailA=0,tailB=0;
-    static constexpr int beds=26;
+    static constexpr int beds=32;
     static inline Mixer* currentDevice=nullptr;
     AudioStream stream{};
     bool enabled=false,loaded=false;
     Rng rnd{8349};
-    int prev[12]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
+    int prev[17]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
     static void callback(void* out,unsigned count){
         if(currentDevice)currentDevice->mix(static_cast<float*>(out),int(count));
     }
@@ -109,6 +109,15 @@ struct Mixer {
         samples[Rollers].load(files,"rollers");
         samples[Brine].load(files,"brine");
         samples[Cutting].load(files,"cutter");
+        samples[Parade].load(files,"orangerie");
+        samples[Produce].load(files,"produce");
+        samples[Rattle].load(files,"porter");
+        samples[Crate].load(files,"crate");
+        samples[Millrace].load(files,"millrace");samples[Scoop].load(files,"scoop");
+        samples[Redcast].load(files,"redcast");samples[Cardamom].load(files,"cardamom");
+        samples[Drop].load(files,"dropforge");
+        samples[CanvasSoles].load(files,"canvassoles");
+        samples[WoodSoles].load(files,"oaksoles");samples[WetSoles].load(files,"wetsoles");
         samples[Bias].load(files,"bias");
         samples[Jacquard].load(files,"jacquard");
         for(int i=0;i<17;i++)samples[Sole+i].load(files,"sole"+std::to_string(i));
@@ -133,7 +142,10 @@ struct Mixer {
         voices[19].id=Spray;voices[20].id=Tide;voices[21].id=Rollers;
         voices[22].id=Brine;voices[23].id=Cutting;
         voices[24].id=Bias;voices[25].id=Jacquard;
+        voices[26].id=Parade;voices[27].id=Produce;voices[28].id=Winch;
+        voices[29].id=Millrace;voices[30].id=Redcast;voices[31].id=Cardamom;
         voices[22].pos=samples[Brine].frames*.482f;
+        voices[26].pos=samples[Parade].frames*.23;
         voices[14].pos=samples[Silt].frames*.34;
         voices[3].pos=samples[Strings].frames*.116;
         voices[7].pos=samples[Undertow].frames*.084;
@@ -186,26 +198,36 @@ struct Mixer {
         if(quiet){
             // Freeze the mechanical accents with their machines. Keep the
             // room tone and score running while the menu is open.
-            now.garden.loom=now.garden.cutter=now.transit.press=0;
+            now.garden.porters=now.garden.loom=now.garden.cutter=now.transit.press=0;
         }
         now.fan=fan;now.fanSide=fanSide;
         now.chain=sat(r.focus*(.4f+.18f*r.chain));
         send({now,{}});
         for(auto e:ev.sounds){
             float gain=e.amount,pan=e.pan;
-            bool steel=e.surface==Kind::Carrier||e.surface==Kind::Grate||e.surface==Kind::Plate||
+            bool steel=e.tread==Tread::Metal||e.surface==Kind::Carrier||e.surface==Kind::Grate||e.surface==Kind::Plate||
                 e.surface==Kind::Wall||e.surface==Kind::Vent||e.surface==Kind::Hatch||
                 e.surface==Kind::Rail||e.surface==Kind::Stair||e.surface==Kind::Duct;
             bool hollow=e.surface==Kind::Tank||e.surface==Kind::Pipe||e.surface==Kind::Power;
-            bool ceramic=e.surface==Kind::Store||e.surface==Kind::Housing||e.surface==Kind::Cladding;
+            bool ceramic=e.tread==Tread::Tile||e.surface==Kind::Store||e.surface==Kind::Housing||
+                (e.surface==Kind::Cladding&&e.tread==Tread::Default);
             bool wet=e.surface==Kind::Channel;
             int index=ceramic?Sole+variant(6,9):hollow?Sole+9+variant(7,8):
                 (steel?Grid:Foot)+variant(steel?1:0,10);
             if(wet&&(e.type==Cue::Step||e.type==Cue::Land||e.type==Cue::Jump||e.type==Cue::Skid))
                 play(Splash+variant(11,6),gain*(e.type==Cue::Step?.54f:.83f),rnd.range(.84f,1.07f),pan);
+            if((e.tread==Tread::Timber||e.tread==Tread::Slate||e.tread==Tread::Canvas)&&
+               (e.type==Cue::Step||e.type==Cue::Land||e.type==Cue::Jump)){
+                bool oak=e.tread==Tread::Timber,cloth=e.tread==Tread::Canvas;
+                float zero=.5f*(oak?variant(14,12):cloth?variant(16,13):variant(15,10));
+                float level=e.type==Cue::Step?(oak?.459f:cloth?.58f:.542f):e.type==Cue::Land?.529f:.249f;
+                int bank=oak?WoodSoles:cloth?CanvasSoles:WetSoles;
+                portion(bank,level*gain,rnd.range(.897f,1.084f),pan,zero,zero+.499f,.061f);
+                if(e.type==Cue::Step)continue;
+            }
             switch(e.type){
             case Cue::Step:
-                play(index,(wet?.09f:ceramic?.53f:hollow?.61f:steel?.31f:.284f)*gain,
+                play(index,(wet?.09f:ceramic?.454f:hollow?.61f:steel?.31f:.284f)*gain,
                     rnd.range(.89f,1.011f)+speed*.006f-(hollow?.24f:0.f),pan);
                 if(steel)play(Sole+9+variant(7,8),.14f*gain,rnd.range(.76f,.96f),pan);
                 if(ceramic)play(Foot+variant(0,10),.073f*gain,rnd.range(1.14f,1.29f),pan);
@@ -240,6 +262,28 @@ struct Mixer {
             case Cue::Departure:play(Pawl,.48f*gain,rnd.range(.85f,.96f),pan);break;
             case Cue::Brake:play(Brake,.73f*gain,rnd.range(.91f,1.01f),pan);break;
             case Cue::Depart:play(Release,.62f*gain,rnd.range(.94f,1.08f),pan);break;
+            case Cue::Strike:{
+                // The hammer and the foundation have very different tails.
+                play(Drop,.636f*gain,rnd.range(.644f,.831f),pan);
+                play(Land+variant(2,3),.81f*gain,rnd.range(.563f,.685f),pan);
+                play(Pawl,.279f*gain,rnd.range(.618f,.838f),pan);
+                break;
+            }
+            case Cue::Dip:{
+                constexpr float starts[]={.453f,4.164f,8.425f,12.525f};
+                int i=variant(13,4);
+                portion(Scoop,.71f*gain,rnd.range(.913f,1.083f),pan,starts[i],starts[i]+1.899f,.38f);
+                play(Splash+variant(11,6),.164f*gain,rnd.range(.74f,.90f),pan);
+                break;
+            }
+            case Cue::Delivery:{
+                // The motor brake and the crate itself meet at full reach.
+                constexpr float starts[]={.47f,1.699f,3.19f,5.651f,7.359f,9.048f,10.677f};
+                int n=variant(12,7);
+                portion(Rattle,.59f*gain,rnd.range(.887f,1.113f),pan,starts[n],starts[n]+.891f,.116f);
+                if(n==2||n==5)play(Crate,.19f*gain,rnd.range(.736f,1.111f),pan);
+                break;
+            }
             case Cue::Tray:play(Ratchet,.51f*gain,rnd.range(.932f,1.054f),pan);break;
             case Cue::Pass:play(Walker+2,.71f*gain,rnd.range(.81f,1.24f),pan);break;
             case Cue::Check:play(Click,.37f,.95f);play(Shift,.23f,1.31f);break;
@@ -302,6 +346,13 @@ struct Mixer {
         float t=sat(current.rush+.19f*current.chain);
         float deep=current.depth,iron=current.speedway;
         auto &place=current.garden,&arrive=dest.garden;
+        if((resume||place.sluice<.0001f)&&arrive.sluice>.0001f)
+            voices[29].pos=arrive.rhythm*samples[Millrace].frames;
+        if((resume||place.forge<.0001f)&&arrive.forge>.0001f)
+            voices[30].pos=arrive.beat*samples[Redcast].frames;
+        smoothGain(place.forge,arrive.forge,arrive.forge>place.forge?1.4f:.681f);
+        smoothGain(place.spices,arrive.spices,arrive.spices>place.spices?1.276f:.682f);
+        smoothGain(place.sluice,arrive.sluice,arrive.sluice>place.sluice?1.312f:.643f);
         smoothGain(place.water,arrive.water,4.7f);smoothGain(place.waterPan,arrive.waterPan,6.1f);
         smoothGain(place.leaves,arrive.leaves,3.3f);smoothGain(place.leafPan,arrive.leafPan,4.9f);
         smoothGain(place.growth,arrive.growth,arrive.growth>place.growth?.76f:.34f);
@@ -319,12 +370,20 @@ struct Mixer {
         smoothGain(place.ridge,arrive.ridge,1.63f);
         smoothGain(place.cutter,arrive.cutter,7.f);
         smoothGain(place.toolPan,arrive.toolPan,7.6f);
+        smoothGain(place.market,arrive.market,arrive.market>place.market?1.283f:.629f);
+        smoothGain(place.stalls,arrive.stalls,2.134f);
+        smoothGain(place.porters,arrive.porters,9.44f);smoothGain(place.cartPan,arrive.cartPan,11.4f);
         float mineral=ease(.105f,.829f,place.salt);
-        float tide=ease(.119f,.819f,place.reservoir)*(1.f-mineral);
+        float sluice=ease(.071f,.804f,place.sluice)*(1.f-mineral);
+        float tide=ease(.119f,.819f,place.reservoir)*(1.f-mineral-sluice);
         float orchard=ease(.208f,.86f,place.growth);
         float letters=ease(.088f,.817f,s.sorting);
-        float mill=ease(.04f,.839f,place.silk)*(1.f-tide-mineral);
-        float district=current.music*(1.f-tide-mineral-mill);
+        float mill=ease(.04f,.839f,place.silk)*(1.f-sluice-tide-mineral);
+        float market=ease(.038f,.844f,place.market)*(1.f-sluice-tide-mineral-mill);
+        float rest=std::max(0.f,1.f-sluice-tide-mineral-mill-market);
+        float forge=ease(.049f,.824f,place.forge)*rest;
+        float tea=ease(.059f,.807f,place.spices)*(rest-forge);
+        float district=current.music*(rest-forge-tea);
         float musical=district*(1.f-current.duct*.21f)*(1.f-orchard)*(1.f-letters);
         float drive=ease(.25f,.90f,t);
         float sweep=ease(-.66f,.66f,sinf(float(elapsed)*.057f-1.1f));
@@ -372,6 +431,13 @@ struct Mixer {
         // shuttle and score, independent of the audio callback block size.
         loop(25,current.fx*place.loom*.53f,13.92f/(30*.46875f));
         voices[25].pan=place.loomPan*.842f;
+        loop(26,current.music*market*(.904f+.151f*drive),1.f);
+        loop(27,current.fx*place.stalls*.362f,1.f);
+        loop(28,current.fx*place.porters*.387f,.642f+.874f*place.porters);
+        loop(29,current.music*sluice*(1.172f+.132f*drive),1.f);
+        loop(30,current.music*forge*(.937f+.164f*drive),1.f);
+        loop(31,current.music*tea*(.988f+.123f*drive),1.f);
+        voices[28].pan=place.cartPan*.91f;
         for(int k=0;k<int(voices.size());k++){
             auto &voice=voices[k];if(voice.id<0)continue;
             auto &s=samples[voice.id];if(!s.frames)continue;
@@ -379,7 +445,7 @@ struct Mixer {
             float l=g*sqrtf(1-voice.pan),r=g*sqrtf(1+voice.pan);
             double step=voice.pitch*s.step;
             if(g<.0001f&&k<beds){voice.pos=fmod(voice.pos+step*frames,s.frames);continue;}
-            bool inRoom=k>=beds||(k>=10&&k<=13)||k==15||k==17||k==19||k==21||k==23||k==25;
+            bool inRoom=k>=beds||(k>=10&&k<=13)||k==15||k==17||k==19||k==21||k==23||k==25||k==27||k==28;
             int last=voice.end>0?std::min(s.frames,int(voice.end)):s.frames;
             for(int i=0;i<frames;i++){
                 if(voice.pos>=last){

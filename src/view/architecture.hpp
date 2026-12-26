@@ -49,6 +49,7 @@ inline void lettering(Batch& m,V p,V u,V v,float h,const char* word,Ink ink){
 }
 } // namespace gs
 #include "textile.hpp"
+#include "market.hpp"
 
 namespace gs {
 struct Architecture {
@@ -352,13 +353,15 @@ struct Architecture {
                 m.quad(p,b.point(pos-width*.5f,lift),b.point(pos+width*.5f,lift),a.point(pos+width*.5f,lift),k);
             };
             if(path.marks&Laundry){
+                Ink paving=!(path.marks&Shelter)?Sandstone:path.marks&Intake?Shale:
+                           path.marks&Shop?Plank:path.marks&Drum?Grating:Terrazzo;
                 path.walls(int(i),[&](V p,V q,V r,V s,int wall){
-                    m.quad(p,q,r,s,wall==0?Sandstone:wall==1?Cinder:Enamel);
+                    m.quad(p,q,r,s,wall==0?paving:wall==1?Cinder:Enamel);
                 });
                 if(lod<2){
                     for(float side:{-1.f,1.f}){
-                        ribbon(side*(h-.162f),.317f,.016f,Enamel);
-                        ribbon(side*(h-.421f),.069f,.021f,Hibiscus);
+                        ribbon(side*(h-.162f),.317f,.016f,paving==Shale?Verdigris:Enamel);
+                        ribbon(side*(h-.421f),.069f,.021f,paving==Shale?Lime:Hibiscus);
                     }
                 }
                 continue;
@@ -407,7 +410,9 @@ struct Architecture {
         }
     }
     static Ink cover(const Solid& s){
-        constexpr Ink treatments[]={Lime,Enamel,Ultramarine,Fir,Cinder,Sandstone,Suncloth,SeaGlass,Hibiscus,Moss,Mosaic,SlateGlass,Fieldstone,SaltVein,Crust,Verdigris,Bronze};
+        constexpr Ink treatments[]={Lime,Enamel,Ultramarine,Fir,Cinder,Sandstone,Suncloth,SeaGlass,Hibiscus,Moss,Mosaic,SlateGlass,Fieldstone,SaltVein,Crust,Verdigris,Bronze,
+                                    Skylight,Terrazzo,Fired,Plaster,Zinc,Shale,Plank,
+                                     RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas};
         return treatments[s.key];
     }
     void planted(const Solid& s){
@@ -777,6 +782,7 @@ struct Architecture {
         for(const Site& s:ch.sites){
             if(s.type==Monument::Turbine)Landmark(m,s,lod).bake();
             else if(s.type<=Monument::HerbBox)Botany(m,s,lod).grow();
+            else if(s.type>=Monument::Grocer)MarketArt(m,s,lod).decorate();
             else if(s.type>=Monument::Selvedge)Textile(m,s,lod).decorate();
             else Interior(m,s,lod).decorate();
         }

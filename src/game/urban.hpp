@@ -21,7 +21,11 @@ struct Borough : Planner {
     static float streetEdge(Cell id,int sign){
         return Fold::side(id,sign,street);
     }
+    static constexpr int bedSteps=6;
     static float aisle(Cell id,u64 seed){
+        // Both tram rails run on the same bend. An independently seeded
+        // tangent on the other bank can put its pavement through a rail.
+        if(imod(id.x,5)==1)id=id-CX;
         return 5.34f+float(hashCell(id,seed+917)%6)*.42f;
     }
     static float eave(Cell where,u64 seed,int end){
@@ -44,7 +48,7 @@ struct Borough : Planner {
         auto grade=Fold::grade(ch.id,end);
         Road strip;
         strip.half=half;strip.thick=depth;strip.marks=flags;
-        int n=broad()?2:6;
+        int n=(broad()&&imod(ch.id.x,5)>1)?2:bedSteps;
         float radius=width/grade.ratio;
         for(int i=0;i<=n;i++){
             float t=fabsf(grade.theta)*.5f*i/n;
@@ -315,7 +319,11 @@ struct Borough : Planner {
         ch.hub={0,0,3.5f};
     }
     static bool yard(Cell c,u64 seed){
-        return c==-CZ||c==Cell{2,0,-9}||(c.x!=0&&c!=CX&&c!=-CX&&c!=CX-CZ&&c!=Cell{1,0,-2}&&c!=Cell{1,0,-9}&&hashCell(c,seed+805)%17==0);
+        if(c==-CZ||c==Cell{2,0,-9})return true;
+        // Keep both banks of the first stations. A depot on the east
+        // bank would displace the opening market on the west as well.
+        if(c.x==0||c==-CX||(c.x==1&&(std::abs(c.z)<=5||c.z==-9)))return false;
+        return hashCell(c,seed+805)%17==0;
     }
     static Hauler worker(Cell c,u64 seed){
         bool main=c==-CZ;

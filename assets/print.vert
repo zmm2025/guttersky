@@ -34,6 +34,9 @@ void main(){
         rest.x+=ripple;
         rest.z+=ripple*.446;
     }
+    // Load-bearing awnings use the same dye as the hanging silk.
+    // Their tensioned corners stay at the real collision coordinates.
+    if(ink>=70&&ink<=73)ink-=11;
     p=basis*rest+shift;
     local=vertexPosition;
     wash=rawMaterial.gb;

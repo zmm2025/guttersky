@@ -449,7 +449,9 @@ struct Interior {
     void saltSign(){
         m.casing(at(0,0,.142f),{w,h,.295f},h*.142f,Ultramarine,site.frame);
         m.casing(at(0,0,.306f),{w-.22f,h-.235f,.086f},h*.107f,Cinder,site.frame);
-        lettering(m,at(0,0,.372f),x,y,h*.51f,"SALT CUT",Light);
+        static constexpr const char *mines[]={"SALT CUT","WHITE VEIN","BRINE GAP","ROSE PIT","LIME CUT","ASH SEAM"};
+        const char *name=mines[int(site.dims.y)];
+        lettering(m,at(0,0,.372f),x,y,std::min(h*.51f,w*.852f/std::strlen(name)),name,Light);
         for(float side:{-1.f,1.f}){
             V q=at(.406f*w*side,0,.374f);
             for(int i=-1;i<=1;i++){

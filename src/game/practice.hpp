@@ -318,6 +318,40 @@ struct ArcadeRun {
         {0,0,3.5f},GardenRun::stop[0],GardenRun::stop[1],GardenRun::stop[2],
         GardenRun::stop[3],GardenRun::stop[4],{7.72f,15.87f,-22.85f},
         {7.72f,31.82f,8.374f},{18.435f,31.82f,8.374f},{18.435f,31.82f,-19.755f}};
+    static constexpr Cell basin={0,0,4};
+    static constexpr V race[]={{28.1f,1.67f,-.167f},{33.477f,1.67f,-.167f},{33.477f,1.67f,91.82f}};
+    static void atInlet(Game& game){
+        game.city.origin=basin;
+        game.r.p={37.19f,-15.997f,2.343f};game.r.forward=-X;game.r.pitch=.597f;
+        game.city.refresh(game.r.p,true);
+    }
+    Input waterwheel(const Game& game){
+        const Runner& r=game.r;
+        int i=int(std::round(game.clock/tick))-288;
+        float t=i*tick;
+        if(t>6.097f)return follow(game,basin,race,2.038f);
+        float gaze=.713f-.96f*ease(-2.391f,-.295f,t)-.19f*ease(.46f,.967f,t);
+        float angle=1.43f*ease(.35f,1.727f,t)+1.811f*ease(1.618f,4.443f,t);
+        gaze+=.686f*ease(.681f,2.12f,t)-.611f*ease(2.22f,3.91f,t)+.565f*ease(3.917f,5.86f,t);
+        gaze-=.793f*ease(4.04f,4.978f,t)*ease(5.847f,5.057f,t);
+        V look={-cosf(angle)*cosf(gaze),sinf(gaze),sinf(angle)*cosf(gaze)};
+        Input in=steer(r,-X,look,(i>=0&&i<56)?1.f:0.f);
+        if(i>68&&i<113)in=steer(r,X,look);
+        in.jump=i==39;
+        return in;
+    }
+    // Start at the same landing as the spice market entry. Follow both
+    // banks, taking the low awnings over the tramway in each direction.
+    static constexpr V canopies[]={
+        {16.742f,0,0},{16.742f,0,18.125f},{63.258f,0,18.125f},
+        {63.258f,0,-18.125f},{16.742f,0,-18.125f},{16.742f,0,0}};
+    static constexpr Cell citrus={0,0,-4};
+    static constexpr V bazaar[]={
+        {37.86f,-16.f,37.97f},{37.86f,-16.f,21.83f},{21.516f,-16.f,21.83f},
+        {21.516f,3.182f,-21.648f},{16.526f,3.182f,-21.648f},{16.526f,3.182f,0},
+        {-33.996f,14.72f,0},{-33.996f,14.72f,-17.347f},{-.733f,26.257f,-17.347f},
+        {-.733f,26.257f,17.347f},{-33.996f,36.149f,17.347f},{-33.996f,36.149f,-17.347f},
+        {-.733f,46.041f,-17.347f},{-.733f,46.041f,-28.837f},{78.78f,46.041f,-28.837f}};
     static constexpr Cell cutting={0,0,-2};
     static constexpr V salt[]={
         {36.4f,-16,0},{-13.684f,-5.6f,0},{-13.684f,4.046f,23.41f},{20.813f,16.68f,23.41f},
