@@ -112,6 +112,9 @@ struct App {
         game.restart(cap.seed);
         if(!cap.test){loadOptions(opts,game);HideCursor();}else opts.quality=cap.quality;
         previous=pose=game.r;
+        // A recorded frame must always contain the same scenery, even on
+        // a machine that takes longer to draw than to build the next block.
+        draw.stream.background=!cap.test||cap.bench;
         ui.init(files);draw.init(files);
         mixer.init(files,!cap.test);
         if(cap.test){
@@ -345,7 +348,7 @@ inline int run(Capture &cap,Bundle& files){
     App app;
     app.init(files,cap);
     std::vector<double> timings,simulation,streaming,drawCalls,presentation;
-    int maxPending=0,gaps=0,tiles=0;
+    int maxPending=0,gaps=0,tiles=0,upgrading=0;
     int frame=0,lastLimit=-1;
     while(!app.quit&&(cap.test?frame<cap.frames:!WindowShouldClose())){
         auto begin=GetTime();
@@ -375,6 +378,7 @@ inline int run(Capture &cap,Bundle& files){
                 drawCalls.push_back((ready-prepared)*1000.-app.draw.uploadMs);
                 presentation.push_back((finish-ready)*1000.);
                 maxPending=std::max(maxPending,app.draw.stream.pending);
+                upgrading=std::max(upgrading,app.draw.stream.upgrades);
                 gaps+=app.draw.stream.pending>0;
                 tiles+=app.draw.stream.made;
             }
@@ -392,6 +396,8 @@ inline int run(Capture &cap,Bundle& files){
                     s[s.size()*95/100],s[s.size()*99/100],s.back());
             };
             if(cap.bench){
+                std::printf("peak %d queued upgrades, %td frames above 16.67 ms\n",upgrading,
+                    std::count_if(timings.begin(),timings.end(),[](double ms){return ms>1000./60;}));
                 report("simulation",simulation);report("stream",streaming);
                 report("draw+mix",drawCalls);report("present",presentation);
                 std::printf("%d tiles built, %d frames backlogged, peak %d tiles, %s depth\n",tiles,gaps,maxPending,
