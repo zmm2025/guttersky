@@ -595,6 +595,17 @@ struct Loom:Stonework {
                 const float lip=reach-reachBack;
                 b.clad(pt(4.3f,y-.527f,reachBack+.5f*lip),{width-8.6f,.527f,lip},F::Wood,face);
             }else b.clad(pt(0,y-.527f,.5f*reach),{width,.527f,reach},j%3==0?F::Wood:F::Copper,face);
+            if(openEnd&&j==levels){
+                // A landing for rolls coming off the hoist. Leave the
+                // middle clear so a handcart can swing in either direction.
+                float edge=left+reach;
+                slab(edge,edge+2.31f,winding.z-4.255f,winding.z+4.255f,ridge,.469f,F::Plank);
+                if(!distant())for(int end:{-1,1}){
+                    float z=winding.z+end*3.858f;
+                    strut({edge+2.05f,ridge-.623f,z},{edge-3.75f,ridge-4.133f,z},.282f,.318f,F::Copper);
+                    lamp({edge+2.209f,ridge-.236f,z},{.257f,.104f,.652f});
+                }
+            }
             if(distant())continue;
             if(j==0)for(int k:{-1,1}){
                 V p=pt(k*width*.415f,0,reach*.86f);

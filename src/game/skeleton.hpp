@@ -1,0 +1,145 @@
+#pragma once
+#include "posture.hpp"
+
+namespace gs {
+
+// Coordinates in the bind pose are relative to the centre of the pelvis.
+// At run time the origin stays at the moving hip, even on a gravity fold.
+struct Skeleton {
+    struct Frame {
+        V p;
+        Basis b;
+    };
+    enum Center { Pelvis, Abdomen, Ribs, Neck, Head, Jaw, Lids, Tie=8, Tail };
+    enum Limb { Thigh, Shin, Heel, Toe, Clavicle, Upper, Lower, Cuff, Hand, Fingers, Elbow=24 };
+    static constexpr int count=60;
+    static constexpr int start(int side){return 10+side*25;}
+    using Frames=std::array<Frame,count>;
+
+    static V perpendicular(V x,V y){
+        return norm(reject(x,y),Basis::along(y).x);
+    }
+    static Basis upright(V x,V y){
+        y=norm(y,Y);
+        x=perpendicular(x,y);
+        return {x,y,cross(x,y)};
+    }
+    static Basis follow(Basis b,V y){
+        V axis=cross(b.y,y);
+        float angle=atan2f(len(axis),dot(b.y,y));
+        return b.turn(norm(axis,b.x),angle);
+    }
+
+    const Frames& rest;
+    Frames pose{};
+    void place(int joint,int parent,Basis b){
+        const auto& a=pose[parent];
+        V link=rest[parent].b.local(rest[joint].p-rest[parent].p);
+        pose[joint]={a.p+a.b*link,b};
+    }
+    void digits(int root,float side,float open,bool hold){
+        // The little finger closes first. The thumb opposes the fingers
+        // into the palm, then wraps across the index on a tight grip.
+        const Basis palm=pose[root+Hand].b;
+        const float curl=sat(1.f-open);
+        for(int digit=0;digit<5;digit++){
+            int parent=root+Hand,first=root+Fingers+3*digit;
+            bool thumb=digit==4;
+            float wrap=curl*(1.03f-.053f*digit);
+            float flex[3]={.941f,1.56f,.847f};
+            if(hold){
+                flex[0]=1.28f;
+                flex[1]=1.03f;
+                flex[2]=.831f;
+            }
+            float oppose[3]={.943f,.48f,.338f};
+            Basis prev=palm;
+            for(int j=0;j<3;j++){
+                int k=first+j;
+                const Basis& axis=rest[k].b;
+                auto relative=[&](V v){return prev*rest[parent].b.local(v);};
+                Basis b{relative(axis.x),relative(axis.y),relative(axis.z)};
+                if(thumb){
+                    b=b.turn(palm.x,-oppose[j]*curl);
+                    b=b.turn(palm.y,(j==0?.26f:-.222f)*side*curl);
+                }else{
+                    float splay=(1.48f-digit)*.052f*(open-.52f);
+                    if(!j)b=b.turn(palm.x,-splay);
+                    b=b.turn(palm.z,-side*flex[j]*wrap);
+                }
+                place(k,parent,b);
+                parent=k;
+                prev=b;
+            }
+        }
+    }
+    void foot(int root,const Posture::Limb& l,V origin,V across,float load){
+        V u=norm(l.root-l.joint,Y),v=norm(l.joint-l.end,Y);
+        Basis upper=upright(l.bearing,u),lower=follow(upper,v);
+        pose[root+Thigh]={l.root-origin,upper};
+        pose[root+Shin]={l.joint-origin,lower};
+        Basis shoe{norm(cross(l.along,l.normal),across),l.normal,-l.along};
+        pose[root+Heel]={l.end-origin,shoe};
+        place(root+Toe,root+Heel,shoe.turn(shoe.x,load));
+    }
+    void sleeve(int root,const Posture::Limb& arm,V origin,Basis torso,float side,bool hold){
+        V shoulder=arm.root-origin;
+        V socket=pose[Ribs].p+torso.x*(side*.193f);
+        V u=norm(arm.root-arm.joint,Y),v=norm(arm.joint-arm.end,Y);
+        Basis elbow=upright(arm.bearing,u);
+        Basis fore=follow(elbow,v);
+        Basis palm=upright(arm.normal*side,-arm.along);
+        pose[root+Clavicle]={pose[Ribs].p+torso*V{side*.062f,.026f,.005f}+
+                               (shoulder-socket)*.36f,torso};
+        pose[root+Upper]={shoulder,elbow.turn(u,-arm.twist*.085f)};
+        pose[root+Elbow]={shoulder,elbow};
+        pose[root+Lower]={arm.joint-origin,fore.turn(v,arm.twist*.16f)};
+        pose[root+Cuff]={arm.joint-origin,fore.turn(v,arm.twist*.867f)};
+        pose[root+Hand]={arm.end-origin,palm};
+        digits(root,side,arm.open,hold);
+    }
+    Skeleton(const Frames& bind,const Posture& p,const Runner& r,float time):rest(bind){
+        V spine=norm(p.chest-p.pelvis,p.y);
+        Basis belt=upright(p.waist,norm(lerp(p.balance,spine,.42f),p.y));
+        Basis ribs=upright(p.shoulders,spine);
+        pose[Pelvis]={zero,belt};
+        pose[Abdomen]={(p.chest-p.pelvis)*.457f,upright(p.waist+p.shoulders,spine)};
+        pose[Ribs]={p.chest-p.pelvis,ribs};
+        V throat=pose[Ribs].p+spine*.077f+ribs.z*.008f;
+        V face=rotate(r.forward,r.right(),std::clamp(r.pitch*.64f,-.8f,.66f));
+        Basis head{r.right(),norm(cross(r.right(),face),p.y),-face};
+        if(r.roll>0){
+            head=upright(p.waist,p.balance);
+            head=head.turn(head.x,-1.198f*p.tuck);
+            face=-head.z;
+        }
+        V hinge=throat+norm(p.balance+spine*.42f,p.y)*(.122f-.051f*p.tuck)+face*.054f;
+        if(p.tuck>0)hinge+=p.y*std::max(0.f,.128f-dot(hinge+p.pelvis-r.p,p.y));
+        pose[Neck]={throat,upright(ribs.x+head.x,hinge-throat)};
+        pose[Head]={hinge,head};
+        float exert=ease(2,11,r.speed());
+        place(Jaw,Head,head.turn(head.x,-(.014f+.047f*exert)*(.72f+.28f*sinf(6.3f*time))));
+        float blink=fmodf(time+1.34f,4.82f);
+        float close=ease(0,.062f,blink)*ease(.184f,.062f,blink);
+        for(int i=0;i<2;i++)place(Lids+i,Head,head.turn(head.x,-.58f*close));
+        // Pin the dispatch tag to the bag's blended abdominal frame.
+        // The loose end trails in the slipstream and lifts on impact.
+        auto& a=pose[Abdomen];
+        V waistPin=a.p+a.b*(rest[Tie].p-rest[Abdomen].p);
+        V chestPin=pose[Ribs].p+ribs*(rest[Tie].p-rest[Ribs].p);
+        float wind=.49f*exert+.156f*r.landing+.078f*sinf(13*time);
+        Basis pin=upright(a.b.x+ribs.x,a.b.y+ribs.y);
+        pose[Tie]={lerp(waistPin,chestPin,.47f),pin.turn(pin.x,-wind)};
+        place(Tail,Tie,pose[Tie].b.turn(pin.y,.196f*sinf(16*time)).turn(pin.x,-.35f*wind));
+        for(int i=0;i<2;i++){
+            auto& sole=r.soles[i];
+            auto& l=p.legs[i];
+            float tip=asinf(std::clamp(-dot(l.along,sole.normal),0.f,.77f));
+            float load=sole.surface==Support::Floor?sole.weight*tip:0.f;
+            foot(start(i),l,p.pelvis,belt.x,load);
+            sleeve(start(i),p.arms[i],p.pelvis,ribs,i?1.f:-1.f,r.grip.active);
+        }
+    }
+};
+
+} // namespace gs

@@ -1,5 +1,6 @@
 #include "game/practice.hpp"
 #include <cstdio>
+#include "pace.hpp"
 using namespace gs;
 // Sample both banks, straight and curved approaches and the crossings
 // above and below the tracks. Fail a walk if any seam breaks contact.
@@ -24,7 +25,8 @@ static bool walks(){
                 for(;n<1500;n++){
                     g.step(Input{.advance=1});g.events.sounds.clear();
                     if(n>98){
-                        pace=std::min(pace,r.speed());fast=std::max(fast,r.speed());
+                        measurePace(pace,n*tick,r.speed());
+                        fast=std::max(fast,r.speed());
                         air+=!r.grounded;
                         if(r.speed()<.5f||r.p.y<-44.f)break;
                     }
@@ -92,7 +94,7 @@ static bool sprint(){
             auto input=run.follow(g,bank,course,steer);
             if(run.done)break;
             g.step(input);g.events.sounds.clear();
-            if(i>98&&(!r.grounded||r.speed()<11.72f||r.speed()>12.15f))break;
+            if(i>98&&(!r.grounded||(i*tick<1.6f?lostPace(i*tick,r.speed()):r.speed()<11.72f)||r.speed()>12.15f))break;
         }
         V at=Fold::frame(bank,g.city.origin).point(r.p);
         if(!run.done||len(at-course[std::size(course)-1])>1.12f){
@@ -277,15 +279,15 @@ static bool boarding(){
     if(wheels.empty())return false;
     auto w=wheels.front();
     int crossed=0;
-    for(float t:{.08f,.127f,.197f,.291f})for(int push:{31,39,44,48}){
+    for(float t:{.08f,.127f,.197f,.291f})for(int push:{79,86,93,103}){
         auto& r=g.r;r=Runner{};g.city.origin=cell;
-        g.haulTime=24.+t;
+        g.haulTime=23.693+t;
         r.p={37.19f,-15.997f,2.343f};r.forward=w.side();
         g.city.refresh(r.p,true);
         int steps=0;
-        for(int i=0;i<849;i++){
+        for(int i=0;i<931;i++){
             Input in;
-            if(i<56)in.advance=1;
+            if(i<104)in.advance=1;
             if(i==push)in.jump=true;
             if(g.haulTime>=30.291)in.advance=-1;
             g.step(in);g.events.sounds.clear();
@@ -322,7 +324,8 @@ static bool aqueduct(){
                 for(int i=0;i<836;++i){
                     g.step({.advance=1});g.events.sounds.clear();
                     if(i>86){
-                        minSpeed=std::min(minSpeed,r.speed());air+=!r.grounded;
+                        measurePace(minSpeed,i*tick,r.speed());
+                        air+=!r.grounded;
                         if(r.speed()<.15f)break;
                     }
                     if(dot(end-r.p,r.forward)<0)break;

@@ -115,7 +115,7 @@ int main(){
     int crossings=0;
     for(int test=0;test<150;test++){
         Game game;game.restart(homeSeed+test);
-        for(int i=0;i<556;i++)game.step(rehearsal(game));
+        for(int i=0;i<612;i++)game.step(rehearsal(game));
         if(game.city.origin==-CZ&&game.valid&&game.r.p.y> -1.12f&&game.r.p.z<32.f&&game.r.speed()>10.f)crossings++;
         else if(test<30)printf("miss %d  result %g valid %d  %.2f %.2f %.2f   %s\n",test,game.firstTime,game.valid,game.r.p.x,game.r.p.y,game.r.p.z,label(game.r.action));
     }

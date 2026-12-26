@@ -11,7 +11,17 @@ int main(){
     Runner r;Events ev;
     std::vector<Solid> floor{{{0,-.5f,0},{100,1,100}}};
     r=Runner{};
-    for(int i=0;i<130;i++)r.tick(floor,{},Input{.advance=1},ev);
+    bool buildup=true;
+    for(int i=0;i<216;i++){
+        float last=r.speed();
+        r.tick(floor,{},Input{.advance=1},ev);
+        float speed=r.speed();
+        if(i==23)buildup&=speed>1.8f&&speed<2.9f;
+        if(i==59)buildup&=speed>4.4f&&speed<6.2f;
+        if(i==119)buildup&=speed>8.f&&speed<10.f;
+        buildup&=speed>=last-.001f&&speed-last<.123f;
+    }
+    check(buildup,"Accelerate over the opening strides");
     check(r.speed()>11.5f&&r.speed()<12.1f,"Run speed");
     float initial=r.p.z;int flight=0;
     do{r.tick(floor,{},Input{.advance=1,.jump=flight==0},ev);flight++;}while(!r.grounded&&flight<200);

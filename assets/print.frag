@@ -2,6 +2,7 @@
 in vec3 p;
 in vec3 local;
 in vec2 wash;
+in float vermilion;
 in vec3 norm;
 in vec3 surfaceNormal;
 in vec4 sunPos;
@@ -74,11 +75,49 @@ vec3 mist(vec3 dir){
     vec3 pal=mix(haze,warm,key*.64);
     return mix(pal,shade,smoothstep(.12,1.,abs(dot(dir,gravityUp)-.035))*.42);
 }
+// Hand-dyed cloth, skin, hair, hardware, leather and the eye catchlight.
+// The courier carries the local light of each room into the foreground.
+vec3 runnerSurface(vec3 n,vec3 ray,float d){
+    vec3 dye=vec3(vermilion,wash);
+    float vis=lighting(n);
+    float sky=dot(n,gravityUp);
+    float key=dot(n,sun);
+    float edge=pow(1.-clamp(dot(-ray,n),0.,1.),3.5);
+    float print=ink==79?.28:.133;
+    float wrap=smoothstep(-print,.57,key);
+    vec3 ambient=mix(vec3(.52,.62,.76),vec3(.964,.968,1.),sky*.45+.5);
+    ambient*=mix(vec3(.885,.91,.97),vec3(.97,1.,1.),wrap);
+    vec3 bounce=mix(shade,haze,.68);
+    vec3 light=ambient+warm*(.27*vis*wrap+.11*max(0.,key));
+    vec3 glint=normalize(sun-ray);
+    float shine=clamp(dot(n,glint),0.,1.);
+    float spec=ink==81?.65:ink==82?.153:ink==80?.104:ink==79?.063:.037;
+    float power=ink==81?58.:ink==79?23.:13.;
+    vec3 fill=vec3(0.);
+    for(int i=0;i<fixtureCount;i++){
+        vec4 src=fixture[i];
+        vec3 delta=src.xyz-p;
+        float dd=dot(delta,delta);
+        float f=max(0.,1.-dd/(src.w*src.w));
+        float incident=clamp(dot(n,delta)*inversesqrt(dd+.019),0.,1.);
+        fill+=f*f*(.125+incident)*(src.w>0.?vec3(.93,.48,.26):vec3(.16,.55,.68));
+    }
+    vec3 pigment=dye*(light+fill*.61);
+    pigment+=warm*(pow(shine,power)*spec*(.21+.79*vis));
+    pigment+=mix(bounce,warm,wrap)*edge*(ink==80?.235:.106);
+    if(ink==79)pigment+=vec3(.051,.012,.004)*smoothstep(-.3,.55,key);
+    if(ink==83)pigment=dye;
+    return pigment;
+}
 void main(){
     vec3 n=normalize(norm);
     vec3 view=p-eye;
     float dist=length(view);
     vec3 ray=view/max(.001,dist);
+    if(ink>=78){
+        finalColor=vec4(runnerSurface(n,ray,dist),1.);
+        return;
+    }
     float ny=dot(n,gravityUp);
     float up=max(0.,ny);
     vec3 plate=abs(normalize(surfaceNormal));

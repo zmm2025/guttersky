@@ -1,5 +1,6 @@
 #include "game/practice.hpp"
 #include <cstdio>
+#include "pace.hpp"
 using namespace gs;
 
 namespace {
@@ -18,7 +19,7 @@ int onFoot(Cradle c,u64 seed,float lane,int direction){
         Frame3 frame=Fold::frame(c.foot,g.city.origin);
         V p=frame.point(r.p);
         V up=frame.b*r.up;
-        slowest=std::min(slowest,r.speed());
+        measurePace(slowest,t*tick,r.speed());
         angle=std::min(angle,dot(up,before));
         drift=std::max(drift,fabsf(p.z-a.p.z));
         if(!r.grounded)air++;
@@ -143,8 +144,8 @@ int streets(Cradle c,u64 seed){
                     V dir=f.b*reject(target-q,Y);
                     g.step(steer(r,dir,dir));g.events.sounds.clear();
                     if(t<90)continue;
-                    worst=std::min(worst,r.speed());
-                    if(r.speed()<10.8f||!r.grounded||g.resetFlash>0)break;
+                    measurePace(worst,t*tick,r.speed());
+                    if((t*tick<1.6f?lostPace(t*tick,r.speed()):r.speed()<10.8f)||!r.grounded||g.resetFlash>0)break;
                 }
                 if(!end)printf("Blocked on bridge %d lane %d direction %d at %.2fs\n",j,int(high),hand,g.clock);
                 failed+=!end;
@@ -173,7 +174,7 @@ int airCourt(Cradle c,u64 seed){
             g.step(trial.follow(g,bank,path,2.234f));g.events.sounds.clear();
             p=Fold::frame(bank,g.city.origin).point(g.r.p);
             if(i<102)continue;
-            pace=std::min(pace,g.r.speed());
+            measurePace(pace,i*tick,g.r.speed());
             if(!g.r.grounded)air++;
             if(g.resetFlash>0||pace<9.f)break;
         }
@@ -212,7 +213,7 @@ int balcony(u64 seed){
     for(int t=0;t<4080&&!run.done;t++){
         g.step(trial.input(g));g.events.sounds.clear();
         if(g.resetFlash>0)break;
-        if(g.clock>trial.arrival+1.f&&g.r.speed()<9.f)break;
+        if(g.clock>trial.arrival+1.22f&&g.r.speed()<9.f)break;
     }
     auto p=Fold::frame(CX,g.city.origin).point(g.r.p);
     if(run.done&&fabsf(p.y-Cradle::floor)<.231f)return 0;
@@ -282,10 +283,10 @@ int main(){
     if(!c)return 2;
     Lamplighter worker{c};
     int failures=gait(worker);
-    for(double t:{.93,LighterRun::depart,1.37})failures+=board(worker,t);
+    for(double t:{.377,.489,LighterRun::depart,.81,.963})failures+=board(worker,t);
     for(int car:{0,2,5})for(float x:{0.f,-3.814f,3.554f})failures+=ride(worker,car,x);
     for(int i=0;i<52;i++)failures+=balcony(i?10000+hash64(i*7783)%90000:homeSeed);
-    for(int i=0;i<11;i++)failures+=exchange(16.483f+.105f*i);
+    for(int i=0;i<11;i++)failures+=exchange(16.277f+.105f*i);
     failures+=airHouses();
     for(u64 seed:{homeSeed,homeSeed+1681,homeSeed+39111})
         failures+=streets(Cradle::plan(0,0,seed),seed);

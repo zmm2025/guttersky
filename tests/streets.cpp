@@ -1,5 +1,6 @@
 #include "game/run.hpp"
 #include <cstdio>
+#include "pace.hpp"
 using namespace gs;
 int main(){
     int passed=0;
@@ -31,7 +32,7 @@ int main(){
             prev=next;
             error=std::max(error,1.f-dot(Fold::normal(id,r.p),r.up));
             air+=!r.grounded;
-            if(i>97)slow=std::min(slow,r.speed());
+            measurePace(slow,i*tick,r.speed());
             if(i>100&&r.speed()<2.f)break;
             if(joins>=Fold::repeat+1)break;
         }

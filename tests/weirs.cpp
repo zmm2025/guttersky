@@ -1,5 +1,6 @@
 #include "game/practice.hpp"
 #include <cstdio>
+#include "pace.hpp"
 using namespace gs;
 
 int main(){
@@ -35,7 +36,7 @@ int main(){
                 low=std::min(low,error);high=std::max(high,error);
                 auto n=w.surface(where.distance).b.y;
                 tilt=std::max(tilt,len(frame.b*r.up-n));
-                if(i>80)minimum=std::min(minimum,r.speed());
+                measurePace(minimum,i*tick,r.speed());
                 if(!r.grounded&&i>1)air++;
                 if((rev&&where.distance<5.)||(!rev&&where.distance>w.length()-5.))break;
                 if(i+1==max||g.resetFlash>0||(i>120&&r.speed()<6.f)||fabsf(where.side-marsh.lateral(where.distance,x))>4.21f||fabsf(error)>2.25f){

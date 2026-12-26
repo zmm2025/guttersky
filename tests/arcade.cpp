@@ -1,5 +1,6 @@
 #include "game/practice.hpp"
 #include <cstdio>
+#include "pace.hpp"
 using namespace gs;
 
 struct Circuit {
@@ -20,7 +21,7 @@ struct Circuit {
             game.step(in);
             game.events.sounds.clear();
             if(j>98){
-                pace=std::min(pace,r.speed());
+                measurePace(pace,j*tick,r.speed());
                 fast=std::max(fast,r.speed());
                 air+=!r.grounded;
                 if(r.speed()<.47f||r.p.y<-28.f)return false;
