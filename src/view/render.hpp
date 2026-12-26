@@ -8,6 +8,7 @@
 #include "tile_storage.hpp"
 #include "platform/files.hpp"
 #include "camera.hpp"
+#include "ribbon.hpp"
 
 namespace gs {
 struct Weather {
@@ -328,6 +329,7 @@ struct Renderer {
     unsigned frame=0;
     Batch dynamic;
     int shadowOnly=0;
+    Ribbon ribbon;
     Vector4 contact[6]{};
     void imprint(int i,V ankle,V toe,V sole,V hand){
         auto mark=[](V p)->Vector4{return {p.x,p.y,p.z,1.f};};
@@ -368,7 +370,7 @@ struct Renderer {
             int bw=color.t.texture.width/4,bh=color.t.texture.height/4;
             lightA.reset(bw,bh);lightB.reset(bw,bh);
         }
-        dynamic.clear();shadowOnly=0;contact[0].w=0;
+        dynamic.clear();shadowOnly=0;ribbon.count=0;contact[0].w=0;
     }
     void glint(){
         int w=lightA.t.texture.width,h=lightA.t.texture.height;
@@ -570,6 +572,8 @@ struct Renderer {
         ClearBackground(pal.air());
         paint.begin();
         lamps(city,camera);
+        rlSetUniform(paint.loc("markCount"),&ribbon.count,RL_SHADER_UNIFORM_INT,1);
+        if(ribbon.count)rlSetUniform(paint.loc("mark[0]"),ribbon.contact.data(),RL_SHADER_UNIFORM_VEC4,3*ribbon.count);
         int contacts=paint.loc("contact[0]");
         if(contacts>=0)rlSetUniform(contacts,contact,RL_SHADER_UNIFORM_VEC4,6);
         int list=paint.loc("prints"),total=paint.loc("printCount");

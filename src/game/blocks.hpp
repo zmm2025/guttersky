@@ -18,7 +18,7 @@ enum Mark : unsigned {
 struct Field { V at; float radius, height; unsigned type; V axis=Y; float core=.72f; bool silk=false; };
 enum class Monument:unsigned { Turbine, Fig, Flowering, Reed, Vine, Citrus, HerbBox, Sunshade, Shutter, Drying, FishShop, Glasshouse, BathSign, PantrySign, Aperture, OrchardSign, Pantry, Cuttings, PostBoxes, Express, DyeWorks, Bunting, Cataract, IntakeHall, Gazette, TypeCase, Letterpress, SaltSign,
     Selvedge, Skein, Banner, WeaveShop, Creel, Pinion, Pattern, Jacquard, Proof, DryingBed,
-    Grocer, Lightwell, Gable, Roundel, Lantern, Spillway, Landing, Furnace };
+    Grocer, Lightwell, Gable, Roundel, Lantern, Spillway, Landing, Furnace, Kite, Chase, Tenement, Counter };
 enum class Finish:unsigned { Stucco, Glazed, Indigo, Wood, Onyx, Warm, Straw, Salt, Brick, Leafage, Tile, Clear, Basalt, Halite, StoneCap, CastIron, Copper, Skylight, Terrazzo, Fired, Plaster, Zinc, Shale, Plank, RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion };
 struct Site {
     Monument type;V at;Basis frame;float size;u64 key;V dims{};

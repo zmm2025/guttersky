@@ -50,6 +50,7 @@ inline void lettering(Batch& m,V p,V u,V v,float h,const char* word,Ink ink){
 } // namespace gs
 #include "textile.hpp"
 #include "market.hpp"
+#include "dwellings.hpp"
 
 namespace gs {
 struct Architecture {
@@ -804,6 +805,7 @@ struct Architecture {
         for(const Site& s:ch.sites){
             if(s.type==Monument::Turbine)Landmark(m,s,lod).bake();
             else if(s.type<=Monument::HerbBox)Botany(m,s,lod).grow();
+            else if(s.type>=Monument::Kite)Dwelling(m,s,lod).decorate();
             else if(s.type>=Monument::Grocer)MarketArt(m,s,lod).decorate();
             else if(s.type>=Monument::Selvedge)Textile(m,s,lod).decorate();
             else Interior(m,s,lod).decorate();

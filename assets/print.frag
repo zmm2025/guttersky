@@ -30,6 +30,8 @@ uniform vec4 fixture[10];
 uniform int printCount;
 uniform vec4 contact[6];
 uniform vec4 prints[36];
+uniform int markCount;
+uniform vec4 mark[12];
 uniform int boundsCount;
 uniform vec4 chambers[24];
 
@@ -114,6 +116,18 @@ void main(){
     vec3 view=p-eye;
     float dist=length(view);
     vec3 ray=view/max(.001,dist);
+    if(ink==84||ink==85){
+        float edge=abs(wash.x*2.-1.);
+        float head=fract(wash.y-clockTime*.75);
+        float flash=1.-smoothstep(.027,.158,abs(head-.793+edge*.043));
+        float arrow=1.-smoothstep(.014,.033,abs(wash.y-.517+edge*.029));
+        if(ink==85&&fract(wash.y*9.)>.696)discard;
+        vec3 clay=mix(vec3(1.0,.113,.057),vec3(1.,.837,.475),flash*.87);
+        clay=mix(clay,vec3(1.,.925,.729),arrow*.76);
+        vec3 burn=mix(clay,vec3(.357,.019,.012),smoothstep(.688,.98,edge));
+        finalColor=vec4(mix(burn,vec3(1.,.425,.216),.42*smoothstep(11.,39.,dist)),1.);
+        return;
+    }
     if(ink>=78){
         finalColor=vec4(runnerSurface(n,ray,dist),1.);
         return;
@@ -974,6 +988,17 @@ void main(){
     float high=1.-smoothstep(0.,1.,abs(n.y));
     color+=air*high*.012;
     color+=warm*(pow(max(.0,dot(ray,normalize(sun*vec3(1.,.57,1.)))),9.))*.076*smoothstep(7.,65.,dist);
+    if(markCount>0&&dist<44.){
+        for(int i=0;i<markCount;i++){
+            vec4 at=mark[3*i],side=mark[3*i+1],top=mark[3*i+2];
+            vec3 d=p-at.xyz;
+            vec3 q=abs(vec3(dot(d,side.xyz),dot(d,top.xyz),dot(d,cross(side.xyz,top.xyz))));
+            if(q.y>top.w||q.x>at.w||q.z>side.w)continue;
+            float tint=(1.-smoothstep(at.w*.57,at.w,q.x))*(1.-smoothstep(side.w*.68,side.w,q.z));
+            vec3 paint=vec3(1.,.156,.066)*(.79+.62*dot(color,vec3(.32,.51,.17)));
+            color=mix(color,paint,tint*.928);
+        }
+    }
     color=max(color,vec3(.008,.016,.031));
     finalColor=vec4(color,1.);
 }

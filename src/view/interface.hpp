@@ -60,6 +60,77 @@ struct Ui {
         snprintf(data,sizeof(data),"%02d:%02d.%03d",t/60000,t/1000%60,t%1000);
         return data;
     }
+    void pin(const routes::Guide& guide,const Game& game,const Lens& lens){
+        auto& path=guide.path;
+        if(!path.pin.valid){
+            if(guide.busy||guide.missed>0)
+                DrawRing({w*s*.5f,h*s*.5f},7*s,8.7f*s,0,guide.busy?238:360,32,guide.busy?paper:alpha(hot,sat(guide.missed*4)));
+            return;
+        }
+        auto frame=guide.local(game);
+        V rel=frame.point(path.pin.p)-lens.p;
+        auto lift=guide.lift(game);
+        if(lift)rel=lift.door+game.r.up*1.04f-lens.p;
+        // When the next corner is behind the camera, the far destination
+        // alone can point the wrong way. Show the next turn at the rim.
+        if(path.arrived&&!lift&&!guide.reached&&!guide.busy&&guide.first+1<int(path.steps.size())){
+            int next=guide.first+1;
+            float ahead=0;
+            for(;next+1<int(path.steps.size());next++){
+                ahead+=len(path.steps[next].p-path.steps[next-1].p);
+                if(ahead>5.83f||path.steps[next].move!=routes::Move::Walk)break;
+            }
+            V near=frame.point(path.steps[next].p)-game.r.p;
+            V dir=norm(reject(near,game.r.up),game.r.forward);
+            float facing=dot(dir,game.r.forward);
+            if(facing<.172f&&len2(near)>sq(1.81f)){
+                float side=gs::sign(dot(dir,lens.right()));
+                float cx=w*.5f+side*(w*.5f-39.f),cy=h*.561f;
+                for(float k:{4.63f,2.57f})for(int i:{0,1})for(float t:{1.f,-1.f}){
+                    float u=cx-side*i*7.712f;
+                    DrawLineEx({s*u,s*cy},{s*(u-side*5.647f),s*(cy+7.838f*t)},k*s,
+                        alpha(k>3?dark:hot,ease(.172f,-.053f,facing)));
+                }
+            }
+        }
+        float d=len(rel),x=dot(rel,lens.right()),y=-dot(rel,lens.up),z=dot(rel,lens.dir);
+        float scale=h*.5f/(tanf(.5f*rad*lens.fov)*std::max(.001f,z));
+        float left=w*.5f-58,top=h*.5f-91;
+        float edge=std::max(fabsf(x)/left,fabsf(y)/top);
+        bool off=edge*scale>1||z<0;
+        if(off)scale=1/std::max(.001f,edge);
+        float cx=w*.5f+x*scale,cy=h*.5f+y*scale;
+        bool won=guide.reached>0;
+        if(won){cx=w*.5f;cy=h*.5f-47;}
+        float size=off?8:10;
+        Color ink=won||(lift&&lift.ready)?mint:guide.busy?paper:path.arrived?hot:fog;
+        auto stroke=[&](V2 a,V2 b,float width,Color color){
+            DrawLineEx({s*(cx+a.x),s*(cy+a.y)},{s*(cx+b.x),s*(cy+b.y)},width*s,color);
+        };
+        if(off&&!won){
+            float factor=std::max(.01f,sqrtf(x*x+y*y));
+            V2 u{x/factor,y/factor};
+            for(float k:{4.5f,2.5f})for(float side:{1.f,-1.f}){
+                V2 a{u.x*8,u.y*8},b{-u.x*4-u.y*side*7,-u.y*4+u.x*side*7};
+                stroke(a,b,k,k>3?dark:ink);
+            }
+        }else{
+            for(float k:{4.4f,2.6f})for(float i:{-1.f,1.f})for(float j:{-1.f,1.f})
+                stroke({i*size,-16},{0,j*size-16},k,k>3?dark:ink);
+            if(!guide.busy)DrawCircleV({cx*s,(cy-16)*s},3.05f*s,ink);
+        }
+        float py=cy+(off&&!won?14.f:-47.f);
+        const char *label=won?"HERE":guide.busy?"...":!path.arrived?"NO LINK":TextFormat("%.0f m",d);
+        if(lift&&!won){
+            if(lift.ready)label=lift.aboard?"EXIT":"BOARD";
+            else if(lift.aboard)label=lift.leaving?"DESCENDING":"ASCENDING";
+            else label=TextFormat("LIFT  %d s",int(ceilf(lift.seconds)));
+        }
+        float span=width(mono,label,15,0);
+        float u=std::clamp(cx,span*.5f+13,w-span*.5f-13);
+        slash(u-.5f*span-7,py-2,span+11,20,3,alpha(dark,.81f));
+        digits(label,u,py,15,won||(lift&&lift.ready)?mint:paper,.5f);
+    }
     void hud(const Game &g,const Options& settings,const Lens& lens,float dt){
         auto &r=g.r;
         float c=w*.5f,mid=h*.5f;
@@ -243,14 +314,14 @@ struct Ui {
         const Binding bindings[]={
             {"W A S D",opts.autoRun?"Move. Sprint automatically.":"Move. Hold Ctrl to sprint."},
             {"MOUSE","Look around. Turn along a wall to run across it."},
+            {"MIDDLE CLICK","Mark a destination. Hold to clear the route."},
             {"SPACE","Jump or kick off. Push off at the edge for more distance."},
             {"HOLD SPACE","Catch a ledge or spring off a low rail."},
             {"SWING","Hold Space at a pole or crossbar. Release to let go."},
             {"WALL STEP","Jump straight at a wall at speed. Hold Space to pull up."},
             {"SHIFT","Slide, duck, roll on impact or drop past a ledge."},
             {"GRAVITY","Follows the ground as the world curves. Jump in a fan draft to rise."},
-            {"R","Recover on the last safe surface."},
-            {"T","Return to the starting roof."},
+            {"R  /  T","Recover on safe ground or return to the starting roof."},
             {"F1  /  F3","Toggle the display or performance details."},
             {"F4","Start or leave the water tower time trial."},
             {"F11","Toggle borderless fullscreen."},

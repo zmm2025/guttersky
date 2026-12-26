@@ -1029,6 +1029,24 @@ struct Loom:Stonework {
             slab(-18.81f,-13.46f,-2.82f,5.798f,library,.67f,F::Warm);
             slab(left,-13.46f,5.798f,13.33f,library,.67f,F::Warm);
             slab(-17.23f,-10.16f,13.33f,17.48f,library,.67f,F::Warm);
+            // Printed cards go from the buying gallery to the winding shop.
+            // Keep the west stringer clear of the descending roll trays.
+            constexpr float landing=38.536f,axis=15.56f,breadth=3.722f;
+            flight({15.76f,loft,axis},{4.637f,landing,axis},breadth,-Z);
+            slab(.929f,4.637f,axis-.5f*breadth,axis+.5f*breadth,landing,.758f,F::Copper);
+            flight({.929f,landing,axis},{-10.16f,library,axis},breadth,-Z,.892f);
+            for(float k:{-1.f,1.f}){
+                V pier={2.889f,landing-1.015f,axis+k*1.596f};
+                strut(pier,V{-9.975f,library-3.923f,pier.z},.53f,.72f,F::Wood);
+                strut(pier,V{16.56f,loft-4.142f,pier.z},.53f,.72f,F::Wood);
+                if(!distant()){
+                    V top=pier+Y*6.432f;
+                    b.tube(pier-Y*.273f,top,.113f,Kind::Pipe,Branch);
+                    lamp(top-Y*.943f,{.349f,1.662f,.353f},false);
+                }
+            }
+            if(!distant())b.tube({2.889f,landing+5.413f,axis-1.596f},
+                {2.889f,landing+5.413f,axis+1.596f},.108f,Kind::Bar);
             b.sweep({-13.87f,library,17.48f},{-13.87f,library,27.38f},
                 {-1.74f,crown,28.919f},{-1.74f,crown,35.85f},6.273f,.745f,Laundry,-.125f,distant()?8:23);
             strut({-16.43f,library-1.53f,15.81f},{left,library-8.96f,15.81f},1.23f,1.61f,F::Copper);

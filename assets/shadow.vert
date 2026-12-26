@@ -8,6 +8,7 @@ uniform vec3 axis[3];
 void main(){
     mat3 basis=mat3(axis[0],axis[1],axis[2]);
     int ink=int(rawMaterial.a*255.+.5);
+    if(ink==84||ink==85){gl_Position=vec4(3.,3.,3.,1.);return;}
     vec3 rest=vertexPosition;
     if(ink>=32&&ink<=36){
         float gust=clockTime*1.91+dot(rest.xz,vec2(.738,.311));

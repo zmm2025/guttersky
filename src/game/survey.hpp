@@ -1,0 +1,230 @@
+#pragma once
+#include "run.hpp"
+#include <queue>
+#include <atomic>
+
+namespace gs::routes {
+struct Pin {
+    V p{},up=Y;
+    Cell owner{};
+    bool valid=false;
+    V target{};
+};
+struct Request {
+    Cell origin{};
+    u64 seed=homeSeed;
+    V from{},eye{},aim{};
+    Pin pin{};
+    u64 generation=0;
+};
+enum class Move:u8 { Walk,Jump,Vault,Mantle,Drop,Lift,Wind,Ride };
+struct Step {
+    V p{},up{};
+    Move move=Move::Walk; // action on the way to this point
+    V edge{},side{};
+    float width=0;
+    Kind material{};
+};
+struct Path {
+    Cell origin{};
+    Pin pin{};
+    std::vector<Step> steps;
+    u64 generation=0;
+    bool arrived=false;
+    float length=0;
+};
+struct Bounds {
+    V low{1.e8f,1.e8f,1.e8f},high=-low;
+    void grow(V c,V radius){
+        V a=c-radius,b=c+radius;
+        low={std::min(low.x,a.x),std::min(low.y,a.y),std::min(low.z,a.z)};
+        high={std::max(high.x,b.x),std::max(high.y,b.y),std::max(high.z,b.z)};
+    }
+    bool near(V p,float margin)const{
+        return p.x>=low.x-margin&&p.x<=high.x+margin&&
+               p.y>=low.y-margin&&p.y<=high.y+margin&&
+               p.z>=low.z-margin&&p.z<=high.z+margin;
+    }
+    static float entry(V o,V v,V lo,V hi,float limit){
+        float start=0;
+        for(int i=0;i<3;i++){
+            float d=component(o,i),k=component(v,i),a=component(lo,i),b=component(hi,i);
+            if(fabsf(k)<1.e-7f){if(d<a||d>b)return 1.e8f;continue;}
+            float first=(a-d)/k,second=(b-d)/k;
+            if(k<0)std::swap(first,second);
+            start=std::max(start,first);limit=std::min(limit,second);
+            if(start>limit)return 1.e8f;
+        }
+        return start;
+    }
+};
+
+// Each page owns its own collision geometry. It never borrows chunks
+// from the streaming thread or the player's contact cache.
+struct Page {
+    struct Node:Bounds {
+        int left=0,right=0;
+        size_t first=0,last=0;
+    };
+    std::vector<Node> tree;
+    std::vector<Solid> pieces;
+    std::vector<Placed<LiftCar>> lifts;
+    std::vector<Field> fields;
+    int divide(size_t i,size_t j){
+        int id=int(tree.size());tree.emplace_back();
+        Bounds centers;
+        for(size_t k=i;k<j;k++){
+            tree[id].grow(pieces[k].c,pieces[k].bound);
+            centers.grow(pieces[k].c,{});
+        }
+        if(j-i<=6){tree[id].first=i;tree[id].last=j;return id;}
+        V span=centers.high-centers.low;
+        int axis=span.y>span.x?(span.z>span.y?2:1):(span.z>span.x?2:0);
+        size_t mid=(i+j)/2;
+        std::nth_element(pieces.begin()+i,pieces.begin()+mid,pieces.begin()+j,
+            [=](const auto& a,const auto& b){return component(a.c,axis)<component(b.c,axis);});
+        int a=divide(i,mid),b=divide(mid,j);
+        tree[id].left=a;tree[id].right=b;
+        return id;
+    }
+    Page(Cell origin,Cell address,u64 seed){
+        auto f=placement(origin,address,seed);
+        auto page=City::build(address,seed);
+        pieces.reserve(page.shapes.size()+page.fittings.size()+page.roads.size()*64);
+        for(auto& s:page.shapes)pieces.push_back(s.placed(f));
+        for(auto& s:page.fittings)pieces.push_back(s.placed(f));
+        for(auto& r:page.roads)for(int j=0;j+1<int(r.points.size());j++)r.walls(j,[&](V a,V b,V c,V d,int){
+            V p=f.point(a),q=f.point(b),u=f.point(c),v=f.point(d);
+            pieces.push_back(Solid::face(p,q,u,r.kind,r.marks));
+            pieces.push_back(Solid::face(u,v,p,r.kind,r.marks));
+        });
+        for(auto &s:page.lifts)lifts.emplace_back(s,f);
+        for(auto s:page.fields){s.at=f.point(s.at);s.axis=f.b*s.axis;fields.push_back(s);}
+        divide(0,pieces.size());
+    }
+    void gather(V p,float d,std::vector<const Solid*>& bin,int i=0)const{
+        const auto& n=tree[i];
+        if(!n.near(p,d))return;
+        if(n.left){gather(p,d,bin,n.left);gather(p,d,bin,n.right);return;}
+        for(size_t j=n.first;j<n.last;j++)if(pieces[j].near(p,d))bin.push_back(&pieces[j]);
+    }
+    void shoot(V p,V dir,RayHit& hit,int i=0)const{
+        const auto& n=tree[i];
+        if(Bounds::entry(p,dir,n.low,n.high,hit.t)>hit.t)return;
+        if(n.left){shoot(p,dir,hit,n.left);shoot(p,dir,hit,n.right);return;}
+        if(auto h=ray(p,dir,hit.t,{pieces.data()+n.first,n.last-n.first}))hit=h;
+    }
+};
+
+struct Atlas {
+    static constexpr float sight=1770.f;
+    Cell origin;
+    u64 seed;
+    const std::atomic<u64>* serial=nullptr;
+    u64 generation=0;
+    bool stopped()const{return serial&&serial->load(std::memory_order_relaxed)!=generation;}
+    using Group=std::vector<std::pair<Cell,const Page*>>;
+    std::unordered_map<Cell,Page,Hasher> pages;
+    std::unordered_map<Cell,Group,Hasher> groups;
+    using Bin=std::vector<const Solid*>;
+    std::unordered_map<Cell,Bin,Hasher> bins;
+    explicit Atlas(const Request& r,const std::atomic<u64>* s=nullptr):origin(r.origin),seed(r.seed),serial(s),generation(r.generation){}
+    static Cell tile(V p,float size){
+        return {i64(floorf(p.x/size)),i64(floorf(p.y/size)),i64(floorf(p.z/size))};
+    }
+    static V center(Cell c,float size){return {(float(c.x)+.5f)*size,(float(c.y)+.5f)*size,(float(c.z)+.5f)*size};}
+    V vertical(V p)const{return Weir::read(origin,p,seed).axes.y;}
+    const Page& page(Cell id){return pages.try_emplace(id,origin,id,seed).first->second;}
+    const Group& around(V pos){
+        auto key=tile(pos,24.f);
+        auto [it,newly]=groups.try_emplace(key);
+        if(!newly)return it->second;
+        auto& group=it->second;
+        V p=center(key,24.f);
+        auto add=[&](Cell id,Frame3 at){
+            auto d=abs3(at.local(p));
+            if(d.x>121.f||d.z>156.f||stopped())return;
+            auto& slot=page(id);
+            if(slot.tree.front().near(p,33.f)||!slot.lifts.empty()||!slot.fields.empty())group.emplace_back(id,&slot);
+        };
+        auto base=Weir::read(origin,p,seed).cell;
+        for(int x=-1;x<=1;x++)for(int z=-2;z<=2;z++){
+            auto id=base+Cell{x,0,z};
+            add(id,Fold::frame(origin,id));
+        }
+        Weir::patches(origin,p,33.f,seed,add);
+        Cradle::patches(origin,p,33.f,seed,add);
+        return group;
+    }
+    const Bin& nearby(V p){
+        auto key=tile(p,3.f);
+        auto [it,fresh]=bins.try_emplace(key);
+        if(fresh){
+            V mid=center(key,3.f);
+            for(auto& [id,slot]:around(mid))slot->gather(mid,3.89f,it->second);
+        }
+        return it->second;
+    }
+    RayHit segment(V p,V dir,float t){
+        RayHit best{{},{},t};
+        auto& shapes=nearby(p+dir*(t*.5f));
+        for(auto s:shapes){
+            if(!s->near(p+dir*(t*.5f),.5f*t+.002f))continue;
+            if(auto h=ray(p,dir,best.t,{s,1}))best=h;
+        }
+        return best;
+    }
+    bool free(V p,V up,float clearance=height,float r=radius+.025f){
+        V mid=p+up*(clearance*.5f);
+        for(auto s:nearby(mid)){
+            if(!s->near(mid,clearance*.53f))continue;
+            Contact hit=collide(p,up,clearance,r,*s);
+            if(hit.depth>.014f&&!(dot(hit.n,up)>.695f&&hit.depth<.168f))return false;
+        }
+        return true;
+    }
+    Pin pick(V p,V dir){
+        struct Sight {Cell id;float depth;};
+        std::vector<Sight> visible;
+        auto consider=[&](Cell id,Frame3 frame){
+            V d=frame.local(p),v=frame.b.local(dir);
+            V scale=id.y==0?V{74,0,118}:V{105,0,108};
+            float t=Bounds::entry(d,v,-scale-Y*(id.y?115.f:311.f),scale+Y*(id.y?146.f:227.f),sight);
+            if(t<sight)visible.push_back({id,t});
+        };
+        for(int z=-74;z<=74;z++){
+            Cell row=origin+Cell{0,0,z};
+            Frame3 f=Fold::frame(origin,row);
+            if(len2(f.p-p)>sq(sight+499.f))continue;
+            for(int x=-24;x<=24;x++){
+                f.p.x=span.x*x;
+                consider(row+Cell{x,0,0},f);
+            }
+        }
+        Weir::patches(origin,p,sight,seed,consider);
+        Cradle::patches(origin,p,sight,seed,consider);
+        std::sort(visible.begin(),visible.end(),[](auto a,auto b){return a.depth<b.depth;});
+        RayHit hit{{},{},sight};
+        Cell owner{};
+        for(auto a:visible){
+            if(a.depth>hit.t||stopped())break;
+            float before=hit.t;
+            page(a.id).shoot(p,dir,hit);
+            if(hit.t<before)owner=a.id;
+        }
+        if(!hit)return {};
+        V up=vertical(hit.point);
+        V target=hit.point;
+        if(dot(hit.normal,up)<.55f){
+            const auto& s=*hit.hit;
+            if(s.form==Solid::Form::Box){
+                float dy=dot(s.c-target,up);
+                for(int k=0;k<3;k++)dy+=fabsf(dot(s.b.axis(k),up))*component(s.r,k);
+                if(dy<7.25f)target+=up*(dy+.014f)-hit.normal*.53f;
+                else target+=hit.normal*.84f;
+            }else target+=hit.normal*.63f;
+        }
+        return {target,up,owner,true,hit.point};
+    }
+};
+} // namespace gs::routes

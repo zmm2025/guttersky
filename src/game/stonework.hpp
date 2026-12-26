@@ -13,14 +13,14 @@ struct Stonework {
     void room(float l,float r,float n,float s,float low,float high,F material){
         slab(l,r,n,s,high,high-low,material);
     }
-    void flight(V p,V q,float width,V side){
+    void flight(V p,V q,float width,V side,float openEnd=0){
         V d=q-p;
         Basis f=Basis::along(d);
         b.steps(p,q,width);
         b.clad((p+q)*.5f-f.y*1.021f,{width+.014f,.53f,len(d)},F::Basalt,f);
         if(b.broad())return;
         V outside=side*(.5f*width-.131f);
-        b.railing(p+outside,q+outside,.876f);
+        b.railing(p+outside,q+outside-norm(d)*openEnd,.876f);
         for(float t:{.057f,.354f,.661f,.949f}){
             V girder=lerp(p,q,t)-f.y*.89f;
             b.bar(girder-f.x*(.5f*width+.07f),girder+f.x*(.5f*width+.07f),.276f,.283f,Kind::Girder,Bay);
