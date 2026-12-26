@@ -16,6 +16,8 @@ uniform vec3 accent;
 uniform float clockTime;
 uniform float focusRange;
 uniform float shadows;
+uniform int fixtureCount;
+uniform vec4 fixture[10];
 
 float hash(vec2 v) {
     vec3 r=fract(vec3(v.xyx)*vec3(.1031,.1030,.0973));
@@ -234,6 +236,22 @@ void main(){
     if(ink==30)base=mix(shade,haze,.72)*(.73+value*.3);
     if(ink==31)base=mix(black,haze,.16+.26*value);
     base=mix(base,mix(vec3(1.,.68,.31),vec3(.89,.98,1.),max(up,smoothstep(.62,.91,glassWarm))),emitting);
+    if(dist<27.){
+        vec3 light=vec3(0.);
+        for(int i=0;i<fixtureCount;i++){
+            vec4 src=fixture[i];
+            vec3 d=src.xyz-p;
+            float d2=dot(d,d);
+            float factor=1.-d2/(src.w*src.w);
+            if(factor>0.){
+                float incidence=clamp(dot(n,d)*inversesqrt(d2+.035),0.,1.);
+                float fade=1.-smoothstep(14.,22.,length(src.xyz-eye));
+                float gain=factor*factor*(.085+incidence*.91)*fade;
+                light+=gain*(src.w>0.?vec3(.85,.38,.09):vec3(.04,.38,.53));
+            }
+        }
+        base+=light*(.11+.56*a)*(1.-clamp(base,0.,1.));
+    }
     float glow=pow(max(0.,dot(ray,sun)),12.);
     vec3 air=mist(ray);
     float fog=1.-exp(-max(0.,dist-6.)*(.0076+.0034*max(0.,-ray.y))*(175./focusRange));

@@ -193,7 +193,8 @@ struct App {
             while(accumulator+1e-8>=tick){
                 Input in=queued;
                 if(cap.test){
-                    if(cap.take=="shaft")in=shaftRun(game);
+                    if(cap.take=="pump")in=pumpRun(game);
+                    else if(cap.take=="shaft")in=shaftRun(game);
                     else if(cap.take=="coil")in=inversion(game);
                     else if(cap.take=="freight")in=freightRun(game);
                     else if(cap.take=="down")in={};

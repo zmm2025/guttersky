@@ -37,6 +37,14 @@ struct Solid {
     }
     V point(V q) const{return c+b*q;}
     V velocityAt(V q)const{return speed+cross(angular,q-c);}
+    bool stairs()const{return kind==Kind::Stair&&(key&(1u<<25));}
+    int risers()const{return std::max(1,int(key&255u));}
+    V treadAt(V p)const{
+        if(!stairs())return p;
+        float t=sat((dot(p-c,b.z)+r.z)/(2*r.z));
+        float unit=b.z.y*2*r.z/risers();
+        return p+Y*(unit*(std::min(risers()-1,int(t*risers()))+.5f-t*risers()));
+    }
     bool near(V p,float margin) const{
         V d=abs3(p-c)-bound;
         return d.x<margin && d.y<margin && d.z<margin;

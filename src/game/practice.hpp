@@ -35,6 +35,27 @@ inline Input inversion(const Game& g){
     V gaze=norm(lerp(V{.45f,-.13f,-1},V{1,-.16f,-.15f},ease(67,76,n)));
     return steer(r,goal-p,gaze,p.x<-1.8f?1.f:0.f);
 }
+inline Input pumpRun(const Game& game){
+    auto &r=game.r;
+    V p=r.p;
+    float n=-p.z;
+    V target;
+    if(n<10.35f)target={5.87f,0,-11.24f};
+    else if(n<21.5f)target={6.77f,0,-23.6f};
+    else if(n<35.1f)target={6.52f,0,-38.23f};
+    else if(n<39.5f)target={5.99f,0,-40.57f};
+    else if(n<51.77f){
+        float t=atan2f(9.32f-p.x,46.43f+p.z)+.395f;
+        target=V{9.32f-6.79f*sinf(t),0,-46.43f+6.79f*cosf(t)};
+    }else if(n<56.36f)target={7.48f,0,-58.78f};
+    else if(n<62.f)target={4.49f,0,-63.78f};
+    else target={1.27f,0,-77.9f};
+    V dir=reject(target-p,Y);
+    Input in=steer(r,dir,dir-Y*(.185f*len(dir)),n<76?1.f:0.f);
+    in.jump=n>10.45f&&n<12.7f&&r.grounded;
+    in.jumpDown=n>7.24f&&n<17.23f;
+    return in;
+}
 inline Input shaftRun(const Game& g){
     auto &r=g.r;
     V p=r.p+offset(g.city.origin);

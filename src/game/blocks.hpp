@@ -8,7 +8,8 @@ enum Mark : unsigned {
     Plain=0, Lane=1, Climb=2, Under=4, Lip=8, Rail=16, Station=32, Side=64,
     Spine=128, Reverse=256, Viaduct=512, Pylon=1024, Drum=2048, Block=4096, Dock=8192,
     Track=16384, Shop=32768, Bay=65536, Steam=131072, Overlook=262144, Flue=524288,
-    Lift=1048576, Intake=2097152, Band=4194304, Laundry=8388608
+    Lift=1048576, Intake=2097152, Band=4194304, Laundry=8388608,
+    Shelter=16777216, Circulation=33554432, Branch=67108864, Courtyard=134217728
 };
 struct Field { V at; float radius, height; unsigned type; };
 enum class Monument:unsigned { Aerial,Turbine,Arcade,Spindle,Intake,Cooling,Shutter,Switch };
@@ -65,6 +66,30 @@ struct Planner {
     void tube(V a,V b,float r,Kind k=Kind::Pipe,unsigned flags=0){
         ch.shapes.push_back(Solid::cylinder(a,b,r,k,flags));
     }
+    void conduit(std::initializer_list<V> nodes,float r){
+        if(nodes.size()<2)return;
+        const V *p=nodes.begin();
+        V last=p[0];
+        auto segment=[&](V a,V b,unsigned tags){
+            if(len2(b-a)>.001f)tube(a,b,r,Kind::Pipe,Steam|tags);
+        };
+        for(size_t j=1;j+1<nodes.size();j++){
+            V incoming=p[j]-p[j-1],outgoing=p[j+1]-p[j];
+            float bend=std::min({r*2.28f,len(incoming)*.46f,len(outgoing)*.46f});
+            V start=p[j]-norm(incoming)*bend,end=p[j]+norm(outgoing)*bend;
+            segment(last,start,0);
+            V prev=start;
+            for(int k=1;k<=6;k++){
+                float f=k/6.f;
+                V q=lerp(lerp(start,p[j],f),lerp(p[j],end,f),f);
+                V d=norm(q-prev);
+                segment(prev-d*r*.145f,q+d*r*.145f,Branch);
+                prev=q;
+            }
+            last=end;
+        }
+        segment(last,p[nodes.size()-1],0);
+    }
     void plank(V a,V b,float width,float depth,Kind kind=Kind::Plate,unsigned flags=Lane){
         V d=b-a;Basis base=Basis::along(d);
         box((a+b)*.5f-base.y*(depth*.5f),{width,depth,len(d)+.018f},kind,flags,base);
@@ -89,16 +114,12 @@ struct Planner {
         box({x,roof-.54f,z},{w+1.52f,1.04f,d+.93f},Kind::Support,Bay);
     }
     void steps(V a,V b,float w,int count=0){
-        V travel=reject(b-a,Y);
-        float rise=b.y-a.y,lenH=len(travel);
+        float rise=b.y-a.y;
         if(count<=0)count=std::max(2,int(ceilf(rise/.21f)));
-        V dir=norm(travel);
-        Basis base=Basis::along(dir);
-        for(int j=0;j<count;j++){
-            V p=a+travel*((j+.5f)/count)+Y*(rise*(j+1)/count-.177f);
-            box(p,{w,.354f,lenH/count+.007f},Kind::Stair,j+1==count?Lip:Plain,base);
-        }
-        plank(a-Y*.293f,b-Y*.293f,w*.85f,.38f,Kind::Support,Side);
+        V bias=Y*(.5f*rise/count);
+        V d=b-a;
+        Basis base=Basis::along(d);
+        box((a+b)*.5f+bias-base.y*.32f,{w,.64f,len(d)},Kind::Stair,Circulation|unsigned(count),base);
     }
     void railing(V a,V b,float h=1.03f,unsigned flags=0){
         V v=norm(b-a);
@@ -167,6 +188,7 @@ struct Planner {
         }
     }
 
+    void details();
     void opening(){
         // Intake Nine. The compressor hall, turntable and loading sheds are
         // alternate crossings of a single, continuously operating dry dock.
@@ -174,7 +196,7 @@ struct Planner {
         volume(-21.f,-8.5f,-9.f,8.4f,-18.2f,0,Kind::Housing,Station|Reverse);
         volume(-8.5f,-5.26f,-14.35f,-3.4f,0,6.72f,Kind::Cabin,Shop|Station,X);
         unit({-6.78f,6.72f,-8.1f},{2.37f,1.13f,3.25f},Kind::Vent);
-        tube({-6.82f,6.72f,-12.69f},{-6.82f,11.56f,-12.69f},.51f,Kind::Pipe,Steam);
+        tube({-6.82f,6.72f,-13.56f},{-6.82f,11.56f,-13.56f},.51f,Kind::Pipe,Steam);
         unit({-4.39f,0,-12.1f},{1.62f,.92f,2.45f},Kind::Vent);
         unit({-4.7f,0,-6.82f},{.93f,1.12f,.86f},Kind::Load);
         unit({-4.03f,0,-5.98f},{.67f,.51f,.75f},Kind::Load);
@@ -207,7 +229,7 @@ struct Planner {
         volume(8.38f,12.5f,-25.78f,-18.15f,-18.2f,6.64f,Kind::Workshop,Shop,-X);
         volume(4.f,8.38f,-25.78f,-18.15f,-18.2f,1.75f,Kind::Workshop,Spine,-X);
         volume(8.38f,13.6f,-37.6f,-27.41f,6.64f,19.47f,Kind::Housing,Laundry|Shop,-X);
-        tube({6.2f,6.64f,-30.5f},{6.2f,11.06f,-30.5f},1.77f,Kind::Tank);
+        tube({5.29f,6.64f,-30.5f},{5.29f,11.06f,-30.5f},1.03f,Kind::Tank);
         volume(3.77f,8.96f,-18.15f,-15.34f,-12.43f,2.16f,Kind::Housing,Bay);
         steps({6.75f,2.16f,-18.15f},{6.75f,6.64f,-25.78f},3.15f);
         sweep({2.62f,-.15f,-39.96f},{3.95f,-.41f,-44.14f},{1.64f,-2.12f,-45.2f},
@@ -562,7 +584,10 @@ struct Planner {
         else{exchange();passage();}
         if(trench(ch.id,seed))freightYard();else neighbourhood();
         avenue();
+        details();
         return std::move(ch);
     }
 };
 } // namespace gs
+
+#include "details.hpp"

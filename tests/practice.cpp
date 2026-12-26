@@ -40,5 +40,19 @@ int main(){
         }
     }
     printf("Air shaft %d/%d\n",ascents,trials);
-    return count==trials&&ascents==trials?0:1;
+    int stairs=0;
+    for(int k=0;k<trials;k++){
+        Game g;
+        g.restart(k?hash64(k)%100000:homeSeed);
+        float low=100.f;
+        bool upper=false;
+        for(int j=0;j<1200&&!g.finished;++j){
+            g.step(pumpRun(g));
+            if(g.r.p.z<-19.f&&g.r.p.z>-25.2f)low=std::min(low,g.r.speed());
+            upper|=g.r.p.y>6.5f&&g.r.grounded;
+        }
+        stairs+=g.finished&&g.valid&&low>9.8f&&low<99.f&&upper;
+    }
+    printf("Settling tank %d/%d\n",stairs,trials);
+    return count==trials&&ascents==trials&&stairs==trials?0:1;
 }

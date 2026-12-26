@@ -236,6 +236,51 @@ struct Renderer {
         pass(lightA,lightB,{1.f/w,0},0);
         pass(lightB,lightA,{0,1.f/h},0);
     }
+    void lamps(const City& city,Lens camera){
+        // Keep a short list of lights from physical fixtures. Their intensity
+        // fades out before the collision neighbourhood is recycled.
+        struct Point {V at;float radius;float rank;};
+        std::array<Point,10> lamps{};
+        int count=0;
+        auto add=[&](V at,float radius){
+            V delta=at-camera.p;
+            float d=len2(delta);
+            if(d>sq(22.f)||dot(delta,camera.dir)<-fabsf(radius))return;
+            float rank=d/sq(radius);
+            int slot=std::min(count,int(lamps.size())-1);
+            if(count==int(lamps.size())&&lamps[slot].rank<=rank)return;
+            while(slot&&lamps[slot-1].rank>rank){
+                lamps[slot]=lamps[slot-1];slot--;
+            }
+            lamps[slot]={at,radius,rank};
+            count=std::min(count+1,int(lamps.size()));
+        };
+        for(const auto &s:city.targets){
+            if(s.kind==Kind::Lamp){
+                if(s.key&Overlook)add(s.c+Y*(s.r.y-.19f),6.08f);
+                else if(s.key&Station)add(s.c+Y*.5f,4.86f);
+            }else if(s.kind==Kind::Cabin){
+                add(s.c+s.b.z*(s.r.z+.89f)+Y*(std::min(2.91f,1.62f*s.r.y)-s.r.y),4.78f);
+            }else if(s.kind==Kind::Power&&(s.key&Reverse))add(s.c,-4.65f);
+        }
+        for(auto &f:city.fields)if(!f.type)add(f.at+Y*.78f,-4.3f);
+        for(auto &guide:city.guides){
+            float along=guide.closest(camera.p);
+            for(float j:{-5.f,1.f,7.f}){
+                auto section=guide.section(std::clamp(along+j,0.f,guide.extent));
+                add(section.p+section.b.y*.66f,-4.15f);
+            }
+        }
+        Vector4 positions[10]{};
+        for(int i=0;i<count;i++){
+            auto &p=lamps[i];
+            positions[i]={p.at.x,p.at.y,p.at.z,p.radius};
+        }
+        int l=paint.loc("fixture");
+        if(l>=0)rlSetUniform(l,positions,RL_SHADER_UNIFORM_VEC4,count);
+        int loc=paint.loc("fixtureCount");
+        if(loc>=0)rlSetUniform(loc,&count,RL_SHADER_UNIFORM_INT,1);
+    }
     void render(City &city,Lens camera,float time,float rush,float impact,float power,float dim=0){
         int w=color.t.texture.width,h=color.t.texture.height;
         float range=175.f*detail;
@@ -278,6 +323,7 @@ struct Renderer {
         BeginTextureMode(color.t);
         ClearBackground(pal.air());
         paint.begin();
+        lamps(city,camera);
         paint.set("vp",camera.vp(w,h));
         paint.set("lightVP",light);paint.set("eye",camera.p);paint.set("sun",sun);
         paint.set("haze",pal.haze);paint.set("shade",pal.shade);paint.set("warm",pal.warm);paint.set("accent",pal.accent);

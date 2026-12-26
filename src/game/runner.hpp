@@ -447,7 +447,10 @@ struct Runner {
         else v=planar+up*std::max(-52.f,dot(v,up)-pullDown*dt);
         float falling=-dot(v,up);
         V incoming=v;
-        move(scene,dt,grounded&&plant<=0);
+        // A high-speed drop can cross a thin awning during one fixed step.
+        // Keep the capsule's swept centre inside its own radius on each pass.
+        int subdivisions=std::clamp(int(ceilf(len(v)*dt/(radius*.72f))),1,8);
+        for(int i=0;i<subdivisions;i++)move(scene,dt/subdivisions,grounded&&plant<=0);
         if(grounded){
             if(!wasGround){
                 // Bend the incoming stride onto the support. The legs absorb
@@ -488,7 +491,7 @@ struct Runner {
                 V base=p+gait*((1.f-phase/.085f)*plantReach())+right()*(side*.109f);
                 auto floor=ray(base+up*.42f,-up,.82f,scene);
                 if(floor&&dot(floor.normal,up)>.65f){
-                    foot.at=floor.point;foot.normal=floor.normal;
+                    foot.at=floor.hit->treadAt(floor.point);foot.normal=floor.hit->stairs()?Y:floor.normal;
                     foot.carrier=carrier;foot.fixed=true;
                 }
             }
