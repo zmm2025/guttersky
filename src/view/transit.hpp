@@ -117,7 +117,7 @@ struct TransitArt {
         for(int k:{-1,1}){
             V n=X*k,u=-Z*k;
             V p=n*(a+.01f);
-            m.rect(p+Y*1.93f,u*(c-.11f),Y*.64f,Carbon);
+            m.rect(p+Y*1.9f,u*(c-.11f),Y*.61f,Carbon);
             m.rect(p+Y*.87f,u*(c-.096f),Y*.184f,trim);
             m.rect(p+Y*2.56f,u*(c-.12f),Y*.047f,trim);
             for(int i=-2;i<=2;i++){
@@ -182,7 +182,7 @@ struct TransitArt {
         for(float k:{-1.f,1.f}){
             m.rect(top+Y*.012f+X*.964f*k,X*.047f,-Z*3.84f,Chalk);
             m.rect(top+Y*.009f+Z*1.82f*k,X*.684f,-Z*.687f,Grating);
-            m.rect(top+Y*.012f+Z*3.423f*k,X*1.019f,-Z*.061f,Yellow);
+            m.rect(top+Y*.012f+Z*3.423f*k,X*.91f,-Z*.061f,Yellow);
         }
         m.rect(top+Y*.012f,X*.685f,-Z*.681f,Deep);
         numeral(m,top+Y*.014f,X,-Z,.795f,car.n+1,Chalk);
@@ -250,9 +250,9 @@ struct TransitArt {
         bool near=len2(base-eye)<sq(71.f);
         bool stopped=lift.still(t);
         Ink coat=lift.phase==0.f?Vermilion:Yellow;
-        m.casing(mid,{2*a,2*b,2*c},.19f,coat,lift.face);
+        m.casing(mid-y*.052f,{2*a,2*b-.104f,2*c-.065f},.19f,coat,lift.face);
         m.box(base-y*.088f,{2*a,.176f,2*c},Steel,lift.face);
-        m.box(mid-y*(b-.17f),{2*a,.28f,2*c+.09f},Deep,lift.face);
+        m.box(mid-y*(b-.17f),{2*a+.072f,.28f,2*c+.09f},Deep,lift.face);
         m.box(weight,{2.44f,4.21f,.89f},Metal,lift.face);
         for(float k:{-1.f,1.f}){
             V face=mid+x*(k*(a+.018f));
@@ -279,7 +279,7 @@ struct TransitArt {
             V up=head+z*(k*2.21f);
             for(float j:{-1.f,1.f}){
                 m.pipe(bottom+x*(j*.55f),up+x*(j*.55f),.049f,.049f,Black,5);
-                m.pipe(weight+x*j,head+z*3.17f+x*j,.063f,.063f,Carbon,5);
+                if(k>0)m.pipe(weight+x*j,head+z*3.17f+x*j,.063f,.063f,Carbon,5);
             }
         }
         if(!near)return;

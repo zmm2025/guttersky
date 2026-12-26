@@ -49,7 +49,7 @@ struct Foundry {
         V hip=lerp(socket,knee,.26f);
         m.bar(socket,knee,1.43f,1.31f,Deep,1,Z);
         m.bar(hip,lerp(socket,knee,.85f),1.85f,1.64f,paint,1,Z);
-        m.bar(knee,ankle,1.02f,.92f,Carbon,1,Z);
+        m.bar(knee,lerp(knee,ankle,.86f),1.02f,.92f,Carbon,1,Z);
         m.bar(knee+f*.8f,lerp(knee,ankle,.67f),1.36f,1.27f,shell,1,Z);
         m.bar(lerp(knee,ankle,.61f),lerp(knee,ankle,.66f),1.43f,1.32f,paint,1,Z);
         m.bar(lerp(knee,ankle,.83f),ankle,1.18f,1.06f,DarkPlate,1,Z);
@@ -64,7 +64,7 @@ struct Foundry {
             V offset=small-X*s*.51f;
             piston(knee+offset,ankle+offset+Y*.65f,.17f);
             m.cable(socket+small,knee+small*1.44f,r.range(1.25f,2.08f),.096f,Carbon,5);
-            for(int k=0;k<3;k++){
+            if(side>0)for(int k=0;k<3;k++){
                 V q=foot.p+X*(s*1.176f)+Z*((k-1)*.42f)+Y*.49f;
                 m.box(q,{.07f,.17f,.3f},k<2?Yellow:Light);
             }
@@ -82,7 +82,7 @@ struct Foundry {
         float rot=.17f*sinf(float(t)*.79f+side*1.7f);
         Basis look=Basis{x,Y,n}.turn(Y,rot);
         m.casing(c,{a*1.32f,3.82f,1.67f},.78f,Deep);
-        m.casing(c+Y*.57f+n*.71f,{a*1.21f,2.43f,.71f},.42f,shell);
+        m.casing(c+Y*.472f+n*.71f,{a*1.21f,2.43f,.71f},.42f,shell);
         m.casing(c+Y*.24f+n*1.11f,{a*1.12f,1.18f,.25f},.29f,Black);
         m.box(c+Y*.24f+n*1.251f,{a*.86f,.15f,.084f},Coral);
         V socket=c+n*1.25f+Y*.25f+x*(sinf(float(t)*.79f+side*1.7f)*a*.27f);
@@ -91,7 +91,7 @@ struct Foundry {
         m.pipe(socket+look.z*.39f,socket+look.z*.47f,.32f,.31f,Light,10);
         if(lod>0)return;
         for(float s:{-1.f,1.f}){
-            V q=c+x*(s*a*.581f)-Y*.69f;
+            V q=c+x*(s*a*.581f)-Y*.353f;
             m.casing(q,{.86f,2.73f,2.04f},.23f,paint);
             m.box(q+n*1.04f-Y*.21f,{.43f,1.12f,.083f},Deep);
             m.box(q+n*1.102f-Y*.21f,{.18f,1.02f,.06f},Ice);
@@ -117,7 +117,7 @@ struct Foundry {
         m.band(tank+X*.358f,Y,Z,.71f,.092f,fraction>.4f?Coral:Ice,16);
         if(reach>.005f){
             V dir=norm(plug-station,-X);
-            m.pipe(station,plug,1.02f,.77f,DarkPlate,14);
+            m.pipe(station,plug-dir*std::min(.04f,.31f*len(station-plug)),1.02f,.77f,DarkPlate,14);
             for(int i=1;i<=6;++i){
                 V q=lerp(station,plug,i/7.f);
                 float radius=1.04f-i*.031f;
@@ -134,7 +134,8 @@ struct Foundry {
             }
             // The cargo temperature is visible on both flanks and the deck.
             for(float s:{-1.f,1.f}){
-                V q=p+X*(s*(a+1.25f))-Y*2.08f;
+                V q=p+X*(s*(a+1.454f))-Y*2.14f;
+                m.box(q-X*(s*.097f),{.121f,.368f,6.013f},Black);
                 for(int i=0;i<11;i++){
                     V at=q+Z*((i-5)*.54f);
                     m.box(at,{.15f,.28f,.41f},fraction*11>i?Coral:Deep);
@@ -155,14 +156,15 @@ struct Foundry {
     void roof(){
         V deck=p+Y*.021f;
         V booth=p+V{1.46f,1.02f,1.96f};
+        float inset=std::min(1.f,(a-.83f)/3.27f);
         for(float k:{1.f,-1.f}){
             V edge=deck+X*(k*(a-.25f));
             m.rect(edge,X*.18f,-Z*(b-.09f),Yellow);
             m.rect(edge-X*(k*.39f),X*.043f,-Z*(b-.09f),Carbon);
-            for(float z:{-1.f,1.f}){
-                V q=deck+Z*z*(b-.35f);
-                m.rect(q,X*(a-.47f),-Z*.23f,Carbon);
-                for(int i=-6;i<=6;i++)
+            {
+                V q=deck+Z*k*(b-.35f);
+                m.rect(q,X*(a-.72f),-Z*.23f,Carbon);
+                for(int i=-int((a-.95f)/.42f);i<=int((a-.95f)/.42f);i++)
                     m.rect(q+Y*.004f+X*(i*.42f),X*.085f,-Z*.216f+X*.124f,Yellow);
             }
             V q=booth+Z*(2.797f*k);
@@ -175,21 +177,21 @@ struct Foundry {
                 m.rect(p,-Z*(k*.221f),Y*.62f,i%3?Glass:Deep);
             }
             m.box(booth+Y*.9f+X*k*1.27f,{.14f,.14f,5.56f},Yellow);
-            V x=deck+Z*(k*(b-1.28f))-X*1.63f;
-            m.rect(x,X*1.64f,-Z*.49f,Deep);
+            V x=deck+Z*(k*(b-1.28f))-X*(1.63f*inset);
+            m.rect(x,X*(1.64f*inset),-Z*.49f,Deep);
             for(int j=-7;j<=7;j++)
-                m.rect(x+X*(j*.21f)+Y*.008f,X*.038f,-Z*.44f,Steel);
+                m.rect(x+X*(j*.21f*inset)+Y*.008f,X*.038f,-Z*.44f,Steel);
         }
-        m.rect(deck+V{-1.74f,0,0},X*1.27f,-Z*2.28f,Slate);
-        V gauge=booth-X*1.27f+Y*.335f;
+        m.rect(deck+V{-1.74f*inset,0,0},X*(1.27f*inset),-Z*2.28f,Slate);
+        V gauge=booth-X*1.291f+Y*.335f;
         m.rect(gauge,Z*.9f,Y*.226f,Carbon);
         for(int j=0;j<8;j++)m.rect(gauge-X*.011f+Z*(.204f*(j-3.5f)),Z*.082f,Y*.15f,h.charge(t)*8>j?Coral:Steel);
         int code=int(h.key%89+10);
         for(int i=0;i<2;i++)
-            numeral(m,deck+V{-2.32f+1.16f*i,.002f,0},X,-Z,1.5f,i?code%10:code/10,China);
+            numeral(m,deck+V{(-2.32f+1.16f*i)*inset,.003f,0},X,-Z,1.5f*inset,i?code%10:code/10,China);
         for(int i=0;i<4;i++){
-            V q=deck+V{-1.72f,.01f,-1.85f+i*.205f};
-            m.rect(q,X*.97f,-Z*.046f,i%2?Carbon:Light);
+            V q=deck+V{-1.72f*inset,.01f,-1.85f+i*.205f};
+            m.rect(q,X*(.97f*inset),-Z*.046f,i%2?Carbon:Light);
         }
     }
     void bake(){
@@ -205,8 +207,8 @@ struct Foundry {
         for(float side:{-1.f,1.f}){
             for(int j=0;j<h.legs;j++)leg(side,j);
             V blade=p-Y*.77f+X*(side*a);
-            m.box(blade,{.096f,1.38f,2*b},paint);
-            m.box(blade+X*side*.061f,{.087f,.183f,2*b},Yellow);
+            m.box(blade,{.096f,1.38f,2*b+.061f},paint);
+            m.box(blade+X*side*.061f,{.087f,.183f,2*b-.078f},Yellow);
             if(lod>1)continue;
             visor(side);
             for(int j=0;j<9;j++){
@@ -215,6 +217,14 @@ struct Foundry {
                 m.box(q+X*(side*.23f),{.095f,.32f,.24f},Light);
                 m.box(q+X*(side*1.25f)-Y*1.53f,{.19f,.53f,.62f},j%2?Steel:Yellow);
                 if(!lod){
+                    // The hip caps swing beside this bank of inspection
+                    // lights. Leave each bearing a clear bay on short hulls.
+                    bool clear=true;
+                    for(int leg=0;leg<h.legs;leg++){
+                        float axle=b*1.55f*(float(leg)/(h.legs-1)-.5f);
+                        if(fabsf(axle-(q.z-p.z))<1.36f)clear=false;
+                    }
+                    if(!clear)continue;
                     V g=q-X*(side*.46f)-Y*4;
                     m.box(g,{.55f,2.1f,.84f},j%2?Black:Carbon);
                     m.box(g+X*side*.34f,{.18f,1.7f,.32f},Coral);

@@ -1,3 +1,4 @@
+#include "view/works.hpp"
 #include "view/transit.hpp"
 #include "view/panels.hpp"
 #include <cstdio>
@@ -58,42 +59,26 @@ double overlap(const Skin& a,const Skin& b){
     for(int j=2;j<n;j++)area+=turn(x[0],x[j-1],x[j]);
     return fabs(.5*area/deproject);
 }
-int inspect(std::initializer_list<Cell> ids,int first,int next=-1){
-    PanelCuts cuts;
-    std::vector<Skin> faces;
-    Cell root=*ids.begin();
-    if(root.y)root=Weir::from(root,homeSeed).foot;
-    if(next<0)next=first;
-    int parcel=0;
-    Batch batch;
-    for(Cell id:ids){
-        int level=parcel?next:first;
-        auto ch=City::build(id,homeSeed,level<2?0:level);
-        batch.clear();
-        Architecture{batch,Rng{ch.key},level,ch.district}.build(ch);
-        if(!id.y)TransitArt{batch}.tracks(id,homeSeed,level);
-        cuts.solve(batch);
-        auto pose=id.y?Weir::from(id,homeSeed).pose(root,id):Fold::frame(root,id);
-        for(size_t i=0;i<batch.data.size();i+=3){
-            auto v=batch.data.data()+i;
-            if(v->rgba.a>=Evergreen&&v->rgba.a<=Bark)continue;
-            V n=pose.b*v->normal,r=abs3(n);
-            int k=r.x>r.z&&r.x>r.y?0:r.y>r.z?1:2;
-            V a=pose.point(v[0].pos),b=pose.point(v[1].pos),c=pose.point(v[2].pos);
-            if(len2(cross(b-a,c-a))<4.e-10f)continue;
-            // Repeated copies of the same material still have different
-            // local texture origins on the far side of a cell boundary.
-            faces.push_back({{a,b,c},lower(lower(a,b),c),upper(upper(a,b),c),n,
-                {v[0].pos,v[1].pos,v[2].pos},v->normal,
-                dot(a,n),k,int(v->rgba.a),int(v->rgba.r),parcel});
-        }
-        parcel++;
+void collect(std::vector<Skin>& faces,const Batch& batch,Frame3 pose,int parcel){
+    for(size_t i=0;i<batch.data.size();i+=3){
+        auto v=batch.data.data()+i;
+        if(v->rgba.a>=Evergreen&&v->rgba.a<=Bark)continue;
+        V n=pose.b*v->normal,r=abs3(n);
+        int k=r.x>r.z&&r.x>r.y?0:r.y>r.z?1:2;
+        V a=pose.point(v[0].pos),b=pose.point(v[1].pos),c=pose.point(v[2].pos);
+        if(len2(cross(b-a,c-a))<4.e-10f)continue;
+        // Repeated copies of the same material still have different
+        // local texture origins on the far side of a cell boundary.
+        faces.push_back({{a,b,c},lower(lower(a,b),c),upper(upper(a,b),c),n,
+            {v[0].pos,v[1].pos,v[2].pos},v->normal,
+            dot(a,n),k,int(v->rgba.a),int(v->rgba.r),parcel});
     }
+}
+int conflicts(std::vector<Skin>& faces,float& total){
     std::sort(faces.begin(),faces.end(),[](const Skin& a,const Skin& b){
         return a.major==b.major?a.plane<b.plane:a.major<b.major;
     });
     int hits=0;
-    float total=0;
     for(size_t i=0;i<faces.size();i++){
         const auto& a=faces[i];
         for(size_t j=i+1;j<faces.size();j++){
@@ -116,12 +101,66 @@ int inspect(std::initializer_list<Cell> ids,int first,int next=-1){
             total+=area;
         }
     }
+    return hits;
+}
+int inspect(std::initializer_list<Cell> ids,int first,int next=-1){
+    PanelCuts cuts;
+    std::vector<Skin> faces;
+    Cell root=*ids.begin();
+    if(root.y)root=Weir::from(root,homeSeed).foot;
+    if(next<0)next=first;
+    int parcel=0;
+    Batch batch;
+    for(Cell id:ids){
+        int level=parcel?next:first;
+        auto ch=City::build(id,homeSeed,level<2?0:level);
+        batch.clear();
+        Architecture{batch,Rng{ch.key},level,ch.district}.build(ch);
+        if(!id.y)TransitArt{batch}.tracks(id,homeSeed,level);
+        cuts.solve(batch);
+        auto pose=id.y?Weir::from(id,homeSeed).pose(root,id):Fold::frame(root,id);
+        collect(faces,batch,pose,parcel++);
+    }
+    float total=0;
+    int hits=conflicts(faces,total);
     printf("Detail %d/%d, %d cells, %zu faces, %d conflicts covering %.5f m2\n",first,next,parcel,faces.size(),hits,total);
     return hits;
 }
+
+// Moving meshes skip the static panel cutter. Check their actual paint at
+// different phases and on hulls with different lengths and track gauges.
+int moving(){
+    int errors=0,models=0;
+    float total=0;
+    Batch mesh;
+    TransitArt art{mesh};
+    std::vector<Skin> faces;
+    auto check=[&](const char* name,int sample){
+        faces.clear();collect(faces,mesh,{},0);
+        int hits=conflicts(faces,total);
+        if(hits)printf("%s %d had %d overlaps\n",name,sample,hits);
+        errors+=hits;models++;mesh.clear();
+    };
+    for(int i:{0,1,2,6,10,14,35,51,69,111,173,414,756,965,1280,1329}){
+        double t=.2134*i;
+        Hauler h=i<3?Borough::worker(-CZ,homeSeed):hauler({i,0,2},homeSeed);
+        for(float distance:{12.f,73.f,116.f}){
+            Foundry(mesh,h,t,distance).bake();check("freight",i);
+        }
+        Survey{mesh}.draw(makeScout({},CX,homeSeed),t,zero);check("surveyor",i);
+        art.winch(LiftCar{},t,zero);check("lift",i);
+        art.mail(ParcelHoist{{},32,11},t,zero);check("post",i);
+        art.miner(Cutter{},t,zero);check("cutter",i);
+        Tramway::Car car{};
+        car.first=i%3==0;car.last=i%3==2;car.stopped=i%2;car.line=i;
+        art.coach(car,3);check("tram",i);
+    }
+    printf("%d moving meshes, %d conflicts covering %.5f m2\n",models,errors,total);
+    return errors;
+}
 }
 int main(){
-    int errors=0;
+    int errors=moving();
     for(int level:{0,1,2,3})errors+=inspect({Cell{},-CZ,CX-CZ,CX},level);
     errors+=inspect({Cell{},-CX},0,1);
     errors+=inspect({-CX,-CX-CX},1,2);
