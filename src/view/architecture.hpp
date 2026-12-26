@@ -352,6 +352,28 @@ struct Architecture {
                 V p=a.point(pos-width*.5f,lift);
                 m.quad(p,b.point(pos-width*.5f,lift),b.point(pos+width*.5f,lift),a.point(pos+width*.5f,lift),k);
             };
+            if((path.marks&(Laundry|Band))==(Laundry|Band)){
+                // Print repeated lengths on the actual collision skin.
+                // Measure across the entire sheet, including any diagonal
+                // subdivision into narrower strips on banked spans.
+                bool shade=path.marks&Shelter;
+                Ink cloth=shade?(path.marks&Steam?Madder:path.marks&Shop?Marigold:Peacock):SwiftSilk;
+                int parts=int(path.points.size()-1)/(shade?1:3);
+                float lo=float(i%parts)/parts,hi=float(i%parts+1)/parts;
+                auto edge=[&](V pos){
+                    return .5f-.5f*dot(pos-a.p,a.b.x)/h;
+                };
+                path.walls(int(i),[&](V p,V q,V r,V s,int wall){
+                    if(!wall)m.mapped(cloth,p,q,r,s,lo,hi,edge(s),edge(p),149);
+                    else if(shade&&wall==1)m.mapped(cloth,q,r,s,p,lo,hi,edge(p),edge(q),172);
+                    else m.quad(p,q,r,s,wall==1?Fir:Bronze);
+                });
+                if(!shade&&lod<2)for(float side:{-1.f,1.f}){
+                    ribbon(side*(h-.062f),.121f,.013f,Lime);
+                    ribbon(side*(h-.151f),.041f,.011f,Vermilion);
+                }
+                continue;
+            }
             if(path.marks&Laundry){
                 Ink paving=!(path.marks&Shelter)?Sandstone:path.marks&Intake?Shale:
                            path.marks&Shop?Plank:path.marks&Drum?Grating:Terrazzo;

@@ -10,7 +10,7 @@ enum Ink:u8 {
     Evergreen, Herb, Leaf, Petal, Apricot, Bark, Fir, Lime, Enamel, Ultramarine,
     Sandstone, Moss, Lagoon, Foam, SlateGlass, Suncloth, Mosaic, Hibiscus, Cinder, SeaGlass, Fieldstone, Runoff, Newsprint, SaltVein, Crust,
     Verdigris, Bronze, Madder, Peacock, Marigold, Violet, Skylight, Terrazzo, Fired, Plaster, Zinc, Shale, Plank,
-    RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion
+    RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion, SwiftSilk, Transom
 };
 struct Vertex { V pos,normal;Color rgba; };
 struct Batch {
@@ -31,6 +31,16 @@ struct Batch {
     }
     void quad(V a,V b,V c,V d,Ink ink,float tone=1){
         quad(a,b,c,d,norm(cross(b-a,c-a),Y),mat(ink,tone));
+    }
+    void mapped(Ink ink,V a,V b,V c,V d,float u0=0,float u1=1,float v0=0,float v1=1,u8 seed=180){
+        V normal=norm(cross(b-a,d-a));
+        auto vert=[&](V pos,float u,float v){
+            Color col={seed,0,0,u8(ink)};
+            col.g=u8(.5f+255*sat(u));col.b=u8(.5f+255*sat(v));
+            data.push_back({pos,normal,col});
+        };
+        vert(a,u0,v1);vert(b,u1,v1);vert(c,u1,v0);
+        vert(c,u1,v0);vert(d,u0,v0);vert(a,u0,v1);
     }
     void rect(V p,V dx,V dy,Ink ink,float tone=1){
         quad(p-dx-dy,p+dx-dy,p+dx+dy,p-dx+dy,ink,tone);
@@ -125,9 +135,9 @@ public:
         }else rlUpdateVertexBuffer(vbo,src.data.data(),total,0);
         count=int(src.data.size());
     }
-    void draw() const{
-        if(!count)return;
-        rlEnableVertexArray(vao);rlDrawVertexArray(0,count);rlDisableVertexArray();
+    void draw(int first=0) const{
+        if(count<=first)return;
+        rlEnableVertexArray(vao);rlDrawVertexArray(first,count-first);rlDisableVertexArray();
     }
     int vertices()const{return count;}
 };

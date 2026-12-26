@@ -9,6 +9,7 @@ flat in int ink;
 flat in float tone;
 out vec4 finalColor;
 uniform sampler2D shadowMap;
+uniform sampler2D silk;
 uniform mat4 lightVP;
 uniform float shadowProjection;
 uniform vec3 eye;
@@ -26,6 +27,7 @@ uniform float shadows;
 uniform int fixtureCount;
 uniform vec4 fixture[10];
 uniform int printCount;
+uniform vec4 contact[6];
 uniform vec4 prints[36];
 uniform int boundsCount;
 uniform vec4 chambers[24];
@@ -631,18 +633,20 @@ void main(){
         vec3 plank=mix(vec3(.612,.347,.164),oak*(.947+.071*grain-.416*edge),fade);
         base=plank*tone*(.453+.619*value+.525*lit)+warm*(.07*rim+.181*vis*glint);
     }
-    if(ink==75){
+    if(ink==75||ink==77){
         // Look through the mullions at an interior cell. Taking the
         // first side hit gives the jambs, floor and ceiling real parallax
         // as the eye goes past, including in the inverted district.
         vec3 N=normalize(surfaceNormal);
         vec3 H=abs(N.y)>.9?vec3(1.,0.,0.):normalize(cross(vec3(0.,1.,0.),N));
         vec3 V=cross(N,H);
-        vec2 dim=vec2(3.753,4.265);
+        bool sash=ink==77;
+        vec2 dim=sash?vec2(4.014,4.61):vec2(3.753,4.265);
         vec2 room=vec2(dot(local,H),dot(local,V)-.014)/dim;
+        if(sash)room=vec2(wash.x,1.-wash.y);
         vec2 blur=max(fwidth(room),vec2(.00001));
         vec2 q=fract(room)-.5;
-        vec2 address=floor(room);
+        vec2 address=sash?vec2(floor(tone*180.+.5),62.531):floor(room);
         float salt=hash(address+.37);
         float glow=hash(address+3.981);
         vec3 path=ray*mat3(axis[0],axis[1],axis[2]);
@@ -675,6 +679,29 @@ void main(){
         float detail=1.-smoothstep(.031,.351,max(blur.x,blur.y));
         float frame=max(line(room.x*3.,.026,blur.x*1.37),line(room.y*2.,.018,blur.y));
         frame=max(frame,max(smoothstep(.441,.454+blur.x,edge.x),smoothstep(.315,.336+blur.y,edge.y)));
+        if(sash){
+            // Double hung panes have their own timber frame and sill.
+            // Silhouettes sit at three depths behind the glass. A passing
+            // eye can see between the drying clothes and the table.
+            frame=max(smoothstep(.481,.493+blur.x,edge.x),smoothstep(.481,.493+blur.y,edge.y));
+            vec2 shift=dir.xy/(dim*dir.z);
+            vec2 laundry=q+shift*1.02;
+            float index=floor((laundry.x+.47)*5.);
+            vec2 cord=vec2(fract((laundry.x+.47)*5.)-.5,laundry.y);
+            float choice=hash(address+index*7.);
+            float lengthY=.05+.086*choice;
+            float panel=block(cord-vec2(0.,.19-lengthY),vec2(.33,lengthY),blur*vec2(6.,1.));
+            float tie=block(laundry-vec2(0.,.193),vec2(.5,.006),blur);
+            float hung=max(tie,panel)*step(1.02,dist*dir.z)*step(.47,salt);
+            vec2 furniture=q+shift*2.19;
+            float table=block(furniture-vec2(.18,-.224),vec2(.321,.016),blur);
+            table=max(table,block(vec2(abs(furniture.x-.18)-.248,furniture.y+.35),vec2(.025,.139),blur));
+            float jar=block(furniture-vec2(.337,-.151),vec2(.047,.056),blur);
+            litRoom*=1.-.793*max(table,jar)*step(2.19,dist*dir.z)*detail;
+            litRoom=mix(litRoom,vec3(.147,.192,.24)*(.67+choice),hung*detail);
+            litRoom*=.72;
+            level=mix(.19,.911,smoothstep(.186,.68,glow));
+        }
         vec3 oil=vec3(.025,.067,.089);
         base=mix(fire*level*.342+oil,litRoom*level+oil,detail);
         base=mix(base,oil,frame*detail);
@@ -696,6 +723,24 @@ void main(){
         gas+=vec3(.065,.311,.26)*slit*veil;
         base=gas*(.88+.32*rim-.41*seam*veil)+.068;
         emitting=1.;
+    }
+    if(ink==76){
+        // The tracing frame is lit from behind. At arm's length, alternate
+        // the light on the threads. Fade to the dye before the weave aliases.
+        vec2 loom=wash*vec2(1720.,642.);
+        vec2 blur=fwidth(loom);
+        vec3 dye=texture(silk,wash).rgb;
+        vec2 threads=sin(6.2831853*loom)*(1.-smoothstep(.18,.48,blur));
+        float weave=.035*threads.x+.042*threads.y+.013*threads.x*threads.y;
+        float selvedge=smoothstep(.84,1.,abs(wash.y*2.-1.));
+        float bar=.5+.5*sin(37.6991*wash.x);
+        float beam=.5+.5*cos(5.26*wash.y+3.51*wash.x-.7);
+        base=dye*(.963+.044*bar+.052*beam-.174*selvedge+weave);
+        base+=vec3(.022,.047,.072)*(.289+rim);
+        if(tone<.9){
+            base*=.626+.269*lit+.116*rim;
+            emitting=.362;
+        }else emitting=.927;
     }
     if(cover>0. && ink!=9 && ink!=10 && ink!=13){
         float indirect=.53+.21*up+.14*rim;
@@ -828,6 +873,23 @@ void main(){
             }
         }
         base+=light*(.11+.56*a)*(1.-clamp(base,0.,1.));
+    }
+    // Near-field shade under a sole or a planted palm remains legible in
+    // the halls, where the sun cannot cast a directional shadow.
+    if(dist<6.&&contact[0].w>0.){
+        float weight=0.;
+        for(int i=0;i<2;i++){
+            vec3 a=contact[3*i].xyz-p;
+            vec3 b=contact[3*i+1].xyz-p;
+            vec3 sole=mix(a,b,clamp(dot(-a,b-a)/.0441,0.,1.));
+            vec3 palm=contact[3*i+2].xyz-p;
+            float floorFace=smoothstep(.004,.042,dot(sole,n));
+            float wallFace=smoothstep(.002,.021,dot(palm,n));
+            float falloff=dot(sole,sole);
+            float shoe=exp(-27.*falloff)*.31+exp(-221.*falloff)*.63;
+            weight=max(weight,max(shoe*floorFace,.619*wallFace*exp(-190.*dot(palm,palm))));
+        }
+        base*=1.-weight*(1.-smoothstep(4.,6.,dist))*vec3(.97,.91,.83);
     }
     if(ink==68&&dist<38.&&printCount>0){
         float shadow=0.;

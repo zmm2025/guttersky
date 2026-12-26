@@ -1,0 +1,251 @@
+#include "game/practice.hpp"
+#include "game/posture.hpp"
+#include <cstdio>
+using namespace gs;
+
+namespace {
+struct Check {
+    PoseTrack track;
+    int frames=0,errors=0,feet=0,hands=0,treads=0,wall=0,swing=0,ledge=0;
+    float lengthError=0,rootStep=0,hingeStep=0,shoeError=0,handError=0;
+    float grabError=0,holdError=0,deckError=0,low=100,spread=0;
+    void joint(const Posture::Limb& l,const Posture::Limb& old,float a,float b,bool sampled){
+        float upper=len(l.joint-l.root),lower=len(l.end-l.joint);
+        if(!std::isfinite(upper+lower+len(l.along)+len(l.normal)+len(l.root))||
+           fabsf(dot(l.normal,l.along))>.001f||fabsf(len(l.along)-1.f)>.001f||
+           fabsf(len(l.normal)-1.f)>.001f){errors++;return;}
+        if(sampled){
+            if(fabsf(upper-a)>.055f||fabsf(lower-b)>.055f)errors++;
+            return;
+        }
+        lengthError=std::max({lengthError,fabsf(upper-a),fabsf(lower-b)});
+        rootStep=std::max(rootStep,len(l.root-old.root));
+        hingeStep=std::max(hingeStep,len(l.joint-old.joint));
+    }
+    void sample(const Runner& r,Scene scene){
+        track.advance(r,scene,frames*tick);
+        auto& pose=track.now;
+        auto mid=track.sample(.5f);
+        for(int i=0;i<2;i++){
+            const auto& l=pose.legs[i];const auto& a=pose.arms[i];
+            const auto& foot=r.soles[i];const auto& hand=r.palms[i];
+            joint(l,track.last.legs[i],Posture::thigh,Posture::shin,false);
+            joint(a,track.last.arms[i],Posture::humerus,Posture::forearm,false);
+            joint(mid.legs[i],l,Posture::thigh,Posture::shin,true);
+            joint(mid.arms[i],a,Posture::humerus,Posture::forearm,true);
+            V heel=l.end-l.normal*Posture::sole;
+            V palm=a.end-a.normal*Posture::palm+a.along*.061f;
+            if(r.wall){
+                auto depth=[&](V p){return dot(p-r.wallPoint,r.wallN);};
+                if(depth(a.joint)<.065f||depth(a.end+a.along*.061f)<.025f)errors++;
+                // Check the underside of the recovering shoe too. When
+                // viewed side-on the near leg can obscure the entire heel.
+                V across=cross(l.along,l.normal);
+                for(float fore:{-.064f,.185f})for(float side:{-.046f,.046f})
+                    if(depth(heel+l.along*fore+across*side)<-.003f)errors++;
+            }
+            if(foot.fixed&&foot.weight>.999f){
+                // The point of support rolls from the heel to the ball.
+                V toe=heel+l.along*.148f;
+                float slip=std::min(len(heel-foot.at),len(toe-foot.at-foot.along*.148f));
+                shoeError=std::max(shoeError,slip);
+                feet++;
+                if(r.groundKind==Kind::Stair&&foot.surface==Support::Floor)treads++;
+                if(foot.surface==Support::Wall)wall++;
+                if(foot.carrier)deckError=std::max(deckError,slip);
+            }
+            if(hand.fixed&&hand.weight>.999f&&hand.surface!=Support::Ledge){
+                handError=std::max(handError,len(palm-hand.at));hands++;
+            }
+            if(hand.fixed&&hand.surface==Support::Ledge&&r.reach.left>0){
+                float gap=dot(r.reach.hand-r.p,r.reach.dir);
+                if(r.reach.high?(r.reach.phase()>.25f&&r.reach.phase()<.45f):(gap>.14f&&gap<.38f)){
+                    holdError=std::max(holdError,len(palm-hand.at));ledge++;
+                }
+            }
+            if(r.grip.active&&r.grip.overhead){
+                V pivot=r.grip.pivot+r.grip.pole*(i?.218f:-.218f);
+                V hook=a.end+a.along*.071f-a.normal*(r.grip.radius+.027f);
+                grabError=std::max(grabError,len(hook-pivot));swing++;
+            }
+        }
+        if(r.wall){
+            V d=pose.legs[0].end-pose.legs[1].end;
+            spread=std::max(spread,fabsf(dot(d,norm(cross(r.up,r.wallN)))));
+            low=std::min(low,r.speed());
+        }
+        frames++;
+    }
+    int result(const char* where)const{
+        printf("%s %d frames, %d invalid, max bone error %.6f, tick root %.3f hinge %.3f, shoe %.4f (%d, stairs %d wall %d), palm %.4f (%d), grab %.4f (%d), ledge %.4f (%d), deck %.4f, wall min %.2f spread %.2f\n",
+            where,frames,errors,lengthError,rootStep,hingeStep,shoeError,feet,treads,wall,handError,hands,
+            grabError,swing,holdError,ledge,deckError,low,spread);
+        return errors||lengthError>.0002f||rootStep>.29f||hingeStep>.37f||shoeError>.018f||
+               handError>.018f||holdError>.018f||grabError>.018f;
+    }
+};
+
+enum Route { RailVault, Lamp, Kiosk, Stairs, Gallery };
+int actual(Route route){
+    Game g;g.restart(homeSeed,route==Gallery?WallPass::start():Anchor{});
+    RoofRun roof;GardenRun stairs;Check c;
+    auto& r=g.r;
+    if(route==Lamp||route==Kiosk){r.forward=roof.approach(route==Lamp);r.pitch=.118f;}
+    bool kick=false,spring=false,climbed=false;
+    int n=route==Stairs?1180:route==Gallery?364:route==RailVault?231:271;
+    for(int i=0;i<n;i++){
+        Cell before=g.city.origin;
+        Input in=route==Stairs?stairs.input(g):route==Gallery?WallPass{}.input(g):
+                 route==RailVault?rehearsal(g):roof.input(g,route==Lamp);
+        g.step(in);
+        if(g.city.origin!=before)c.track.rebase(Fold::frame(g.city.origin,before));
+        for(auto s:g.events.sounds)if(s.type==Cue::Kick)kick=true;
+        g.events.sounds.clear();
+        c.sample(r,g.city.near);
+        spring|=r.spring>0;
+        climbed|=r.scramble.active;
+        if(g.resetFlash>0)c.errors++;
+        if(route==Gallery&&i>57&&i<157&&(r.speed()<11.63f||r.speed()>12.51f))c.errors++;
+        if(route==Gallery&&r.wall&&dot(r.p-r.wallPoint,r.wallN)<radius-.001f)c.errors++;
+    }
+    constexpr const char* names[]={"rail","lamp","kiosk","stairs","gallery"};
+    if(route==Gallery&&(!kick||c.wall<8||c.hands<4||c.low<11.57f||c.spread<.79f))c.errors++;
+    if(route==Stairs&&(c.treads<60||r.p.y<15.8f))c.errors++;
+    if(route==RailVault&&c.ledge==0)c.errors++;
+    if(route==Lamp&&(!spring||c.swing<14))c.errors++;
+    if(route==Kiosk&&(!climbed||c.ledge<4||r.p.y<4.f))c.errors++;
+    return c.result(names[route]);
+}
+
+int inclined(int side,float angle,Basis b){
+    Solid face({side*1.f,1,0},{1,8,120},Basis{}.turn(Z,angle),Kind::Wall);
+    std::vector<Solid> lane{face.placed({{},b})};
+    Runner r;Events ev;Check c;
+    r.p={0,.2f,4};r.v=-Z*11.f;r.grounded=false;r.coyote=0;
+    r.rebase({{},b});
+    for(int i=0;i<146;i++){
+        r.tick(lane,{},Input{.advance=1},ev,tick,b.y);
+        c.sample(r,lane);
+        if(r.wall&&(dot(r.up,r.v)>.001f||dot(r.wallN,b.x)*side>-.93f))c.errors++;
+    }
+    if(c.wall<8||c.hands<3||c.low<10.38f||c.spread<.78f)c.errors++;
+    return c.result("inclined");
+}
+
+int carrier(){
+    // Use a long deck to keep walking through a rotation and an origin
+    // change. Compare the player's planted contacts in deck coordinates.
+    Runner r;Events ev;Check c;
+    r.p={0,.00015f,2};r.carrier=210;
+    V local[2]{};bool fixed[2]{};
+    Frame3 frame;
+    int locks=0;
+    for(int i=0;i<406;i++){
+        float t=(i+1)*tick;
+        if(i==215){
+            Frame3 change{{60.f,12.f,-40.f},Basis{}.turn(X,1.54f)};
+            r.rebase(change);c.track.rebase(change);frame=change*frame;
+        }
+        Basis turn=Basis{}.turn(Y,t*.62f);
+        Solid deck({t*3.f,-.3f,0},{100.f,.6f,100.f},turn,Kind::Carrier,210);
+        deck.speed=X*3.f;deck.angular=Y*.62f;
+        deck=deck.placed(frame);
+        Scene scene(&deck,1);
+        r.tick(scene,{},Input{.advance=1,.lookX=-.62f*tick},ev,tick,frame.b.y);
+        c.sample(r,scene);
+        for(int j=0;j<2;j++){
+            const auto& pad=r.soles[j];
+            V p=deck.b.local(pad.at-deck.c);
+            if(pad.fixed&&fixed[j]){
+                if(len(p-local[j])>.00024f||pad.carrier!=210)c.errors++;
+                locks++;
+            }
+            local[j]=p;fixed[j]=pad.fixed;
+        }
+        if(!r.grounded||r.carrier!=210)c.errors++;
+    }
+    if(locks<76||c.feet<66||c.deckError>.018f)c.errors++;
+    return c.result("turning deck");
+}
+
+// The same pair of shoes has to touch the pitched frame, a moving tray,
+// the switchback, the other wall and finally a second tray on its way up.
+int printRun(){
+    Game g;g.restart(homeSeed);SilkRun route;
+    g.haulTime=SilkRun::begin;
+    g.depart(10);
+    Check c;auto& r=g.r;
+    float minPace=100;
+    int pitched=0,ridingDown=0,ridingUp=0,cloth=0;
+    float slip=0,top=0,hoist=0,awning=0;
+    u32 down=0,up=0;
+    for(int i=0;i<3280;i++){
+        auto prev=g.city.origin;
+        g.step(route.input(g));g.events.sounds.clear();
+        if(g.city.origin!=prev)c.track.rebase(Fold::frame(g.city.origin,prev));
+        c.sample(r,g.city.near);
+        if(r.wall&&dot(r.wallN,Y)>.23f){
+            if(r.wallTread!=Tread::Canvas)c.errors++;
+            pitched++;
+        }
+        top=std::max(top,r.p.y);
+        hoist=std::max(hoist,g.garden.sheave);
+        awning=std::max(awning,g.garden.tenter);
+        if(r.tread==Tread::Canvas&&r.grounded){
+            cloth++;
+            if(r.slide)slip=std::max(slip,r.speed());
+        }
+        if(r.carrier&&r.supportVelocity.y< -4.f){down=r.carrier;ridingDown++;}
+        if(r.carrier&&r.supportVelocity.y>4.f){up=r.carrier;ridingUp++;}
+        if(i>389&&i<1346)minPace=std::min(minPace,r.speed());
+        if(i>1040&&i<1330&&r.speed()<11.8f)c.errors++;
+        if(g.resetFlash>0)c.errors++;
+    }
+    printf("two rolls %d down, %d up, %d sideways, stair approach min %.2f, deck %.2f, path %.2f\n",
+        ridingDown,ridingUp,pitched,minPace,top,r.path);
+    if(!down||!up||down==up||ridingDown<47||ridingUp<440||pitched<66||
+       minPace<11.45f||top<70.f||r.path<275||!r.grounded||c.treads<12||
+       fabsf(r.p.y-Loom::crown)>.021f||g.city.origin!=CZ+CZ||slip<16.f||
+       cloth<192||hoist<.94f||awning<.87f)c.errors++;
+    printf("table %.2f, %d cloth samples, sound %.3f & %.3f, y %.3f\n",slip,cloth,hoist,awning,r.p.y);
+    return c.result("silk");
+}
+
+int movingLip(){
+    Runner r;Events e;Check c;
+    r.p={0,0,.45f};r.v=-Z*9.f;
+    V points[2]{};bool held[2]{};
+    int touches=0;
+    for(int j=0;j<43;j++){
+        float t=(j+1)*tick;
+        Solid lip({t*2.f,-.57f+t*.83f,-2.21f},{5.67f,4.27f,4.17f},Basis{}.turn(Y,t*.73f),Kind::Carrier,649);
+        lip.angular=Y*.73f;lip.speed={2.f,.83f,0};
+        Scene scene(&lip,1);
+        r.tick(scene,{},Input{.advance=1,.jump=j==0},e);
+        c.sample(r,scene);
+        for(int k=0;k<2;k++){
+            auto& palm=r.palms[k];
+            V at=lip.b.local(palm.at-lip.c);
+            if(palm.fixed){
+                if(palm.carrier!=lip.key||fabsf(at.y-lip.r.y)>.0001f)c.errors++;
+                if(held[k]){
+                    if(len(points[k]-at)>.0001f)c.errors++;
+                    touches++;
+                }
+            }
+            held[k]=palm.fixed;
+            points[k]=at;
+        }
+    }
+    if(touches<48||c.ledge<4)c.errors++;
+    return c.result("moving lip");
+}
+}
+int main(){
+    int failed=carrier()+movingLip()+printRun();
+    for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
+    for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
+        failed+=inclined(s,angle,Basis{}.turn(Y,s*.3f).turn(X,1.237f*s));
+    printf("%d posture failures\n",failed);
+    return failed!=0;
+}

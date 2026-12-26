@@ -34,7 +34,7 @@ int main(){
             bool ok=g.city.origin==start.cell&&g.city.seed==seed&&!g.running&&!g.trial&&g.time==0&&
                 fabs(g.haulTime-now)<.0001&&g.best==103.773&&len2(g.r.p-start.at)<.001f;
             if(i>0&&!p.orchard){
-                const char *label=g.city.get(start.cell).name;
+                const char *label=g.city.location(g.r.p);
                 ok&=label&&std::string(label)==p.title(seed);
             }
             float drift=0;

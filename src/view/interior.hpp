@@ -33,8 +33,12 @@ struct Interior {
         cut(0,h*.493f,.039f,w-.218f,h-.38f,.075f,Cinder);
         for(int i=0;i<leaves;++i){
             float center=(i+.5f)*pitch-span*.5f;
-            Ink tone=rng.chance(.17f)?Light:rng.chance(.25f)?SeaGlass:SlateGlass;
-            tile(center,high*.5f+.19f,.084f,pitch-.069f,high-.052f,tone,.77f);
+            // The mullions share the same room behind the glass. Preserve
+            // the address as shutters and rails drop out in the distance.
+            float u0=center-pitch*.5f+.0345f,u1=center+pitch*.5f-.0345f;
+            m.mapped(Transom,at(u0,.216f,.084f),at(u1,.216f,.084f),
+                     at(u1,high+.164f,.084f),at(u0,high+.164f,.084f),
+                     u0/span+.5f,u1/span+.5f,0,1,u8(site.key>>19));
             if(lod)continue;
             cut(center-.5f*pitch,high*.5f+.19f,.118f,.055f,high,.076f,Fir);
             cut(center,high*.74f+.19f,.122f,pitch-.045f,.037f,.052f,Fir);
