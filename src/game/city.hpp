@@ -9,6 +9,9 @@ template<class T>struct Placed : T {
     Frame3 pose;
     Placed(const T& item,Frame3 p):T(item),pose(p){}
 };
+struct GardenSound {
+    float water=0,waterPan=0,leaves=0,leafPan=0,growth=0;
+};
 class City {
 public:
     u64 seed=homeSeed;
@@ -18,6 +21,7 @@ public:
     std::vector<Placed<Hauler>> freight;
     std::vector<Placed<Scout>> scouts;
     std::vector<Placed<LiftCar>> lifts;
+    std::vector<Placed<ParcelHoist>> sorters;
     std::vector<Tramway::Car> cars;
     size_t staticNear=0,staticTargets=0;
     std::vector<Field> fields;
@@ -31,7 +35,7 @@ public:
         return it->second;
     }
     void reset(u64 k,Cell base={}){
-        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();freight.clear();scouts.clear();lifts.clear();
+        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();freight.clear();scouts.clear();lifts.clear();sorters.clear();
         cars.clear();staticNear=staticTargets=0;sampled={1.e9f,0,0};
     }
     void moving(V pos,double clock,double last){
@@ -53,18 +57,20 @@ public:
             cars.push_back(car);
             add({},car.hull());
         });
+        for(const auto& chain:sorters)chain.parts(clock,last,[&](Solid s){add(chain.pose,s);});
         for(const auto& car:lifts)car.parts(clock,last,[&](Solid s){add(car.pose,s);});
         for(const auto &unit:scouts)unit.parts(clock,last,[&](Solid s){add(unit.pose,s);});
     }
     void refresh(V pos,bool force=false){
         if(!force && len2(pos-sampled)<sq(4.f))return;
         sampled=pos;
-        near.clear();targets.clear();fields.clear();freight.clear();scouts.clear();lifts.clear();
+        near.clear();targets.clear();fields.clear();freight.clear();scouts.clear();lifts.clear();sorters.clear();
         auto visit=[&](Cell id,Frame3 frame){
             V q=frame.local(pos);
             if(fabsf(q.x)>112||fabsf(q.z)>144)return;
             auto &ch=get(id);
             if(ch.hasScout&&len2(ch.hub-q)<sq(48.f))scouts.emplace_back(makeScout(ch.hub,id,seed),frame);
+            for(const auto& chain:ch.sorters)sorters.emplace_back(chain,frame);
             for(const auto &lift:ch.lifts)lifts.emplace_back(lift,frame);
             if(ch.activeFreight)freight.emplace_back(ch.route,frame);
             auto add=[&](const Solid& s){

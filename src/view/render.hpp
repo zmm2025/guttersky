@@ -2,6 +2,8 @@
 #include "works.hpp"
 #include "transit.hpp"
 #include "air.hpp"
+#include "depth.hpp"
+#include "panels.hpp"
 #include "platform/files.hpp"
 #include "game/runner.hpp"
 #define RAYMATH_DISABLE_CPP_OPERATORS
@@ -35,9 +37,10 @@ struct Lens {
     V p{},dir=-Z,up=Y;
     float fov=74;
     Camera3D camera() const{return {p,p+dir,up,fov,CAMERA_PERSPECTIVE};}
-    Matrix vp(int w,int h,float nearClip=.052f,float farClip=1660.f) const{
+    Matrix vp(int w,int h,float nearClip,float farClip,bool reversed) const{
         auto proj=MatrixPerspective(double(fov*rad),double(w)/h,nearClip,farClip);
-        return MatrixMultiply(MatrixLookAt(p,p+dir,up),proj);
+        if(reversed){proj.m10=0.f;proj.m14=nearClip;}
+        return MatrixMultiply(MatrixLookAt(zero,dir,up),proj);
     }
     V right()const{return norm(cross(dir,up));}
 };
@@ -81,15 +84,22 @@ inline Lens eyes(const Runner& r,float fov,float motion){
 }
 struct Frame {
     RenderTexture t{};
-    void reset(int w,int h){
+    void reset(int w,int h,ViewDepth* view=nullptr){
         if(t.id&&t.texture.width==w&&t.texture.height==h)return;
         clear();
         t.id=rlLoadFramebuffer();
         rlEnableFramebuffer(t.id);
         t.texture={rlLoadTexture(nullptr,w,h,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,1),w,h,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
         t.depth={rlLoadTextureDepth(w,h,false),w,h,1,19};
+        if(view)view->precision(t.depth.id,w,h);
         rlFramebufferAttach(t.id,t.texture.id,RL_ATTACHMENT_COLOR_CHANNEL0,RL_ATTACHMENT_TEXTURE2D,0);
         rlFramebufferAttach(t.id,t.depth.id,RL_ATTACHMENT_DEPTH,RL_ATTACHMENT_TEXTURE2D,0);
+        if(view&&view->reversed&&!rlFramebufferComplete(t.id)){
+            view->reversed=false;
+            rlUnloadTexture(t.depth.id);
+            t.depth.id=rlLoadTextureDepth(w,h,false);
+            rlFramebufferAttach(t.id,t.depth.id,RL_ATTACHMENT_DEPTH,RL_ATTACHMENT_TEXTURE2D,0);
+        }
         if(!rlFramebufferComplete(t.id))TraceLog(LOG_ERROR,"Framebuffer unsupported");
         rlDisableFramebuffer();
         SetTextureFilter(t.texture,TEXTURE_FILTER_BILINEAR);
@@ -157,13 +167,15 @@ struct Stream {
     std::vector<Placed<Hauler>> freight;
     std::vector<Placed<Scout>> scouts;
     std::vector<Placed<LiftCar>> lifts;
+    std::vector<Placed<ParcelHoist>> sorters;
     Batch scratch;
+    PanelCuts panels;
     u64 seed=0;
     Cell focus{};
     float radius=0;
     int made=0,vertices=0,pending=0,live=0;
     void update(City &city,Lens cam,float aspect,float range,bool prime){
-        draws.clear();fans.clear();freight.clear();scouts.clear();lifts.clear();order.clear();
+        draws.clear();fans.clear();freight.clear();scouts.clear();lifts.clear();sorters.clear();order.clear();
         if(city.seed!=seed){seed=city.seed;tiles.clear();}
         Cell mid=Fold::nearest(city.origin,cam.p);
         V x=cam.right(),y=norm(cross(x,cam.dir));
@@ -225,6 +237,7 @@ struct Stream {
                         Architecture arch{scratch,Rng{ch.key},n.lod,ch.district};
                         arch.build(ch);
                         if(!ch.id.y)TransitArt{scratch}.tracks(ch.id,city.seed,n.lod);
+                        panels.solve(scratch);
                         tile.upload(scratch,n.lod);
                     };
                     if(n.lod<2)bake(city.get(n.id));
@@ -235,6 +248,7 @@ struct Stream {
             if(tile.lod>3)continue;
             if(tile.lod<2){
                 const auto &ch=city.get(n.id);
+                for(auto& chain:ch.sorters)sorters.emplace_back(chain,n.pose);
                 for(auto& car:ch.lifts)lifts.emplace_back(car,n.pose);
                 if(ch.hasScout)scouts.emplace_back(makeScout(ch.hub,n.id,city.seed),n.pose);
                 if(ch.activeFreight)freight.emplace_back(ch.route,n.pose);
@@ -272,16 +286,15 @@ struct Renderer {
     bool cast=true;
     int shadowSize=2048;
     bool prime=true;
-    using DepthRange=void(*)(double,double);
-    DepthRange depthRange=nullptr;
+    ViewDepth viewDepth;
     void init(Bundle& files){
-        depthRange=reinterpret_cast<DepthRange>(rlGetProcAddress("glDepthRange"));
+        viewDepth.init();
         paint.load(files,"print");depth.load(files,"shadow");post.load(files,"printpost",true);
         bloom.load(files,"bloom",true);
         dynamic.data.reserve(85000);
     }
     void begin(int w,int h){
-        color.reset(std::max(64,int(w*scale)),std::max(64,int(h*scale)));
+        color.reset(std::max(64,int(w*scale)),std::max(64,int(h*scale)),&viewDepth);
         if(cast)shadow.reset(shadowSize,shadowSize);
         if(cast){
             int bw=color.t.texture.width/4,bh=color.t.texture.height/4;
@@ -369,6 +382,9 @@ struct Renderer {
                 TransitArt{dynamic}.coach(car,len(camera.p-car.frame.p)/detail);
             });
         });
+        for(auto& sorter:stream.sorters)place(sorter.pose,[&]{
+            TransitArt{dynamic}.mail(sorter,travel,sorter.pose.local(camera.p));
+        });
         for(auto &s:stream.lifts)place(s.pose,[&]{
             TransitArt{dynamic}.winch(s,travel,s.pose.local(camera.p));
         });
@@ -383,31 +399,34 @@ struct Renderer {
         Basis axes=Weir::read(city.origin,camera.p,city.seed).axes;
         V zenith=axes.y;
         V sun=axes*norm(V{.58f,.79f,-.38f});
+        constexpr float halfMap=61.f,lightNear=.5f,lightFar=298.f;
         V center=camera.p+camera.dir*19;
         if(cast){
-            float step=122.f/shadowSize;
+            float step=2.f*halfMap/shadowSize;
             V axis=norm(cross(sun,zenith));
             for(V normal:{axis,cross(axis,sun)}){
                 float u=dot(center,normal);
                 center+=normal*(roundf(u/step)*step-u);
             }
         }
-        Matrix light=MatrixMultiply(MatrixLookAt(center+sun*141,center,zenith),MatrixOrtho(-61,61,-61,61,.5,298.));
+        Matrix light=MatrixMultiply(MatrixLookAt(center+sun*141,center,zenith),MatrixOrtho(-halfMap,halfMap,-halfMap,halfMap,lightNear,lightFar));
         rlDrawRenderBatchActive();
         rlDisableColorBlend();
         rlEnableDepthTest();rlEnableDepthMask();rlEnableBackfaceCulling();
         if(cast){
             BeginTextureMode(shadow.t);
             ClearBackground(WHITE);
-            depth.begin();depth.set("lightVP",light);
+            depth.begin();depth.set("lightVP",light);depth.set("clockTime",time);
             stream.draw(depth,true);
             depth.at(zero);live.draw();
             rlDisableShader();EndTextureMode();
         }
         BeginTextureMode(color.t);
+        viewDepth.begin();
         ClearBackground(pal.air());
         paint.begin();
         lamps(city,camera);
+        paint.set("shadowProjection",2.f*halfMap*halfMap/(lightFar-lightNear));
         paint.set("lightVP",light);paint.set("eye",camera.p);paint.set("sun",sun);paint.set("gravityUp",zenith);
         paint.set("haze",pal.haze);paint.set("shade",pal.shade);paint.set("warm",pal.warm);paint.set("accent",pal.accent);
         paint.set("clockTime",time);paint.set("focusRange",range);paint.set("shadows",cast?1.f:0.f);
@@ -415,23 +434,26 @@ struct Renderer {
             int unit=3;rlSetUniform(paint.loc("shadowMap"),&unit,RL_SHADER_UNIFORM_INT,1);
             rlActiveTextureSlot(3);rlEnableTexture(shadow.t.depth.id);rlActiveTextureSlot(0);
         }
-        // Give nearby hands and distant rooftops separate portions of the
-        // depth buffer. Hardware clipping handles triangles crossing the seam.
-        constexpr float split=13.5f;
-        if(depthRange){
-            depthRange(0.,.46);
-            paint.set("vp",camera.vp(w,h,.052f,split));
-            stream.draw(paint,false,0,split);
+        // An infinite reversed projection needs only one pass. Older GL
+        // contexts get bounded near, street and skyline intervals instead.
+        auto pass=[&](float nearClip,float farClip,bool reversed=false){
+            paint.set("vp",camera.vp(w,h,nearClip,farClip,reversed));
+            stream.draw(paint,false,nearClip,farClip);
             paint.at(zero);live.draw();
-            depthRange(.46,1.);
-            paint.set("vp",camera.vp(w,h,split-.004f,1660.f));
-            stream.draw(paint,false,split,1660.f);
-            paint.at(zero);live.draw();
-            depthRange(0.,1.);
+        };
+        if(viewDepth.reversed){
+            pass(.052f,1660.f,true);
+        }else if(viewDepth.range){
+            viewDepth.range(0.,.26);
+            pass(.052f,1.66f);
+            viewDepth.range(.26,.62);
+            pass(1.6599f,52.57f);
+            viewDepth.range(.62,1.);
+            pass(52.569f,1660.f);
         }else{
-            paint.set("vp",camera.vp(w,h));
-            stream.draw(paint);paint.at(zero);live.draw();
+            pass(.052f,1660.f);
         }
+        viewDepth.end();
         if(cast){rlActiveTextureSlot(3);rlDisableTexture();rlActiveTextureSlot(0);}
         rlDisableShader();rlDisableDepthTest();rlEnableColorBlend();
         EndTextureMode();
@@ -441,7 +463,7 @@ struct Renderer {
         post.set("time",time);post.set("rush",rush);post.set("impact",impact);post.set("power",power);
         post.set("menuFade",dim);post.set("intensity",ink);
         post.set("enhanced",cast?1.f:0.f);
-        post.set("depthSplit",depthRange?.46f:0.f);
+        post.set("depthMode",viewDepth.reversed?-1.f:viewDepth.range?1.f:0.f);
         post.set("viewTan",tanf(camera.fov*rad*.5f));
         post.set("sky",pal.haze);post.set("keyLight",pal.warm);
         post.set("frameX",axes.local(camera.right()));post.set("frameY",axes.local(norm(cross(camera.right(),camera.dir))));post.set("frameZ",axes.local(camera.dir));

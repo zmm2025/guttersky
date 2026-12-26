@@ -14,16 +14,29 @@ enum Mark : unsigned {
     Shelter=16777216, Circulation=33554432, Branch=67108864, Courtyard=134217728,
     Avenue=268435456, Main=536870912, Roof=1073741824, Relief=2147483648u
 };
-struct Field { V at; float radius, height; unsigned type; V axis=Y; };
-enum class Monument:unsigned { Turbine };
-struct Site {Monument type;V at;Basis frame;float size;u64 key;};
+struct Field { V at; float radius, height; unsigned type; V axis=Y; float core=.72f; };
+enum class Monument:unsigned { Turbine, Fig, Flowering, Reed, Vine, HerbBox, Sunshade, Shutter, Drying, FishShop, Glasshouse, BathSign, PantrySign, Aperture, OrchardSign, Pantry, Cuttings, PostBoxes, Express };
+enum class Finish:unsigned { Stucco, Glazed, Indigo, Wood, Onyx, Warm, Straw, Salt, Brick, Leafage, Tile, Clear, Basalt };
+struct Site {Monument type;V at;Basis frame;float size;u64 key;V dims{};};
 struct Line { V a,b;float sag,width; };
+struct Pigment {
+    u8 value=0,edge=0;
+    static Pigment make(float value,float edge){
+        return {u8(sat(value)*255.f+.5f),u8(sat(edge)*255.f+.5f)};
+    }
+};
+struct Wash {
+    size_t index;
+    std::array<Pigment,3> corners;
+};
 struct Chunk {
     Cell id{};
     u64 key{};
     std::vector<Solid> shapes;
     std::vector<Field> fields;
+    std::vector<Wash> washes;
     std::vector<LiftCar> lifts;
+    std::vector<ParcelHoist> sorters;
     std::vector<Site> sites;
     std::vector<Road> roads;
     std::vector<Line> cables;
@@ -86,7 +99,7 @@ struct Planner {
     }
     void plank(V a,V b,float width,float depth,Kind kind=Kind::Plate,unsigned flags=Lane){
         V d=b-a;Basis base=Basis::along(d);
-        box((a+b)*.5f-base.y*(depth*.5f),{width,depth,len(d)+.018f},kind,flags,base);
+        box((a+b)*.5f-base.y*(depth*.5f),{width,depth,len(d)},kind,flags,base);
     }
     void sweep(V a,V b,V c,V d,float w,float h,unsigned flags=0,float bank=0,int steps=12,Kind kind=Kind::Bend){
         ch.roads.push_back(Road::curved(a,b,c,d,w,h,kind,flags,steps,bank));
@@ -110,10 +123,11 @@ struct Planner {
     void steps(V a,V b,float w,int count=0){
         float rise=b.y-a.y;
         if(count<=0)count=std::max(2,int(ceilf(rise/.21f)));
-        V bias=Y*(.5f*rise/count);
+        // The contact plane meets both landings flush. Feet use the visible
+        // tread above it, including the full rise of the first step.
         V d=b-a;
         Basis base=Basis::along(d);
-        box((a+b)*.5f+bias-base.y*.32f,{w,.64f,len(d)},Kind::Stair,Circulation|unsigned(count),base);
+        box((a+b)*.5f-base.y*.32f,{w,.64f,len(d)},Kind::Stair,Circulation|unsigned(count),base);
     }
     void railing(V a,V b,float h=1.03f,unsigned flags=0){
         V v=norm(b-a);
@@ -122,7 +136,7 @@ struct Planner {
         bar(a+Y*(.43f*h),b+Y*(.43f*h),.067f,.065f,Kind::Rail,flags|Under);
         for(int i=0;i<=n;i++){
             V p=lerp(a,b,float(i)/n);
-            unit(p,{.106f,h,.112f},Kind::Rail,flags|Pylon);
+            unit(p,{.134f,h,.14f},Kind::Rail,flags|Pylon);
         }
     }
     void lamp(V base,V arm,float height,float length){
@@ -151,12 +165,28 @@ struct Planner {
         }
         ch.cables.push_back({a,b,sag,width});
     }
+    void clad(V base,V size,Finish coat,Basis b={}){
+        box(base+b.y*(size.y*.5f),size,Kind::Cladding,unsigned(coat),b);
+    }
+    void prop(Monument style,V base,Basis b,float height,V dimensions={}){
+        ch.sites.push_back({style,base,b,height,hash64(ch.key+(ch.sites.size()+19)*211),dimensions});
+    }
+    void tree(V foot,float height,bool flowering,Basis b={}){
+        tube(foot,foot+b.y*(height*.692f),.042f*height,Kind::Trunk);
+        prop(flowering?Monument::Flowering:Monument::Fig,foot,b,height);
+    }
+    void trough(V foot,float length,float depth,float height,Basis b={},float trail=0,float size=.54f){
+        box(foot+b.y*(height*.5f),{length,height,depth},Kind::Garden,0,b);
+        V crown=foot+b.y*height;
+        if(size>0)prop(Monument::HerbBox,crown,b,size,{length-.17f,0,depth});
+        if(trail>0)prop(Monument::Vine,crown+b.z*(.5f*depth),b,trail,{length,0,0});
+    }
     void turbine(V p,V axis,float radius){
         ch.sites.push_back({Monument::Turbine,p,Basis::along(axis),radius,hash64(ch.key+ch.sites.size())});
         tube(p-axis*(radius*.24f),p+axis*(radius*.278f),radius*1.07f,Kind::Power,Intake);
     }
-    void blower(V p,float radius,float h){
-        ch.fields.push_back({p,radius,h,0});
+    void blower(V p,float radius,float h,float core=.72f){
+        ch.fields.push_back({p,radius,h,0,Y,core});
         tube(p-Y*2.2f,p,radius,Kind::Vent,Lift);
     }
 };

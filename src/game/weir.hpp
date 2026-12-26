@@ -24,7 +24,10 @@ struct Weir {
     }
     // Only four rows at each bank give up their usual lots. The existing
     // railway and the street behind the dam both continue underneath it.
-    static bool claims(Cell id,u64 seed){
+    // Locate the two street frontages beneath a single weir. Compute
+    // the upstream end in the *receiving* survey frame. Its local north
+    // is reversed and the centre has drifted along the folded district.
+    static bool adjoining(Cell id,u64 seed,Weir& w){
         int phase=Fold::phase(id);
         i64 bottom;
         if(phase<=2||phase==95)bottom=id.z+(phase==95?-1:phase);
@@ -32,9 +35,32 @@ struct Weir {
         else if(phase>=45&&phase<=48)bottom=id.z+(phase-46);
         else if(phase>=73&&phase<=76)bottom=id.z+(phase-46);
         else return false;
-        Weir w=from({id.x,0,bottom},seed);
+        w=from({id.x,0,bottom},seed);
+        return true;
+    }
+    static bool claims(Cell id,u64 seed){
+        Weir w;
+        if(!adjoining(id,seed,w))return false;
         auto col=w.direction*(id.x-w.foot.x);
         return col>=2&&col<=4;
+    }
+    struct Landing {
+        int side=0;
+        float centre=0,river=0;
+        bool upper=false;
+        explicit operator bool()const{return side!=0;}
+        float offset()const{return (upper?-1.f:1.f)*side;}
+        float section(float u)const{return centre+u*offset();}
+    };
+    static Landing landing(Cell id,u64 seed){
+        int mod=imod(id.x,5);
+        if(mod!=1&&mod!=4)return {};
+        Weir w;
+        if(!adjoining(id,seed,w)||w.direction*(id.x-w.foot.x)!=1)return {};
+        bool upper=id.z<w.foot.z-12;
+        auto bank=Fold::frame(id,w.foot)*w.surface(upper?w.length():0);
+        if(fabsf(bank.p.z)>149.f||bank.b.y.y<.9999f||fabsf(bank.p.y-street)>.025f)return {};
+        return {w.direction,bank.p.z,bank.p.z-55.f*bank.b.x.z,upper};
     }
     V base()const{return {berth*direction,street,second()?-37.f:-54.f};}
     float height()const{return Fold::frame(foot,crown()).p.y-2.f*street;}

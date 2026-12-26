@@ -21,7 +21,7 @@ struct Crossing {
             case Kind::Housing:case Kind::Workshop:case Kind::Store:
             case Kind::Plate:case Kind::Floor:case Kind::Concrete:
             case Kind::Grate:case Kind::Cornice:case Kind::Cabin:
-            case Kind::Masonry:return true;
+            case Kind::Cladding:case Kind::Masonry:return true;
             default:return false;
         }
     }
@@ -93,6 +93,7 @@ struct Crossing {
             Solid shaft(lift.foot+Y*(lift.rise*.5f+.94f),{4.15f,lift.rise+4.f,5.24f},lift.face,Kind::Carrier);
             pieces.push_back(shaft.placed(at));
         }
+        for(auto &chain:parcel.sorters)pieces.push_back(chain.boundary().placed(at));
         std::stable_sort(seats.begin(),seats.end(),[](const Seat& a,const Seat& b){return a.score<b.score;});
         if(seats.size()>20)seats.resize(20);
         return edge;

@@ -19,12 +19,15 @@ uniform vec3 frameZ;
 uniform vec3 sky;
 uniform vec3 keyLight;
 uniform float viewTan;
-uniform float depthSplit;
+uniform float depthMode;
 float linearZ(float depth){
-    if(depthSplit==0.)return .052/(1.0000313-depth);
-    bool close=depth<=depthSplit;
-    vec2 clip=close?vec2(.052,13.5):vec2(13.496,1660.);
-    float d=close?depth/depthSplit:(depth-depthSplit)/(1.-depthSplit);
+    if(depthMode<0.)return .052/max(.052/1660.,depth);
+    if(depthMode==0.)return .052/(1.0000313-depth);
+    vec2 clip;
+    float d;
+    if(depth<=.26){clip=vec2(.052,1.66);d=depth/.26;}
+    else if(depth<=.62){clip=vec2(1.6599,52.57);d=(depth-.26)/.36;}
+    else{clip=vec2(52.569,1660.);d=(depth-.62)/.38;}
     return (clip.x*clip.y)/(clip.y-d*(clip.y-clip.x));
 }
 float sampleZ(vec2 p){return linearZ(texture(depths,p).r);}

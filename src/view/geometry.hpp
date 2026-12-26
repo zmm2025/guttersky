@@ -6,7 +6,9 @@ namespace gs {
 enum Ink:u8 {
     Carbon, Deep, Slate, Steel, Chalk, China, Black, Yellow, Vermilion, Light, Ice,
     Route, Glass, Coral, DarkPlate, Stone, Metal, Grating, Panel, Cloth, Rubber, Skin,
-    Flats, Kiln, Offices, Oxide, Canvas, Porcelain, Louver, Tarmac, Tint, Uniform
+    Flats, Kiln, Offices, Oxide, Canvas, Porcelain, Louver, Tarmac, Tint, Uniform,
+    Evergreen, Herb, Leaf, Petal, Apricot, Bark, Fir, Lime, Enamel, Ultramarine,
+    Sandstone, Moss, Lagoon, Foam, SlateGlass, Suncloth, Mosaic, Hibiscus, Cinder, SeaGlass, Fieldstone
 };
 struct Vertex { V pos,normal;Color rgba; };
 struct Batch {
@@ -14,6 +16,7 @@ struct Batch {
     void clear(){data.clear();}
     static constexpr Color mat(Ink ink,float tone=1){
         u8 x=u8(std::clamp(tone*180.f,0.f,255.f));
+        if(ink==Moss||ink==Lagoon||ink==Foam)return {x,118,0,u8(ink)};
         return {x,x,x,u8(ink)};
     }
     void tri(V a,V b,V c,Color col){

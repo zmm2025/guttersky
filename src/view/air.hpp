@@ -19,7 +19,7 @@ struct Air {
             V center=f.at-vertical*.121f;
             for(int j=0;j<10;j++){
                 float angle=t*(wind?5.33f:1.81f)+j*tau/10;
-                V a=X*cosf(angle)-across*sinf(angle),b=cross(vertical,a);
+                V a=tangent*cosf(angle)-across*sinf(angle),b=cross(vertical,a);
                 m.quad(center+a*.29f-b*.11f,center+a*(f.radius*.78f)-b*.13f,
                     center+a*(f.radius*.77f)+b*.57f,center+a*.38f+b*.09f,j%3?Steel:Yellow);
             }

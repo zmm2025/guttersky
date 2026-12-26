@@ -163,4 +163,87 @@ struct RoofRun {
     }
 };
 
+// Turn through the atrium and take four flights to the upper garden.
+struct GardenRun {
+    int stage=0;
+    static constexpr V stop[]={
+        {-1.85f,0,-9.58f},{-12.32f,0,-10.f},{-19.24f,0,-11.13f},{-32.856f,0,-11.13f},
+        {-32.856f,3.9675f,-22.85f},{-18.14f,7.935f,-22.85f},
+        {-18.14f,11.9025f,-11.31f},{-30.22f,15.87f,-11.31f}
+    };
+    Input input(Game &game){
+        Runner& r=game.r;
+        constexpr int n=int(std::size(stop));
+        if(stage>=n){
+            auto stopInput=steer(r,-X,X*.33f-Z-Y*.814f,0);
+            stopInput.lookX=std::clamp(stopInput.lookX,-.0185f,.0185f);
+            return stopInput;
+        }
+        int i=stage;
+        V delta=stop[i]-r.p;
+        V heading=norm(reject(stop[i]-(i?stop[i-1]:V{0,0,3.5f}),Y));
+        float remain=dot(delta,heading);
+        if(remain<(i==n-1?1.54f:.76f))stage++;
+        V along=i+1<n?norm(reject(stop[i+1]-stop[i],Y)):-X;
+        V off=reject(reject(delta,Y),heading);
+        auto aim=[&](float reach){
+            float dist=std::clamp(remain,0.f,reach);
+            return off+dist*heading+(reach-dist)*along;
+        };
+        float up=ease(-27.75f,-31.25f,r.p.x)*ease(0.f,2.1f,-r.p.z-10.44f);
+        if(i>3)up=ease(15.69f,14.32f,r.p.y);
+        return steer(r,aim(2.71f),norm(aim(4.77f))+Y*(up*.263f-.135f));
+    }
+};
+
+// Start on the dispatch roof and walk out through the kitchen using
+// ordinary movement input. All three lines reach the same river mouth.
+struct SpillRun {
+    enum Path {Stairs,Water,Orchard};
+    int stage=0;
+    bool finished=false;
+    float distance=0;
+    Input input(Game &game,Path path=Stairs){
+        const auto& r=game.r;
+        Frame3 world=Fold::frame({},game.city.origin);
+        V foot=world.point(r.p);
+        auto weir=Weir::plan(0,0,game.city.seed);
+        Wetland marsh(weir,game.city.seed);
+        if(finished)return steer(r,r.forward,-r.up*.29f+r.forward,0);
+        if(foot.x<=-120.02f){
+            auto here=weir.project(foot);
+            distance=here.distance;
+            if(distance>weir.length()-4.5f)finished=true;
+            auto goal=[&](float look){
+                float s=std::min(distance+look,weir.length());
+                return world.local(marsh.place(s,-55.f).p)-r.p;
+            };
+            return steer(r,goal(4.8f),norm(goal(14.39f))+r.up*.062f);
+        }
+        float z=path==Stairs?-6.32f:path==Water?4.885f:-17.42f;
+        V marks[]={
+            {-1.85f,0,-9.58f},{-12.32f,0,-10.f},{-19.39f,0,-11.13f},
+            {-21.323f,0,-9.79f},{-21.74f,0,-6.37f},{-38.71f,0,-6.32f},
+            path==Orchard?V{-48.659f,0,-7.62f}:V{-43.48f,0,path==Water?-4.77f:z},
+            {path==Orchard?-49.56f:-51.94f,0,z},{-103.93f,0,z},
+            {-110.13f,0,path==Water?3.53f:-5.27f},{-116.34f,0,1.f},{-124.112f,0,1.f}
+        };
+        int i=stage;
+        int last=int(std::size(marks))-1;
+        V start=i?marks[i-1]:V{0,0,3.5f};
+        V head=norm(marks[i]-start);
+        V next=i<last?norm(marks[i+1]-marks[i]):-X;
+        V diff=reject(marks[i]-foot,Y);
+        float remain=dot(diff,head);
+        if(i<last&&remain<.78f)++stage;
+        auto follow=[&](float reach){
+            float slide=std::clamp(remain,0.f,reach);
+            return world.b.local(reject(diff,head)+head*slide+next*(reach-slide));
+        };
+        float fall=ease(-44.f,-55.f,foot.x)*ease(-109.f,-98.f,foot.x);
+        V aim=norm(follow(4.71f))-r.up*(.109f+.218f*fall);
+        return steer(r,follow(2.76f),aim);
+    }
+};
+
 } // namespace gs

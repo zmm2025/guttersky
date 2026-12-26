@@ -261,34 +261,20 @@ struct Borough : Planner {
         built(-13.2f,10.26f,-11.67f,15.72f,0,Kind::Store,-Z);
         built(-13.2f,10.26f,-31.f,-15.81f,-1.12f,Kind::Housing,Z);
         built(-13.2f,10.26f,19.6f,30.6f,1.8f,Kind::Housing,-Z);
-        built(-33.2f,-18.42f,-28.7f,1.72f,-2.21f,Kind::Housing,X);
-        built(-33.2f,-18.42f,6.41f,29.41f,3.45f,Kind::Housing,X);
+        bathhouse();
         built(15.86f,29.1f,-25.61f,0.2f,.4f,Kind::Workshop,-X,1);
-        built(15.86f,29.1f,3.7f,27.6f,3.42f,Kind::Workshop,-X,1);
-        // Stepped residential towers with narrow roof tanks and another
-        // street through the mechanical floors.
-        for(auto side:{-1,1}){
-            V q=side<0?V{-25.95f,3.45f,17.82f}:V{22.f,3.42f,14.86f};
-            unit(q,{17.1f,28.4f,11.6f},Kind::Housing,Shop,-X*side);
-            unit(q+Y*28.4f,{11.68f,9.7f,9.6f},Kind::Housing,Steam,-X*side);
-            tube(q+Y*38.1f,q+Y*45.3f,2.15f,Kind::Tank);
-        }
-        unit({-25.34f,-2.21f,-13.26f},{10.7f,16.43f,17.12f},Kind::Housing,Shop,X);
-        unit({-26.87f,14.22f,-13.26f},{7.1f,2.86f,7.36f},Kind::Cabin);
         V tank={22.37f,.4f,-13.37f};
         tube(tank,tank+Y*15.77f,5.62f,Kind::Tank,Intake);
         for(int k:{-1,1})
             tube(tank+Y*15.77f+X*(k*1.74f),tank+Y*(25.f+k*2.16f)+X*(k*1.74f),1.22f,Kind::Pipe,Steam);
-        unit({-10.3f,0,1.87f},{5.8f,4.32f,10.6f},Kind::Cabin,Shop,X);
+        airway();
         unit({4.36f,0,11.68f},{9.81f,5.72f,8.08f},Kind::Cabin,Steam,-Z);
-        unit({-7.82f,-1.12f,-24.3f},{8.81f,4.36f,10.67f},Kind::Cabin,Steam,X);
+        unit({-6.88f,-1.12f,-24.3f},{8.81f,4.36f,8.79f},Kind::Cabin,Steam,X);
+        nursery();
         if(broad())return;
-        for(float x:{-11.43f,-9.94f}){
-            tube({x,4.32f,1.86f},{x,7.63f,1.86f},.53f,Kind::Pipe,Steam);
-        }
         unit({-6.67f,0,-2.33f},{1.44f,1.14f,2.16f},Kind::Vent);
-        unit({-6.77f,0,3.61f},{1.21f,.87f,2.32f},Kind::Vent);
-        unit({-10.f,0,-8.34f},{3.63f,.71f,3.7f},Kind::Vent,Steam);
+        unit({-6.77f,0,2.19f},{1.21f,.87f,1.91f},Kind::Vent);
+        unit({-10.f,0,-6.82f},{3.63f,.71f,3.24f},Kind::Vent,Steam);
         unit({6.47f,0,-3.7f},{5.72f,.88f,2.1f},Kind::Vent);
         unit({7.9f,0,-8.76f},{2.4f,.71f,2.22f},Kind::Counter);
         unit({8.45f,0,-8.57f},{.81f,.83f,.86f},Kind::Load);
@@ -298,7 +284,7 @@ struct Borough : Planner {
         unit({-8.94f,0,-11.41f},{7.87f,.64f,.49f},Kind::Parapet);
         unit({7.1f,0,-11.41f},{6.12f,.64f,.49f},Kind::Parapet);
         unit({10.1f,0,7.77f},{.25f,.62f,14.8f},Kind::Parapet);
-        unit({-13.f,0,-4.32f},{.24f,.62f,6.45f},Kind::Parapet);
+        unit({-13.f,0,-5.521f},{.24f,.62f,4.024f},Kind::Parapet);
         // Warm water and power cross the lane on an accessible service truss.
         for(float z:{-9.97f,-8.69f}){
             conduit({{9.18f,0,z},{9.18f,2.31f,z},{16.41f,2.31f,z},{16.41f,.4f,z}},.446f);
@@ -359,12 +345,12 @@ struct Borough : Planner {
             {15.77f,top+4.11f,1.71f},{18.36f,top+3.27f,6.86f},3.11f,.92f,Side|Bay,-.122f,14);
         // The weighbridge projects over the street. It gives a runner a
         // generous landing when leaving a loaded worker at full stride.
-        volume(-11.34f,8.6f,-37.81f,-32.01f,top-.96f,top,Kind::Plate,Dock);
+        volume(-11.34f,8.6f,-37.81f,-32.02f,top-.96f,top,Kind::Plate,Dock);
         for(float x:{-10.f,-2.6f,6.72f})
             bar({x,top-5.41f,-31.77f},{x,top-.91f,-37.52f},.53f,.71f,Kind::Support,Spine);
         if(!broad())railing({-11.21f,top,-37.61f},{-5.5f,top,-37.61f},.91f);
         // The west shed overhangs a pipe trench. Its roof is uninterrupted.
-        volume(-27.46f,-15.89f,-6.75f,6.75f,base,top,Kind::Workshop,Steam,X);
+        volume(-27.46f,-15.89f,-6.74f,6.74f,base,top,Kind::Workshop,Steam,X);
         for(int i=0;i<3;i++){
             V q={-24.23f+2.86f*i,top,0};
             tube(q,q+Y*(14.f+i*1.38f),1.06f,Kind::Pipe,Steam);
@@ -420,9 +406,14 @@ struct Borough : Planner {
         walk.finish();
         ch.roads.push_back(std::move(walk));
     }
+    void airway();
+    void nursery();
+    void bathhouse();
     void access();
     bool clearance(V p,V half,size_t skip)const;
     void facades();
 };
 } // namespace gs
 #include "details.hpp"
+#include "nursery.hpp"
+#include "baths.hpp"

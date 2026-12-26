@@ -287,6 +287,9 @@ struct Runner {
     void move(Scene scene,float dt,bool snapping){
         V previous=p;
         V inherited=supportVelocity;
+        V oldFloor=floorN;
+        bool canTurn=snapping&&!carrier;
+        V travel=reject(v,floorN);
         carrier=0;supportVelocity=zero;
         float fall=dot(v,up);
         p+=v*dt;
@@ -296,7 +299,10 @@ struct Runner {
             float tilt=dot(col.n,up);
             p+=col.n*(col.depth+.00015f);
             float into=dot(v+inherited-s.velocityAt(col.point),col.n);
-            if(into<0)v-=col.n*into;
+            if(into<0){
+                v-=col.n*into;
+                if(tilt<=.68f)canTurn=false;
+            }
             if(tilt>.68f && tilt>support && (snapping||fall<=4.5f) && plant<=0){
                 support=tilt;grounded=true;floorN=col.n;groundKind=s.kind;
                 carrier=s.kind==Kind::Carrier?s.key:0;supportVelocity=s.velocityAt(col.point);
@@ -354,6 +360,15 @@ struct Runner {
                 resolve(*supportHit.hit,supportHit);
             }
         }
+        // A planted foot redirects the stride onto the next incline. Keep
+        // the tangent's length through a change of surface, even as the
+        // capsule rolls around the nosing. Never undo a wall impact or
+        // borrow speed from a drop, a lift or the normal adhesion impulse.
+        if(canTurn&&grounded&&!carrier&&dot(oldFloor,floorN)>.785f){
+            V flat=reject(travel,up);
+            V surface=flat-up*(dot(flat,floorN)/dot(floorN,up));
+            v=norm(surface)*len(travel);
+        }
         v+=inherited-supportVelocity;
     }
     void align(V target){
@@ -401,7 +416,7 @@ struct Runner {
             if(y<-.5f||y>f.height||len2(reject(p-f.at,f.axis))>sq(f.radius))continue;
             if(!f.type){
                 float t=len(reject(p-f.at,f.axis))/f.radius;
-                float strength=ease(1.f,.72f,t)*ease(f.height,f.height-3.8f,y);
+                float strength=ease(1.f,f.core,t)*ease(f.height,f.height-3.8f,y);
                 if(strength>wind){
                     wind=strength;
                     eddy=reject(f.at-p,f.axis)*ease(f.height-1.5f,f.height-7.6f,y);
@@ -437,13 +452,26 @@ struct Runner {
             }else if(effort>.025f){
                 float targetSpeed=(input.walk?7.3f:down&&h<1.48f?4.2f:11.9f)*effort;
                 float along=dot(horiz,dir);
-                V sideways=horiz-dir*along;
-                float brake=(along<0?60.f:42.f);
-                sideways=limit(sideways,std::max(0.f,len(sideways)-dt*brake));
-                float acc=along<0?64.f:along<6?42.f:19.5f;
-                float drag=input.walk||down?21.f:drive>.04f?.19f:along>16.f?2.9f:1.04f;
-                along=approach(along,targetSpeed,dt*(along<targetSpeed?acc:drag));
-                horiz=dir*along+sideways;
+                // A runner can lean through a continuous turn. Redirect the
+                // existing tangent before applying acceleration so a change
+                // in heading cannot add speed or discard it on each step.
+                // A deliberate reversal still needs braking and a new push.
+                if(!down&&pace>3.4f&&effort>.54f&&along>.21f*pace){
+                    float theta=atan2f(dot(cross(horiz,dir),up),along);
+                    float rate=std::clamp(89.f/pace,4.76f,8.2f);
+                    V heading=rotate(horiz/pace,up,std::clamp(theta,-dt*rate,dt*rate));
+                    float drag=input.walk?21.f:drive>.04f?.19f:pace>16.f?2.9f:1.04f;
+                    float acc=pace<6.f?42.f:19.5f;
+                    horiz=heading*approach(pace,targetSpeed,dt*(pace<targetSpeed?acc:drag));
+                }else{
+                    V sideways=horiz-dir*along;
+                    float brake=(along<0?60.f:42.f);
+                    sideways=limit(sideways,std::max(0.f,len(sideways)-dt*brake));
+                    float acc=along<0?64.f:along<6?42.f:19.5f;
+                    float drag=input.walk||down?21.f:drive>.04f?.19f:along>16.f?2.9f:1.04f;
+                    along=approach(along,targetSpeed,dt*(along<targetSpeed?acc:drag));
+                    horiz=dir*along+sideways;
+                }
             }else horiz=limit(horiz,std::max(0.f,pace-dt*42.f));
             v=norm(horiz-up*(dot(horiz,floorN)/std::max(.68f,dot(floorN,up))),norm(horiz))*len(horiz);
             if(!down&&!slide&&input.advance>.1f&&startReach(dir,scene,buffer>0||input.jumpDown,ev)){doReach(scene,dt,ev,input);return;}

@@ -196,7 +196,7 @@ struct Ui {
         panel("Credits");
         float y=(h-720)*.5f+189;
         const char* row[]={"ORIGINAL CONCEPT","DIRECTION","ENGINE","TYPE","MUSIC"};
-        const char* val[]={"Armaan","Zain","Custom C++  /  raylib","Barlow Condensed  /  IBM Plex Mono","Wakes  /  Windcut  /  Undertow  /  Press  /  Turbine"};
+        const char* val[]={"Armaan","Zain","Custom C++  /  raylib","Barlow Condensed  /  IBM Plex Mono","Wakes  /  Windcut  /  Undertow  /  Press  /  Turbine  /  Silt"};
         for(int i=0;i<5;i++){
             digits(row[i],72,y+6,16.5f,mint,0,.5f);
             text(plain,val[i],302,y-5,32,paper);y+=62;

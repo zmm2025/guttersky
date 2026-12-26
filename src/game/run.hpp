@@ -24,6 +24,7 @@ struct Game {
     int ward=0,visits=0;
     float chamber=0,sense=0;
     TransitSound transit{};
+    GardenSound garden{};
     bool running=false,finished=false,valid=true,trial=false;
     Frame3 reference()const{return Fold::frame({},city.origin);}
     V finish()const{return Fold::frame(city.origin,Cell{0,0,-9}).point({40,-12.6f,0});}
@@ -65,6 +66,7 @@ struct Game {
         city.moving(before,haulTime,last);
         listenToFreight(last);
         auto beforeStep=Weir::read(city.origin,r.p,city.seed);
+        listenToGarden(beforeStep.affinity);
         r.tick(city.near,city.fields,input,events,tick,beforeStep.axes.y);
         auto afterStep=Weir::read(city.origin,r.p,city.seed);
         Cell cell=afterStep.cell;
@@ -106,6 +108,31 @@ struct Game {
         }
         if(r.dropMeter>31.f&&!input.duck)reset();
         if(r.dropMeter>180.f)reset();
+    }
+    void listenToGarden(float affinity){
+        garden={};
+        V right=r.right();
+        float canopy=0;
+        for(const Solid& s:city.targets){
+            bool stream=s.kind==Kind::Channel;
+            if(!stream&&s.kind!=Kind::Trunk&&s.kind!=Kind::Garden)continue;
+            V d=s.c-r.p-r.up*1.42f;
+            float dist2=len2(d);
+            if(dist2>sq(32.f))continue;
+            float dist=sqrtf(dist2);
+            float pan=dot(right,norm(d));
+            if(stream){
+                float gain=ease(18.f,1.48f,dist)*((s.key&Steam)?1.f:.71f);
+                if(gain>garden.water){garden.water=gain;garden.waterPan=pan;}
+            }else{
+                float gain=ease(19.f,2.9f,dist)*(s.kind==Kind::Trunk?.84f:.39f);
+                canopy+=gain;
+                if(gain>garden.leaves){garden.leaves=gain;garden.leafPan=pan;}
+            }
+        }
+        // Let an isolated trough make a little sound without changing
+        // the whole score. An orchard, an open bath or the weir can.
+        garden.growth=sat(std::max(affinity,.76f*garden.water+ease(1.1f,5.76f,canopy)));
     }
     void listenToFreight(double last){
         machinery=0;ventilation=0;fanPan=0;

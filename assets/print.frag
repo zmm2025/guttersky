@@ -1,6 +1,7 @@
 #version 330 core
 in vec3 p;
 in vec3 local;
+in vec2 wash;
 in vec3 norm;
 in vec3 surfaceNormal;
 in vec4 sunPos;
@@ -8,6 +9,8 @@ flat in int ink;
 flat in float tone;
 out vec4 finalColor;
 uniform sampler2D shadowMap;
+uniform mat4 lightVP;
+uniform float shadowProjection;
 uniform vec3 eye;
 uniform vec3 gravityUp;
 uniform vec3 sun;
@@ -37,14 +40,26 @@ float lighting(vec3 n){
     vec3 a=sunPos.xyz*.5+.5;
     vec2 d=abs(a.xy-.5);
     if(shadows<.5 || max(d.x,d.y)>.498||abs(a.z-.5)>.499)return 1.;
-    vec2 stepSize=1./vec2(textureSize(shadowMap,0));
-    float z=a.z-(.00018+.00035*(1.-max(0.,dot(n,sun))));
+    // Compare at the centre of each texel on the receiver plane. A single
+    // depth shared by all four samples leaves stripes on sunlit surfaces,
+    // especially with the smaller shadow texture.
+    ivec2 dims=textureSize(shadowMap,0);
+    vec2 grid=a.xy*vec2(dims)-.5;
+    ivec2 base=ivec2(floor(grid));
+    vec2 frac=fract(grid);
+    float facing=dot(n,sun);
+    vec2 slope=(lightVP*vec4(n,0.)).xy*shadowProjection/max(.09,abs(facing));
+    slope*=sign(facing)/vec2(dims);
+    float z=a.z-(.000049+.000073*(1.-abs(facing)));
     float value=0.;
     for(int i=0;i<4;i++){
-        vec2 o=vec2(i%2,i/2)-.5;
-        value+=step(z,texture(shadowMap,a.xy+o*stepSize*1.15).r);
+        ivec2 offset=ivec2(i%2,i/2);
+        vec2 c=vec2(offset)-frac;
+        vec2 weight=1.-abs(c);
+        float test=z+dot(c,slope);
+        value+=weight.x*weight.y*step(test,texelFetch(shadowMap,base+offset,0).r);
     }
-    return mix(.25*value,1.,smoothstep(.40,.49,max(d.x,d.y)));
+    return mix(value,1.,smoothstep(.40,.49,max(d.x,d.y)));
 }
 vec3 mist(vec3 dir){
     float key=pow(max(0.,dot(dir,normalize(sun-.55*gravityUp))),6.);
@@ -239,6 +254,123 @@ void main(){
     if(ink==30)base=mix(shade,haze,.72)*(.73+value*.3);
     if(ink==31)base=mix(black,haze,.16+.26*value);
     base=mix(base,mix(vec3(1.,.68,.31),vec3(.89,.98,1.),max(up,smoothstep(.62,.91,glassWarm))),emitting);
+    // The nursery uses a separate set of screen inks. Foliage has a
+    // cool underside and a little backlight instead of metallic glints.
+    if(ink>=32&&ink<=36){
+        vec3 dye=ink==32?vec3(.021,.225,.172):ink==33?vec3(.051,.481,.272):
+                 ink==34?vec3(.54,.817,.239):ink==35?vec3(1.,.249,.262):vec3(1.,.687,.148);
+        float scattered=.15+.28*max(0.,-key)+.17*up;
+        base=dye*(.41+.44*value+.57*lit+scattered)*tone+shade*.071;
+        base+=vec3(.46,.53,.16)*pow(clamp(dot(ray,sun),0.,1.),6.)*vis*.51;
+        base=mix(base,shade,.135*(1.-vis));
+        // Variegated pairs of leaflets, narrow at the stem. Sample the
+        // rest pose so the pattern travels with the wind deformation.
+        vec2 branch=uv*vec2(4.38,5.62);
+        branch.x+=.5*mod(floor(branch.y),2.);
+        vec2 id=floor(branch);
+        float dyeKey=hash(id+2.14);
+        vec2 q=fract(branch)-.5;
+        q.y+=q.x*(dyeKey-.5)*1.08;
+        float blade=abs(q.x)*.52+pow(abs(q.y)*1.73,1.46);
+        float leaf=(1.-smoothstep(.291,.371,blade))*(1.-smoothstep(.026,.15,pixel));
+        vec3 lightLeaf=ink==35?vec3(1.,.51,.36):ink==36?vec3(1.,.96,.5):
+                      ink==34?vec3(.96,.93,.297):ink==33?vec3(.52,.77,.161):vec3(.038,.49,.279);
+        base=mix(base,lightLeaf*(.47+.52*value+.29*lit),leaf*step(.49,dyeKey)*(.38+.46*step(.01,q.y)));
+        base*=1.-leaf*step(dyeKey,.33)*.36;
+
+    }
+    if(ink>=37){
+        vec3 tint=vec3(.46);
+        float patina=hash(floor(uv*vec2(3.17,.58)));
+        float grain=hash(floor(uv*vec2(24.,3.12))+.5);
+        float detail=1.-smoothstep(.02,.32,pixel);
+        float d=(.54+.26*face+.31*lit)*tone;
+        if(ink==37){
+            tint=vec3(.235,.115,.091);
+            d*=.79+.22*patina+.27*grain;
+        }
+        if(ink==38){
+            vec2 q=uv*vec2(.49,6.1);
+            q.x+=hash(vec2(15.,floor(q.y)));
+            tint=vec3(.81,.458,.218);
+            float strip=hash(vec2(floor(q.y),.32));
+            d*=.79+.18*strip+.09*hash(floor(q))+.08*grain;
+            float joint=max(line(q.y,.028,aa.y*6.1),line(q.x,.004,aa.x*.49));
+            d-=.17*joint*detail;
+        }
+        if(ink==39){
+            tint=vec3(.947,.892,.718);
+            float pores=hash(floor(uv*vec2(61.,46.)));
+            d*=.948+.035*patina+.03*grain+.069*pores*detail;
+            float cut=max(line(uv.x*.227,.001,aa.x*.227),line(uv.y*.512,.003,aa.y*.512));
+            d-=.129*cut*detail;
+        }
+        if(ink==40)tint=vec3(.039,.562,.523);
+        if(ink==41)tint=vec3(.059,.251,.69);
+        if(ink==42){
+            tint=vec3(.85,.598,.333);
+            d*=.87+.145*patina+.064*grain;
+        }
+        if(ink==43){
+            // Large patches follow the slope. Fine strokes stay in the
+            // surface frame as the runner rolls through the bend.
+            float freckles=hash(floor(uv*vec2(2.36,3.74)));
+            float mottled=.54*sin(uv.y*.63+.72*sin(uv.x*.39))+.46*sin(uv.x*1.1-uv.y*.87);
+            float heat=clamp(wash.x+.072*mottled+.093*(freckles-.5),0.,1.);
+            float exposed=smoothstep(.24,.87,wash.y+.1*mottled+.061*(patina-.5));
+            vec3 meadow=mix(vec3(.043,.223,.194),vec3(.32,.568,.278),heat);
+            meadow=mix(meadow,vec3(.774,.681,.352),smoothstep(.64,.97,heat)*.68);
+            vec3 stone=mix(vec3(.114,.211,.219),vec3(.454,.461,.394),.49*heat+.31*freckles+.16*grain);
+            tint=mix(meadow,stone,exposed);
+            vec2 q=uv*vec2(10.,6.4);
+            q.x+=floor(q.y)*.378;
+            float k=hash(floor(q));
+            q=fract(q)-.5;
+            float scratch=(1.-smoothstep(.01,.142+pixel,abs(q.x+q.y*(k-.5))))*
+                          (1.-smoothstep(.14,.4,abs(q.y)))*detail;
+            d*=.946+.079*freckles+.066*grain*detail;
+            d+=scratch*(step(.54,k)-.48)*.43*(1.-exposed);
+        }
+        if(ink==46){
+            tint=vec3(.043,.265,.353)+vec3(.19,.36,.325)*rim;
+            d=.35+.41*value+.67*rim+.97*glint;
+        }
+        if(ink==47)tint=vec3(.99,.694,.095);
+        if(ink==48){
+            vec2 q=uv*vec2(5.5,5.5);
+            float joint=max(line(q.x,.023,aa.x*5.5),line(q.y,.023,aa.y*5.5));
+            tint=mix(vec3(.036,.348,.384),vec3(.023,.741,.63),hash(floor(q))*.7);
+            tint=mix(tint,vec3(.814,.94,.827),joint*detail*.52);
+        }
+        if(ink==49)tint=vec3(.892,.169,.174);
+        if(ink==50)tint=vec3(.079,.101,.169);
+        if(ink==51)tint=vec3(.542,.839,.807);
+        if(ink==52){
+            vec2 row=uv*vec2(.86,1.42);
+            row.x+=.44*mod(floor(row.y),2.);
+            tint=mix(vec3(.168,.218,.254),vec3(.44,.48,.508),.31*grain+.05*patina+.55*hash(floor(row)));
+            float seam=max(line(row.x,.007,aa.x*.86),line(row.y,.012,aa.y*1.42));
+            d-=.142*seam*detail;
+        }
+        if(ink>=46&&ink<=49)d+=glint*vis*.56;
+        base=tint*d+shade*(.074+.063*(1.-lit))+haze*rim*.079;
+        if(ink==44||ink==45){
+            bool fall=ink==45||plate.y<.39;
+            vec2 q=uv*(fall?vec2(2.1,.438):vec2(.683,1.09));
+            q.y+=clockTime*(fall?3.86:.81);
+            q+=.12*vec2(sin(q.y*2.3+clockTime),sin(q.x*3.71-clockTime));
+            float a1=sin(4.43*q.y+sin(2.*q.x))+sin(7.3*q.x+q.y*.6+clockTime*.34);
+            float edge=1.-smoothstep(.026,.079+pixel*1.61,abs(a1));
+            float streak=step(.824,hash(floor(q*vec2(5.,1.))))*line(q.x*5.,.18,aa.x*6.);
+            vec3 deep=vec3(.012,.179,.246),sky=vec3(.14,.833,.731);
+            float reflection=clamp(.065+.273*value+.079*a1+.31*rim+.38*wash.x,0.,1.);
+            float foam=smoothstep(.28,.894,wash.y+.232*a1)*.86;
+            base=mix(deep,sky,reflection)*(.76+tone*.24);
+            base=mix(base,mix(haze,vec3(.832,.991,.872),.83),foam);
+            base+=vec3(.288,.427,.348)*detail*(fall?.32+streak:edge*.463+.38*step(1.71,a1));
+            base+=warm*(.086+.49*glint*vis)*max(.4,rim);
+        }
+    }
     if(dist<27.){
         vec3 light=vec3(0.);
         for(int i=0;i<fixtureCount;i++){

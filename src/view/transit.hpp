@@ -5,34 +5,44 @@ struct TransitArt {
     Batch &m;
     void tracks(Cell id,u64 seed,int lod){
         if(!Land::thoroughfare(id.x)||lod>1)return;
-        // Inset railheads are flush with the avenue. Each side of the
-        // carriage has a continuous strip of pavement to run along.
+        // Each moulded rail is one continuous extrusion. Use the same six
+        // bend samples as the pavement so the head never dives into the bed.
         for(int sign:{-1,1}){
             float trim=Borough::aisle(sign<0?id:id+CZ,seed);
             int bend=Fold::turn(id,sign);
             auto grade=Fold::grade(id,sign);
-            float seat=Borough::streetEdge(id,sign)-trim;
-            auto node=[&](float t){
-                if(!bend)return V{40.f,Borough::street+.014f,sign*t*40.f};
-                float r=trim/grade.ratio;
-                float ang=std::abs(grade.theta)*.5f;
-                float a=t*(seat+r*ang);
-                float q=std::max(0.f,(a-seat)/r);
-                return V{40.f,Borough::street+bend*r*(1.f-cosf(q))+.016f,sign*(std::min(a,seat)+r*sinf(q))};
-            };
-            int n=bend?30:1;
-            V a=node(0);
-            for(int j=1;j<=n;j++){
-                V b=node(j/float(n));
+            float edge=Borough::streetEdge(id,sign);
+            float seat=bend?edge-trim:edge;
+            V across=X*sign,up=Y;
+            V p={40.f,Borough::street,0};
+            auto advance=[&](V q,V next){
                 for(float side:{-1.f,1.f}){
-                    V p=a+X*(side*.837f),q=b+X*(side*.837f);
-                    m.bar(p,q,.34f,.019f,Deep);
-                    m.bar(p+Y*.014f,q+Y*.014f,.104f,.025f,Steel);
-                    if(Tramway::station(id)&&j==1)
-                        m.rect({40.f+side*1.755f,Borough::street+.043f,sign*9.f},X*.043f,-Z*9.f,Yellow);
+                    V a=p+across*(side*.837f),b=q+across*(side*.837f);
+                    auto strip=[&](float l,float y,float r,float h,Ink ink){
+                        m.quad(a+across*l+up*y,b+across*l+next*y,
+                               b+across*r+next*h,a+across*r+up*h,ink);
+                    };
+                    strip(-.17f,0,-.14f,.026f,Deep);
+                    strip(-.14f,.026f,-.052f,.026f,Deep);
+                    strip(-.052f,.026f,-.052f,.043f,Steel);
+                    strip(-.052f,.043f,.052f,.043f,Steel);
+                    strip(.052f,.043f,.052f,.026f,Steel);
+                    strip(.052f,.026f,.14f,.026f,Deep);
+                    strip(.14f,.026f,.17f,0,Deep);
                 }
-                a=b;
+                p=q;up=next;
+            };
+            advance({40.f,Borough::street,sign*seat},Y);
+            if(bend){
+                float radius=trim/grade.ratio;
+                for(int i=1;i<=6;i++){
+                    float a=fabsf(grade.theta)*.5f*i/6;
+                    advance({40.f,Borough::street+bend*radius*(1.f-cosf(a)),sign*(seat+radius*sinf(a))},
+                            rotate(Y,X,-sign*bend*a));
+                }
             }
+            if(Tramway::station(id))for(float side:{-1.f,1.f})
+                m.rect({40.f+side*1.755f,Borough::street+.043f,sign*9.f},X*.043f,-Z*9.f,Yellow);
         }
     }
     void coach(const Tramway::Car& car,float distance){
@@ -117,6 +127,60 @@ struct TransitArt {
         numeral(m,top+Y*.014f,X,-Z,.795f,car.n+1,Chalk);
     }
 
+    void mail(const ParcelHoist& chain,double t,V eye){
+        V mid=chain.axle+Y*(chain.rise*.5f);
+        float d=len(eye-mid);
+        if(d>192.f)return;
+        const bool close=d<62.f;
+        float a=chain.angle(t);
+        float r=chain.radius;
+        for(float k:{1.f,-1.f}){
+            V lower=chain.axle+X*(k*chain.gauge);
+            for(V origin:{lower,lower+Y*chain.rise}){
+                V pivot=origin+X*k*.151f;
+                if(close){
+                    m.band(pivot,Z*k,-Y,r+.046f,.283f,Hibiscus,32);
+                    m.band(pivot+X*k*.012f,Z*k,-Y,r-.092f,.041f,Suncloth,32);
+                }
+                for(int j=0;j<8;j++){
+                    float theta=a+j*pi*.25f;
+                    V h=Z*cosf(theta)-Y*sinf(theta);
+                    m.bar(pivot+h*.252f,pivot+h*(r-.26f),.178f,.135f,j?Enamel:Lime,1,X);
+                    if(close)m.pipe(pivot+h*r-X*.059f,pivot+h*r+X*.059f,.097f,.089f,Sandstone,6);
+                }
+                m.pipe(pivot-X*.248f,pivot+X*.248f,.417f,.417f,Steel,12);
+            }
+        }
+        for(int i=0;i<chain.slots;++i){
+            V p=chain.center(t,i);
+            V top=chain.deck(t,i);
+            const Ink livery[]={Ultramarine,Enamel,Fir,Hibiscus,Enamel};
+            Ink tint=livery[i%5];
+            V r=chain.tray*.5f;
+            m.casing(p,chain.tray,.137f,tint);
+            if(!close)continue;
+            for(float k:{1.f,-1.f}){
+                V face=p+Z*(k*(r.z+.009f));
+                m.rect(face,X*(k*1.29f),Y*.494f,Cinder);
+                V at=face+Z*(k*.01f);
+                m.rect(at,X*(k*1.194f),Y*.432f,Enamel);
+                for(int box=0;box<3;box++){
+                    float x=.781f*(box-1)*k;
+                    V parcel=at+X*x-Y*.048f+Z*(k*.016f);
+                    m.rect(parcel,X*(k*.363f),Y*.317f,(i+box)%3?Sandstone:Lime);
+                    m.rect(parcel+Z*(k*.006f),X*(k*.046f),Y*.316f,Bark);
+                    m.rect(parcel+X*(k*.17f)+Z*(k*.011f)+Y*.087f,X*(k*.098f),Y*.066f,Light);
+                }
+                V pin=p+X*(r.x*k);
+                m.pipe(pin,pin+X*(k*(chain.gauge-r.x)),.121f,.159f,Deep,7);
+                V label=pin+X*(k*.023f)-Z*.623f;
+                m.rect(label,-Z*(k*.248f),Y*.294f,Lime);
+                numeral(m,label+X*k*.008f,-Z*k,Y,.472f,(i+1)%10,Deep);
+                m.rect(top+X*(k*1.154f)+Y*.012f,X*.072f,-Z*.924f,Suncloth);
+            }
+            m.rect(top+Y*.006f,X*1.046f,-Z*.971f,Grating);
+        }
+    }
     void winch(const LiftCar &lift,double t,V eye){
         auto [x,y,z]=lift.face;
         V base=lift.at(t),weight=lift.ballast(t),head=lift.foot+y*(lift.rise+5.92f);

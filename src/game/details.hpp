@@ -19,14 +19,15 @@ inline void Borough::access(){
         steps(resume,top,wd);
         plank(post,resume,wd,.36f,Kind::Grate,Side);
         float left=std::min(reach,edge),right=std::max(reach,edge);
-        volume(left,right,z,z+2.92f*sign,upper-.38f,upper,Kind::Grate,Side);
+        bool open=home&&sign<0;
+        if(!open)volume(left,right,z,z+2.92f*sign,upper-.38f,upper,Kind::Grate,Side);
         float railSide=gs::sign(edge-x);
         V hand=X*((wd*.5f-.066f)*railSide);
         if(!broad()){
             railing(bottom+hand,post+hand,.88f);
             railing(post+hand,resume+hand,.88f);
             railing(resume+hand,top+hand,.88f);
-            railing(top+hand,top+hand+Z*(2.92f*sign),.88f);
+            if(!open)railing(top+hand,top+hand+Z*(2.92f*sign),.88f);
             V inner=post+Z*(1.12f*sign);
             for(V q:{inner,finish}){
                 column(q.x,q.z,walk,q.y-.29f,.21f,.27f,Spine);
@@ -36,8 +37,8 @@ inline void Borough::access(){
         }
     };
     if(home){
-        flight(-14.69f,-8.48f,0,-13.15f,-15.84f,2.28f,-1);
-        flight(14.61f,15.25f,3.42f,15.91f,13.59f,1.98f,1);
+        flight(-14.69f,-9.46f,0,-13.15f,-15.84f,2.28f,-1);
+        flight(14.61f,15.25f,3.42f,15.86f,13.59f,1.98f,1);
         // The air exchange has a real blower on the alley floor and an
         // open throat all the way up to a high landing on the baths.
         blower({12.92f,walk+.29f,-23.62f},1.998f,19.29f);
@@ -49,8 +50,8 @@ inline void Borough::access(){
     }
     if(yard(ch.id,seed)){
         auto h=worker(ch.id,seed);
-        flight(-29.61f,-18.7f,h.rise-.29f,-28.36f,-30.65f,1.96f,-1);
-        flight(29.61f,16.6f,h.rise+2.98f,28.39f,30.65f,1.93f,1);
+        flight(-29.61f,-18.7f,h.rise-.29f,-28.46f,-30.65f,1.96f,-1);
+        flight(29.61f,16.6f,h.rise+2.98f,28.43f,30.65f,1.93f,1);
         return;
     }
     for(int k:{-1,1}){
@@ -68,7 +69,7 @@ inline void Borough::access(){
             float z=lot.c.z+end*(lot.bound.z-3.65f);
             float foot=z-end*((height-walk)*1.51f+2.24f);
             if(fabsf(foot)>31.4f||end*z<best)continue;
-            best=end*z;mount=z;upper=height;side=target-.11f*k;
+            best=end*z;mount=z;upper=height;side=target;
         }
         if(best>0)flight(x,mount,upper,side,edge,1.91f,end);
     }
@@ -92,6 +93,10 @@ inline bool Borough::clearance(V p,V extent,size_t skip)const{
     for(const auto& lift:ch.lifts){
         V cavity{2.1f,.5f*lift.rise+4.f,3.96f};
         if(touches(lift.foot+Y*(.5f*lift.rise),abs3(lift.face.x)*cavity.x+Y*cavity.y+abs3(lift.face.z)*cavity.z))return false;
+    }
+    for(const auto& chain:ch.sorters){
+        auto guard=chain.boundary();
+        if(touches(guard.c,guard.bound))return false;
     }
     if(ch.activeFreight&&touches({0,0,0},{14,22,25.8f}))return false;
     return true;

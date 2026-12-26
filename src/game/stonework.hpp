@@ -1,0 +1,72 @@
+#pragma once
+#include "urban.hpp"
+namespace gs {
+
+// An opening is cut all the way through the wall. The arch, its recessed
+// lining and the tread on top share the same vertices as the contact mesh.
+struct Stonework {
+    Borough& b;
+    void facet(V a,V q,V r,Finish skin){
+        b.ch.shapes.push_back(Solid::face(a,q,r,Kind::Cladding,unsigned(skin)));
+    }
+    void quad(V a,V q,V r,V s,Finish skin){
+        facet(a,q,r,skin);facet(r,s,a,skin);
+    }
+    void vault(Frame3 f,float radius,float crown,float depth,Finish skin,Finish surround){
+        auto [u,v,w]=f.b;
+        V step=w*depth;
+        int steps=b.level>1?8:16;
+        V a{},highA{},ringA{};
+        for(int i=0;i<=steps;++i){
+            float angle=pi*i/steps;
+            V spoke=v*sinf(angle)-u*cosf(angle);
+            V q=f.p+spoke*radius;
+            V high=f.p+v*crown-u*(cosf(angle)*radius);
+            V ring=f.p+spoke*(radius+.415f);
+            if(i){
+                quad(a,q,high,highA,skin);
+                quad(a-step,highA-step,high-step,q-step,skin);
+                quad(a,a-step,q-step,q,Finish::Basalt);
+                quad(highA,high,high-step,highA-step,Finish::Stucco);
+                if(b.level<2){
+                    // Individual voussoirs stand proud of the spandrel.
+                    for(float k:{1.f,-1.f}){
+                        V front=k>0?zero:-step;
+                        V start=front+w*(k*.169f);
+                        V low0=lerp(a,q,.021f),low1=lerp(a,q,.979f);
+                        V top0=lerp(ringA,ring,.018f),top1=lerp(ringA,ring,.982f);
+                        Finish trim=i%3!=0?surround:Finish::Warm;
+                        if(k>0)quad(low0+start,low1+start,top1+start,top0+start,trim);
+                        else quad(low0+start,top0+start,top1+start,low1+start,trim);
+                        V left=k>0?low0:low1,right=k>0?low1:low0;
+                        quad(left+start,left+front,right+front,right+start,Finish::Warm);
+                    }
+                }
+            }
+            a=q;highA=high;ringA=ring;
+        }
+    }
+    // The apron follows the same serpentine edge on several levels. Vary
+    // the setback between floors to leave deep balconies and shade below.
+    template<typename Edge>void gallery(int parts,Edge trace,float top,float thickness,Finish surface,Finish fascia){
+        V a{},c{};
+        V drop=Y*thickness;
+        for(int i=0;i<=parts;++i){
+            auto [next,end]=trace(float(i)/parts);
+            next.y=top;end.y=top;
+            if(i){
+                V dir=next-a,across=c-a;
+                bool flip=dot(cross(dir,across),Y)<0;
+                V p=flip?c:a,q=flip?end:next,r=flip?next:end,s=flip?a:c;
+                quad(p,q,r,s,surface);
+                quad(p-drop,s-drop,r-drop,q-drop,Finish::Warm);
+                quad(q,p,p-drop,q-drop,fascia);
+                quad(s,r,r-drop,s-drop,fascia);
+                if(i==1)quad(p,s,s-drop,p-drop,fascia);
+                if(i==parts)quad(r,q,q-drop,r-drop,fascia);
+            }
+            a=next;c=end;
+        }
+    }
+};
+} // namespace gs

@@ -46,4 +46,46 @@ struct LiftCar {
         emit(weight);
     }
 };
+
+// Mail trays hang from pivots on two parallel chains. The decks stay
+// level over the sprockets. Equal spacing is measured along the chain,
+// so the two straight runs and the two semicircles meet at cable speed.
+struct ParcelHoist {
+    V axle;
+    float rise;
+    u32 id;
+    static constexpr int slots=12;
+    static constexpr V tray{2.744f,1.36f,2.16f};
+    static constexpr float radius=2.036f,pace=3.68f,gauge=1.812f;
+    float length()const{return 2*rise+tau*radius;}
+    float distance(double t,int i=0)const{
+        double len=length();
+        double d=fmod(t*pace+len*(double(i)/slots),len);
+        return float(d<0?d+len:d);
+    }
+    V center(double t,int i)const{
+        float d=distance(t,i);
+        if(d<rise)return axle+Y*d-Z*radius;
+        d-=rise;
+        if(d<pi*radius)return axle+Y*(rise+radius*sinf(d/radius))-Z*(radius*cosf(d/radius));
+        d-=pi*radius;
+        if(d<rise)return axle+Y*(rise-d)+Z*radius;
+        d-=rise;
+        return axle-Y*(radius*sinf(d/radius))+Z*(radius*cosf(d/radius));
+    }
+    V deck(double t,int i)const{return center(t,i)+Y*(tray.y*.5f);}
+    float angle(double t)const{return float(fmod(t*double(pace)/double(radius),double(tau)));}
+    Solid boundary()const{
+        return Solid(axle+Y*(rise*.5f),{2*gauge+.41f,rise+2*radius+tray.y,2*radius+tray.z},{},Kind::Carrier);
+    }
+    template<class Emit> void parts(double t,double last,Emit emit)const{
+        float dt=float(t-last);
+        for(int i=0;i<slots;i++){
+            V p=center(t,i);
+            Solid bin(p,tray,{},Kind::Carrier,id+u32(i));
+            if(dt>0)bin.speed=(p-center(last,i))/dt;
+            emit(bin);
+        }
+    }
+};
 } // namespace gs

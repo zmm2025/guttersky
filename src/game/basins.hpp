@@ -37,7 +37,7 @@ inline void Fabric::undercity(){
     plinth.half=half;
     plinth.thick=std::min(apron-bottom,128.f);
     plinth.marks=Block;
-    float extent=gap?21.42f:lerp(31.02f,40.f,weight);
+    float extent=nearHome?40.f:gap?21.42f:lerp(31.02f,40.f,weight);
     for(int k=0;k<=n;k++){
         float z=(2.f*k/n-1.f)*extent;
         Frame3 anchor=Fold::street(id,z,apron);

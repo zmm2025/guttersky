@@ -43,8 +43,18 @@ int main(){
             built++;
         }
         for(auto &v:c.shapes){
-            axes&=fabsf(dot(cross(v.b.x,v.b.y),v.b.z)-1)<.0001f;
-            valid&=v.r.x>.001f&&v.r.y>.001f&&v.r.z>.001f&&len(v.c)<335;
+            if(v.form==Solid::Form::Face){
+                V area=cross(v.b.y-v.b.x,v.b.z-v.b.x);
+                valid&=len2(area)>1.e-11f;
+                for(V edge:{v.b.x,v.b.y,v.b.z}){
+                    V excess=abs3(edge)-v.bound;
+                    valid&=std::max({excess.x,excess.y,excess.z})<.00001f;
+                }
+            }else{
+                axes&=fabsf(dot(cross(v.b.x,v.b.y),v.b.z)-1)<.0001f;
+                valid&=v.r.x>.001f&&v.r.y>.001f&&v.r.z>.001f;
+            }
+            valid&=len(v.c)<335;
             count++;
         }
     }
@@ -53,7 +63,7 @@ int main(){
     printf("%d built lots and %d open spans\n",built,4096-built);
     expect(built>3100&&built<4020,"The river cuts through inhabited districts");
     expect(int(unique.size())==built,"All occupied lots in a 4096-address sweep are distinct");
-    expect(axes&&valid,"Orthonormal frames, positive volume and finite coordinates");
+    expect(axes&&valid,"Orthonormal solids, nondegenerate faces and finite coordinates");
     printf("Examined %d colliders\n",count);
     City city;
     bool okay=true;

@@ -17,6 +17,13 @@ struct Capture {
     float elapsed=0;
     bool photo=false;
     std::ofstream rgba,audio;
+    struct Still {std::string name;V from,to;Cell lot;float time;};
+    std::vector<Still> plates;
+    void select(int i){
+        const auto &image=plates[i];
+        take=image.name;camera=image.from;target=image.to;
+        address=image.lot;elapsed=image.time;
+    }
     std::vector<float> samples;
     void parse(int argc,char** argv){
         for(int i=1;i<argc;i++){
@@ -34,11 +41,15 @@ struct Capture {
             else if(arg=="--eye"){camera={float(atof(val())),float(atof(val())),float(atof(val()))};photo=true;}
             else if(arg=="--to")target={float(atof(val())),float(atof(val())),float(atof(val()))};
             else if(arg=="--cell")address={atoll(val()),atoll(val()),atoll(val())};
+            else if(arg=="--still")plates.push_back({val(),camera,target,address,elapsed});
             else if(arg=="--time")elapsed=float(atof(val()));
             else if(arg=="--seed")seed=strtoull(val(),nullptr,10);
             else if(arg=="--quality")quality=std::clamp(atoi(val()),0,2);
         }
         if(test&&!bench&&!check){
+            if(!plates.empty()){
+                photo=true;frames=int(plates.size());select(0);
+            }
             std::error_code e;fs::create_directories(dir,e);
             if(video)rgba.open(dir+"/capture.rgba",std::ios::binary);
             audio.open(dir+"/capture.f32",std::ios::binary);
@@ -50,12 +61,12 @@ struct Capture {
             samples.resize(2*count);mixer.mix(samples.data(),count);
             if(audio)audio.write((char*)samples.data(),std::streamsize(samples.size()*sizeof(float)));
         }
-        bool still=!bench&&(frames<25||i==0||i==frames-1||i%(fps/2)==0||i==73||i==114||i==131);
+        bool still=!bench&&(!plates.empty()||frames<25||i==0||i==frames-1||i%(fps/2)==0||i==73||i==114||i==131);
         if(still||video){
             rlDrawRenderBatchActive();
             auto img=LoadImageFromScreen();
             if(video&&rgba)rgba.write((const char*)img.data,std::streamsize(w*h*4));
-            if(still)ExportImage(img,TextFormat("%s/%s-%04d.png",dir.c_str(),take.c_str(),i));
+            if(still)ExportImage(img,TextFormat("%s/%s-%04d.png",dir.c_str(),take.c_str(),plates.empty()?i:0));
             UnloadImage(img);
         }
     }
@@ -77,6 +88,8 @@ struct App {
     Lens view{};
     DeliveryRun delivery;
     RoofRun roof;
+    GardenRun gardens;
+    SpillRun spill;
     StopRun stop;
     bool photo=false,cursorTest=false;
     void init(Bundle& files,Capture &cap){
@@ -120,17 +133,22 @@ struct App {
                 pose=previous=game.r;
             }
             if(cap.take=="down"||cap.take=="legs")game.r.pitch=previous.pitch=pose.pitch=-1.465f;
-            if(cap.photo){
-                photo=true;view={cap.camera,norm(cap.target-cap.camera,-Z),Y,66};
-                game.city.origin=cap.address;game.city.refresh(cap.camera,true);
-                game.ward=district(cap.address+sector(cap.camera),game.city.seed);
-                draw.pal=Weather::mood(game.ward);
-                game.r.p=cap.camera;
-                game.r.forward=norm(reject(view.dir,Y),-Z);
-            }
+            if(cap.photo)compose(cap);
             time=cap.elapsed;
             if(cap.take!="delivery"&&cap.take!="commute")game.haulTime=time;
         }
+    }
+    void compose(const Capture& cap){
+        photo=true;
+        V up=Weir::read(cap.address,cap.camera,game.city.seed).axes.y;
+        view={cap.camera,norm(cap.target-cap.camera,-Z),up,66};
+        game.city.origin=cap.address;game.city.refresh(cap.camera,true);
+        game.ward=district(cap.address+sector(cap.camera),game.city.seed);
+        draw.pal=Weather::mood(game.ward);
+        game.r.p=cap.camera;
+        game.r.forward=norm(reject(view.dir,Y),-Z);
+        time=cap.elapsed;game.haulTime=time;
+        draw.prime=true;
     }
     void change(Screen next){
         if(screen==next)return;
@@ -218,6 +236,7 @@ struct App {
             double prev=game.haulTime;
             game.haulTime=time;game.clock=time;
             game.listenToFreight(prev);
+            game.listenToGarden(Weir::read(game.city.origin,game.r.p,game.city.seed).affinity);
         }else if(screen==Screen::Play){
             accumulator+=dt;
             while(accumulator+1e-8>=tick){
@@ -228,6 +247,10 @@ struct App {
                         in.lookY=(game.r.pitch-(.31f+.235f*sinf(float(game.time)*.278f)))*.027f;
                     }
                     else if(cap.take=="crossarm"||cap.take=="wallstep")in=roof.input(game,cap.take=="crossarm");
+                    else if(cap.take=="garden")in=gardens.input(game);
+                    else if(cap.take=="waters")in=spill.input(game);
+                    else if(cap.take=="falls")in=spill.input(game,SpillRun::Water);
+                    else if(cap.take=="orchard")in=spill.input(game,SpillRun::Orchard);
                     else if(cap.take=="fireescape")in=stop.input(game);
                     else if(cap.take=="commute"){
                         float t=game.clock;
@@ -257,7 +280,7 @@ struct App {
         }
         if(!photo&&!active&&screen!=Screen::Play)game.haulTime+=dt;
         pose=tween(previous,game.r,sat(float(accumulator/tick)));
-        mixer.update(game.events,game.r,game.ward,screen!=Screen::Play,opts.volume,opts.music,opts.effects,game.chamber,game.machinery,game.enginePan,game.ventilation,game.fanPan,game.transit);
+        mixer.update(game.events,game.r,game.ward,screen!=Screen::Play,opts.volume,opts.music,opts.effects,game.chamber,game.machinery,game.enginePan,game.ventilation,game.fanPan,game.transit,game.garden);
     }
     Lens vista(){
         if(photo)return view;
@@ -302,6 +325,7 @@ inline int run(Capture &cap,Bundle& files){
     while(!app.quit&&(cap.test?frame<cap.frames:!WindowShouldClose())){
         auto begin=GetTime();
         float dt=cap.test?1.f/cap.fps:std::min(GetFrameTime(),.0833f);
+        if(cap.test&&frame>0&&!cap.plates.empty()){cap.select(frame);app.compose(cap);}
         app.update(cap,dt);
         auto prepared=cap.bench?GetTime():0.;
         if(!cap.test){
@@ -341,7 +365,8 @@ inline int run(Capture &cap,Bundle& files){
             if(cap.bench){
                 report("simulation",simulation);report("stream",streaming);
                 report("draw+mix",drawCalls);report("present",presentation);
-                std::printf("%d tiles built, %d frames backlogged, peak %d tiles, %d depth ranges\n",tiles,gaps,maxPending,app.draw.depthRange?2:1);
+                std::printf("%d tiles built, %d frames backlogged, peak %d tiles, %s depth\n",tiles,gaps,maxPending,
+                    app.draw.viewDepth.reversed?"float reversed":app.draw.viewDepth.range?"three-band":"standard");
             }
             report("CPU+present",timings);
         }
