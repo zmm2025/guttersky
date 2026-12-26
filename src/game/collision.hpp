@@ -6,7 +6,8 @@ namespace gs {
 
 enum class Kind : u8 {
     Concrete, Plate, Grate, Wall, Gate, Vault, Hull, Pipe, Carrier, Signal, Floor,
-    Road, Bend, Tank, Housing, Workshop, Parapet, Vent, Curb, Rail, Hatch, Stair, Duct, Support, Load, Counter, Lamp, Store, Awning, Cabin, Power, Shopfront, Poster, Girder, Masonry, Glazing, Cornice, Atrium
+    Road, Bend, Tank, Housing, Workshop, Parapet, Vent, Curb, Rail, Hatch, Stair, Duct, Support, Load, Counter, Lamp, Store, Awning, Cabin, Power, Shopfront, Poster, Girder, Masonry, Glazing, Cornice, Atrium, Bar,
+    Cladding, Trunk, Garden, Channel
 };
 struct Solid {
     V c, r; // Oriented box centre and half extents.
@@ -54,7 +55,7 @@ struct Solid {
         if(!stairs())return p;
         float t=sat((dot(p-c,b.z)+r.z)/(2*r.z));
         float unit=dot(b.z,localUp)*2*r.z/risers();
-        return p+localUp*(unit*(std::min(risers()-1,int(t*risers()))+.5f-t*risers()));
+        return p+localUp*(unit*(std::min(risers()-1,int(t*risers()))+1.f-t*risers()));
     }
     bool near(V p,float margin) const{
         V d=abs3(p-c)-bound;

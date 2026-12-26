@@ -1,5 +1,6 @@
 #pragma once
 #include "transit.hpp"
+#include "sluice.hpp"
 #include <unordered_map>
 #include <functional>
 #include <string>
@@ -7,6 +8,11 @@ namespace gs {
 template<class T>struct Placed : T {
     Frame3 pose;
     Placed(const T& item,Frame3 p):T(item),pose(p){}
+};
+struct GardenSound {
+    float water=0,waterPan=0,leaves=0,leafPan=0,growth=0;
+    float spray=0,sprayPan=0,reservoir=0;
+    float salt=0,ridge=0,cutter=0,toolPan=0,toolPhase=0;
 };
 class City {
 public:
@@ -16,18 +22,30 @@ public:
     std::vector<Solid> near,targets;
     std::vector<Placed<Hauler>> freight;
     std::vector<Placed<Scout>> scouts;
+    std::vector<Placed<Cutter>> cutters;
     std::vector<Placed<LiftCar>> lifts;
+    std::vector<Placed<ParcelHoist>> sorters;
     std::vector<Tramway::Car> cars;
     size_t staticNear=0,staticTargets=0;
     std::vector<Field> fields;
+    std::vector<Placed<Enclosure>> halls;
+    float cover(V at)const{
+        float amount=0;
+        for(const auto& room:halls)
+            amount=std::max(amount,room.amount(room.pose.local(at)));
+        return amount;
+    }
     V sampled{1.e9f,0,0};
+    static Chunk build(Cell p,u64 seed,int level=0){
+        return p.y?Sluice(p,seed,level).make():Fabric(p,seed,level).make();
+    }
     Chunk& get(Cell p){
         auto it=chunks.find(p);
-        if(it==chunks.end())it=chunks.emplace(p,Fabric(p,seed).make()).first;
+        if(it==chunks.end())it=chunks.emplace(p,build(p,seed)).first;
         return it->second;
     }
     void reset(u64 k,Cell base={}){
-        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();freight.clear();scouts.clear();lifts.clear();
+        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();halls.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();sorters.clear();
         cars.clear();staticNear=staticTargets=0;sampled={1.e9f,0,0};
     }
     void moving(V pos,double clock,double last){
@@ -49,21 +67,23 @@ public:
             cars.push_back(car);
             add({},car.hull());
         });
+        for(const auto& chain:sorters)chain.parts(clock,last,[&](Solid s){add(chain.pose,s);});
         for(const auto& car:lifts)car.parts(clock,last,[&](Solid s){add(car.pose,s);});
+        for(const auto& mill:cutters)mill.parts(clock,last,[&](Solid s){add(mill.pose,s);});
         for(const auto &unit:scouts)unit.parts(clock,last,[&](Solid s){add(unit.pose,s);});
     }
     void refresh(V pos,bool force=false){
         if(!force && len2(pos-sampled)<sq(4.f))return;
         sampled=pos;
-        near.clear();targets.clear();fields.clear();freight.clear();scouts.clear();lifts.clear();
-        Cell mid=Fold::nearest(origin,pos);
-        for(int x=-1;x<=1;x++)for(int z=-2;z<=2;z++){
-            Cell id={mid.x+x,0,mid.z+z};
-            Frame3 frame=Fold::frame(origin,id);
+        near.clear();targets.clear();fields.clear();halls.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();sorters.clear();
+        auto visit=[&](Cell id,Frame3 frame){
             V q=frame.local(pos);
-            if(fabsf(q.x)>111||fabsf(q.z)>141)continue;
+            if(fabsf(q.x)>112||fabsf(q.z)>144)return;
             auto &ch=get(id);
+            for(const auto& room:ch.halls)halls.emplace_back(room,frame);
             if(ch.hasScout&&len2(ch.hub-q)<sq(48.f))scouts.emplace_back(makeScout(ch.hub,id,seed),frame);
+            for(const auto& mill:ch.cutters)cutters.emplace_back(mill,frame);
+            for(const auto& chain:ch.sorters)sorters.emplace_back(chain,frame);
             for(const auto &lift:ch.lifts)lifts.emplace_back(lift,frame);
             if(ch.activeFreight)freight.emplace_back(ch.route,frame);
             auto add=[&](const Solid& s){
@@ -79,10 +99,17 @@ public:
                     f.at=frame.point(f.at);f.axis=frame.b*f.axis;fields.push_back(f);
                 }
             }
+        };
+        Cell mid=Fold::nearest(origin,pos);
+        for(int x=-1;x<=1;x++)for(int z=-2;z<=2;z++){
+            Cell id={mid.x+x,0,mid.z+z};
+            visit(id,Fold::frame(origin,id));
         }
+        Weir::patches(origin,pos,31.f,seed,visit);
         staticNear=near.size();staticTargets=targets.size();
         if(chunks.size()>185){
             std::erase_if(chunks,[&](const auto& pair){
+                if(pair.first.y)return len2(Weir::from(pair.first,seed).pose(origin,pair.first).p-pos)>sq(240.f);
                 auto d=pair.first-mid;
                 return std::abs(d.x)>4||std::abs(d.z)>5;
             });

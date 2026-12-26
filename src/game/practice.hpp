@@ -141,4 +141,161 @@ struct StopRun {
     }
 };
 
+struct RoofRun {
+    bool jumped=false;
+    static V approach(bool plant){return norm(plant?X+Z*.143f:-X-Z*.435f);}
+    Input input(Game& game,bool plant){
+        Runner& r=game.r;
+        V dir=approach(plant);
+        float x=plant?r.p.x:-r.p.x;
+        V look=dir;
+        if(plant){
+            look.y=.15f+.57f*ease(6.2f,12.3f,x)-.98f*ease(12.4f,17.7f,x);
+            look.z-=.68f*ease(17.f,24.f,x);
+        }else{
+            look.y=.204f+.191f*ease(1.f,4.f,x)-.636f*ease(4.51f,7.8f,x);
+            look.z+=.25f*ease(6.9f,11.f,x);
+        }
+        Input in=steer(r,dir,look,ease(plant?26.3f:9.13f,plant?22.2f:6.23f,x));
+        if(!jumped&&x>(plant?7.04f:3.36f)&&r.grounded)jumped=in.jump=true;
+        in.jumpDown=jumped&&x<(plant?15.28f:8.2f);
+        return in;
+    }
+};
+
+// Turn through the atrium and take four flights to the upper garden.
+struct GardenRun {
+    int stage=0;
+    static constexpr V stop[]={
+        {-1.85f,0,-9.58f},{-12.32f,0,-10.f},{-19.24f,0,-11.13f},{-32.856f,0,-11.13f},
+        {-32.856f,3.9675f,-22.85f},{-18.14f,7.935f,-22.85f},
+        {-18.14f,11.9025f,-11.31f},{-30.22f,15.87f,-11.31f}
+    };
+    Input input(Game &game){
+        Runner& r=game.r;
+        constexpr int n=int(std::size(stop));
+        if(stage>=n){
+            auto stopInput=steer(r,-X,X*.33f-Z-Y*.814f,0);
+            stopInput.lookX=std::clamp(stopInput.lookX,-.0185f,.0185f);
+            return stopInput;
+        }
+        int i=stage;
+        V delta=stop[i]-r.p;
+        V heading=norm(reject(stop[i]-(i?stop[i-1]:V{0,0,3.5f}),Y));
+        float remain=dot(delta,heading);
+        if(remain<(i==n-1?1.54f:.76f))stage++;
+        V along=i+1<n?norm(reject(stop[i+1]-stop[i],Y)):-X;
+        V off=reject(reject(delta,Y),heading);
+        auto aim=[&](float reach){
+            float dist=std::clamp(remain,0.f,reach);
+            return off+dist*heading+(reach-dist)*along;
+        };
+        float up=ease(-27.75f,-31.25f,r.p.x)*ease(0.f,2.1f,-r.p.z-10.44f);
+        if(i>3)up=ease(15.69f,14.32f,r.p.y);
+        return steer(r,aim(2.71f),norm(aim(4.77f))+Y*(up*.263f-.135f));
+    }
+};
+
+// Start on the dispatch roof and walk out through the kitchen using
+// ordinary movement input. All three lines reach the same river mouth.
+struct SpillRun {
+    enum Path {Stairs,Water,Orchard};
+    int stage=0;
+    bool finished=false;
+    float distance=0;
+    Input input(Game &game,Path path=Stairs){
+        const auto& r=game.r;
+        Frame3 world=Fold::frame({},game.city.origin);
+        V foot=world.point(r.p);
+        auto weir=Weir::plan(0,0,game.city.seed);
+        Wetland marsh(weir,game.city.seed);
+        if(finished)return steer(r,r.forward,-r.up*.29f+r.forward,0);
+        if(foot.x<=-120.02f){
+            auto here=weir.project(foot);
+            distance=here.distance;
+            if(distance>weir.length()-4.5f)finished=true;
+            auto goal=[&](float look){
+                float s=std::min(distance+look,weir.length());
+                return world.local(marsh.place(s,-55.f).p)-r.p;
+            };
+            return steer(r,goal(4.8f),norm(goal(14.39f))+r.up*.062f);
+        }
+        float z=path==Stairs?-6.32f:path==Water?4.885f:-17.42f;
+        V marks[]={
+            {-1.85f,0,-9.58f},{-12.32f,0,-10.f},{-19.39f,0,-11.13f},
+            {-21.323f,0,-9.79f},{-21.74f,0,-6.37f},{-38.71f,0,-6.32f},
+            path==Orchard?V{-48.659f,0,-7.62f}:V{-43.48f,0,path==Water?-4.77f:z},
+            {path==Orchard?-49.56f:-51.94f,0,z},{-103.93f,0,z},
+            {-110.13f,0,path==Water?3.53f:-5.27f},{-116.34f,0,1.f},{-124.112f,0,1.f}
+        };
+        int i=stage;
+        int last=int(std::size(marks))-1;
+        V start=i?marks[i-1]:V{0,0,3.5f};
+        V head=norm(marks[i]-start);
+        V next=i<last?norm(marks[i+1]-marks[i]):-X;
+        V diff=reject(marks[i]-foot,Y);
+        float remain=dot(diff,head);
+        if(i<last&&remain<.78f)++stage;
+        auto follow=[&](float reach){
+            float slide=std::clamp(remain,0.f,reach);
+            return world.b.local(reject(diff,head)+head*slide+next*(reach-slide));
+        };
+        float fall=ease(-44.f,-55.f,foot.x)*ease(-109.f,-98.f,foot.x);
+        V aim=norm(follow(4.71f))-r.up*(.109f+.218f*fall);
+        return steer(r,follow(2.76f),aim);
+    }
+};
+
+
+// The line through the indoor blocks doubles as a reproducible sprint test.
+// Only forward input, mouse motion and the initial rooftop vault are used.
+struct ArcadeRun {
+    static constexpr V dyeWorks[]={
+        {1.5f,-1,40.f},{1.5f,-1,29.82f},{Exchange::west,-1,29.82f},
+        {Exchange::west,16.64f,-28.14f},{16.26f,31.82f,-28.14f},
+        {16.26f,31.82f,29.518f},{19.23f,31.82f,30.17f},{19.23f,31.82f,80.1f},
+        {18.946f,31.82f,102.44f}};
+    static constexpr V printWorks[]={
+        {0,0,3.5f},GardenRun::stop[0],GardenRun::stop[1],GardenRun::stop[2],
+        GardenRun::stop[3],GardenRun::stop[4],{7.72f,15.87f,-22.85f},
+        {7.72f,31.82f,8.374f},{18.435f,31.82f,8.374f},{18.435f,31.82f,-19.755f}};
+    static constexpr Cell cutting={0,0,-2};
+    static constexpr V salt[]={
+        {36.4f,-16,0},{-13.684f,-5.6f,0},{-13.684f,4.046f,23.41f},{20.813f,16.68f,23.41f},
+        {20.813f,41.36f,-25.114f},{59.187f,41.36f,-25.114f},{59.187f,16.68f,23.41f},
+        {93.684f,4.046f,23.41f},{93.684f,-5.6f,0},{43.62f,-16,0}};
+    static constexpr V cistern[]={
+        {-36.46f,-16,0},{-26.93f,-16,0},{-26.93f,-6.66f,26.26f},
+        {25.43f,2.27f,26.26f},{25.43f,16.64f,-25.44f},{-25.4f,16.64f,-25.44f},
+        {-25.4f,31.82f,26.24f},{22.41f,53.72f,26.24f}};
+    int corner=1;
+    bool done=false;
+    void atTram(Game& g){
+        g.city.origin=CX-CZ;
+        g.r.p=cistern[0]+Y*.002f;g.r.forward=X;g.r.pitch=.146f;
+        g.city.refresh(g.r.p,true);
+    }
+    Input follow(const Game& g,Cell cell,std::span<const V> course,float early){
+        const auto& r=g.r;
+        V here=Fold::frame(cell,g.city.origin).point(r.p);
+        V delta=reject(course[corner]-here,Y);
+        V d=norm(reject(course[corner]-course[corner-1],Y));
+        float rest=dot(delta,d);
+        bool last=corner+1==int(course.size());
+        if(last&&rest<.62f)done=true;
+        if(done)return {};
+        V next=last?d:norm(reject(course[corner+1]-course[corner],Y));
+        V aim=reject(delta,d)+d*std::clamp(rest,0.f,early)+next*std::max(early-rest,0.f);
+        float yaw=atan2f(dot(aim,r.right()),dot(aim,r.forward));
+        float pitch=std::clamp(dot(r.v,Y)*.059f-.078f,-.24f,.29f);
+        if(rest<.715f&&!last)corner++;
+        return Input{.advance=1,.lookX=std::clamp(yaw,-.064f,.064f),.lookY=(r.pitch-pitch)*.051f};
+    }
+    Input input(const Game& g,bool rainwell){
+        if(rainwell)return follow(g,CX-CZ,cistern,2.41f);
+        if(corner==1&&g.city.origin==Cell{})return rehearsal(g);
+        return follow(g,-CZ,dyeWorks,2.41f);
+    }
+};
+
 } // namespace gs

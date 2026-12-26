@@ -24,6 +24,7 @@ struct Game {
     int ward=0,visits=0;
     float chamber=0,sense=0;
     TransitSound transit{};
+    GardenSound garden{};
     bool running=false,finished=false,valid=true,trial=false;
     Frame3 reference()const{return Fold::frame({},city.origin);}
     V finish()const{return Fold::frame(city.origin,Cell{0,0,-9}).point({40,-12.6f,0});}
@@ -64,17 +65,21 @@ struct Game {
         double last=haulTime;haulTime+=tick;
         city.moving(before,haulTime,last);
         listenToFreight(last);
-        r.tick(city.near,city.fields,input,events,tick,Fold::normal(city.origin,r.p));
-        Cell cell=Fold::nearest(city.origin,r.p);
+        auto beforeStep=Weir::read(city.origin,r.p,city.seed);
+        listenToGarden(beforeStep.affinity);
+        r.tick(city.near,city.fields,input,events,tick,beforeStep.axes.y);
+        auto afterStep=Weir::read(city.origin,r.p,city.seed);
+        Cell cell=afterStep.cell;
+        V worldUp=afterStep.axes.y;
         if(cell!=city.origin){
             Frame3 convert=Fold::frame(cell,city.origin);
             r.rebase(convert);
+            worldUp=convert.b*worldUp;
             city.origin=cell;
             city.refresh(r.p,true);
             city.moving(r.p,haulTime,last);
         }
-        V worldUp=Fold::normal(cell,r.p);
-        ward=district(cell,city.seed);
+        ward=afterStep.affinity>.91f?(afterStep.distance<.33f?2:afterStep.distance<.74f?3:5):district(cell,city.seed);
         r.gravity.mix=damp(r.gravity.mix,sat(.5f-.5f*dot(reference().b*worldUp,Y)),2.1f,tick);
         if(trial&&!finished&&crossesMeter(cell,r.p)){
             finished=true;firstTime=time;delta=best>0?float(time-best):0.f;
@@ -100,9 +105,87 @@ struct Game {
                 if(ear)chamber+=ease(16,1,ear.t)*.29f;
             }
             chamber=sat(chamber-.16f);
+            for(const auto& space:city.halls){
+                float weight=space.amount(space.pose.local(head));
+                chamber=std::max(chamber,space.resonance*weight);
+            }
         }
         if(r.dropMeter>31.f&&!input.duck)reset();
         if(r.dropMeter>180.f)reset();
+    }
+    void listenToGarden(float affinity){
+        garden={};
+        V right=r.right();
+        float canopy=0;
+        for(const Solid& s:city.targets){
+            bool stream=s.kind==Kind::Channel;
+            if(!stream&&s.kind!=Kind::Trunk&&s.kind!=Kind::Garden)continue;
+            V d=s.c-r.p-r.up*1.42f;
+            if(stream&&s.form!=Solid::Form::Face){
+                // The near bank may be many metres from the pool centre.
+                V local=s.b.local(-d);
+                d+=s.b*(s.form==Solid::Form::Box?clamp3(local,s.r):capped(local,s.r));
+            }
+            float dist2=len2(d);
+            if(dist2>sq(32.f))continue;
+            float dist=sqrtf(dist2);
+            float pan=dot(right,norm(d));
+            if(stream){
+                float gain=ease(18.f,1.48f,dist)*((s.key&Steam)?1.f:.71f);
+                if(gain>garden.water){garden.water=gain;garden.waterPan=pan;}
+            }else{
+                float gain=ease(19.f,2.9f,dist)*(s.kind==Kind::Trunk?.84f:.39f);
+                canopy+=gain;
+                if(gain>garden.leaves){garden.leaves=gain;garden.leafPan=pan;}
+            }
+        }
+        for(const auto& cutter:city.cutters){
+            V ear=r.p+r.up*1.43f;
+            V delta=cutter.pose.point(cutter.tool(haulTime))-ear;
+            float level=ease(48.f,3.3f,len(delta))*(.475f+.525f*cutter.bite(haulTime));
+            if(level>garden.cutter){
+                garden.cutter=level;
+                garden.toolPan=dot(norm(delta),right);
+                garden.toolPhase=cutter.phase(haulTime);
+            }
+        }
+        for(const auto& room:city.halls){
+            if(room.quarry){
+                // Let the music carry the runner out of the mine and across
+                // its roof. Only the acoustic reflections stop at the hatch.
+                V q=room.pose.local(r.p)-room.center;
+                V d=room.half-abs3(q);
+                float high=ease(0,room.half.y,q.y);
+                float end=std::min({d.x,d.y+13.f,d.z});
+                float presence=ease(-9.6f,3.2f,end);
+                garden.salt=std::max(garden.salt,presence);
+                garden.ridge=std::max(garden.ridge,presence*high);
+            }
+            if(room.radius<=0)continue;
+            V ear=r.p+r.up*1.46f;
+            V mouth=room.outlet;
+            V q=room.pose.local(ear);
+            V foot=mouth;
+            foot.y=room.center.y-room.half.y+.39f;
+            V closest={mouth.x,std::clamp(q.y,foot.y,mouth.y),mouth.z};
+            V horizontal=reject(q-closest,Y);
+            V direction=norm(horizontal);
+            V source=room.pose.point(closest+direction*room.radius)-ear;
+            float open=ease(mouth.y-5.f,mouth.y+5.7f,q.y);
+            float splash=ease(32.f,1.51f,len(source))*(1.f-.73f*open);
+            float lower=ease(23.3f,1.68f,len(foot-q));
+            splash=std::max(splash*.783f,lower);
+            if(splash>garden.spray){
+                garden.spray=splash;
+                // The middle of the column is surrounded by water.
+                garden.sprayPan=dot(right,norm(source))*ease(room.radius,room.radius+2.2f,len(horizontal));
+            }
+            float threshold=room.amount(q)*ease(48.f,25.f,len(horizontal));
+            garden.reservoir=std::max(garden.reservoir,std::max(threshold,.94f*splash));
+        }
+        // Let an isolated trough make a little sound without changing
+        // the whole score. An orchard, an open bath or the weir can.
+        garden.growth=sat(std::max(affinity,.76f*garden.water+ease(1.1f,5.76f,canopy)));
     }
     void listenToFreight(double last){
         machinery=0;ventilation=0;fanPan=0;
@@ -121,6 +204,43 @@ struct Game {
                 transit.train=level;
                 transit.trainPan=pan;
                 transit.pitch=std::clamp(.66f+motion*.41f-approach*.0032f,.61f,1.15f);
+            }
+        }
+        if(!city.origin.y&&std::abs(city.origin.x)<=1&&std::abs(city.origin.z)<=1){
+            auto frame=reference();
+            V head=frame.point(r.p+r.up*1.437f);
+            V d=head-PrintHouse::platen;
+            V nearest={std::clamp(d.x,-3.82f,3.82f),std::clamp(d.y,1.23f,9.14f),0};
+            V offset=frame.b.local(nearest-d);
+            float above=ease(-4.2f,1.f,d.y);
+            transit.press=ease(21.46f,1.855f,len(offset))*(.21f+.79f*above);
+            transit.pressPan=dot(r.right(),offset)/std::max(3.62f,len(offset));
+            transit.phase=PrintHouse::phase(haulTime);
+            transit.sorting=.847f*transit.press;
+        }
+        for(const auto& mail:city.sorters){
+            V head=r.p+r.up*std::min(1.5f,r.h-.12f);
+            V local=mail.pose.local(head)-mail.axle;
+            float y=std::clamp(local.y,0.f,mail.rise);
+            V toChain=mail.pose.b*(V{0,y,0}-local);
+            float range=len(toChain);
+            float gain=ease(22.46f,2.34f,range);
+            transit.sorting=std::max(transit.sorting,ease(26.61f,8.4f,range));
+            if(gain<=0)continue;
+            if(gain>transit.mail){
+                transit.mail=gain;
+                transit.mailPan=dot(r.right(),toChain)/std::max(range,2.94f);
+            }
+            // Opposing trays pass the centres of the two end wheels at
+            // the same time. Hear the closer wheel at the actual handoff.
+            auto notch=[&](double t){
+                double travel=t*mail.pace-mail.rise-.5*pi*mail.radius;
+                return std::floor(travel*mail.slots/mail.length());
+            };
+            if(notch(last)!=notch(haulTime)){
+                V source=mail.pose.b*(Y*(local.y>mail.rise*.5f?mail.rise:0.f)-local);
+                float click=ease(19.8f,1.82f,len(source));
+                if(click>.016f)events.emit(Cue::Tray,click,dot(r.right(),norm(source)));
             }
         }
         for(auto &car:city.lifts){
@@ -179,7 +299,7 @@ inline Input rehearsal(const Game &g){
     if(g.city.origin==Cell{}){
         float z=-r.p.z;
         in.jump=z>8.84f&&z<10.9f&&r.grounded;
-        in.jumpDown=z>6.55f&&z<13.f;
+        in.jumpDown=in.jump;
         float x=2.f*ease(13.f,29.f,z);
         in.sideways=std::clamp(.34f*(x-r.p.x),-.26f,.26f);
     }

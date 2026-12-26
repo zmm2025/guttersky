@@ -8,9 +8,11 @@ struct Input {
     float sideways=0,advance=0,lookX=0,lookY=0;
     bool jump=false,jumpDown=false,duck=false,walk=false,use=false;
 };
-enum class Cue:u8 { Step,Jump,Land,Skid,Vault,Kick,Wall,Boost,Reset,Check,Finish,Select,Flip,Plant,Stride,Pass,Drift,Servo,Couple,Vent,Arrival,Departure,Brake,Depart };
+enum class Cue:u8 { Step,Jump,Land,Skid,Vault,Kick,Wall,Boost,Reset,Check,Finish,Select,Flip,Plant,Stride,Pass,Drift,Servo,Couple,Vent,Arrival,Departure,Brake,Depart,Grip,Loose,Tray };
 struct TransitSound {
     float lift=0,liftPan=0,train=0,trainPan=0,pitch=1;
+    float mail=0,mailPan=0,sorting=0;
+    float press=0,pressPan=0,phase=0;
 };
 struct SoundEvent {Cue type;float amount,pan;Kind surface;};
 struct Events {
@@ -19,9 +21,9 @@ struct Events {
         if(sounds.size()<32)sounds.push_back({type,amount,pan,surface});
     }
 };
-enum class Action { Idle,Run,Walk,Jump,Fall,Slide,Duck,Wall,Vault,Mantle,Roll,Updraft,Float };
+enum class Action { Idle,Run,Walk,Jump,Fall,Slide,Duck,Wall,Vault,Mantle,Roll,Updraft,Float,Ascent,Swing };
 inline const char* label(Action a){
-    constexpr const char* names[]={"Still","Run","Walk","Jump","Freefall","Slide","Duck","Wall run","Vault","Climb","Roll","Updraft","Low gravity"};
+    constexpr const char* names[]={"Still","Run","Walk","Jump","Freefall","Slide","Duck","Wall run","Vault","Climb","Roll","Updraft","Low gravity","Wall step","Swing"};
     return names[int(a)];
 }
 struct Reach {
@@ -31,6 +33,8 @@ struct Reach {
     u32 carrier=0;
     float lead=-1;
     bool planted=false;
+    float approach=0,allowance=0,eyeHeight=0,incoming=0;
+    bool spring=false;
     float phase()const{return sat(1.f-left/duration);}
 };
 struct Gravity {float mix=0;};
@@ -61,7 +65,7 @@ struct Runner {
     float drive=0,focus=0,underFor=0,vaultPose=0;
     bool passedGate=false;
     int chain=0;
-    enum class Link {None,Edge,Slide,Vault,Roll,Kick};
+    enum class Link {None,Edge,Slide,Vault,Roll,Kick,Swing};
     Link link=Link::None;
     void reward(Link move,float gain){
         if(speed()<5.5f||focus>.84f)return;
@@ -72,7 +76,20 @@ struct Runner {
     }
     float best=0;
     double path=0;
+    struct Grip {
+        bool active=false,overhead=false;
+        float age=0,lock=0,angle=0,rate=0,vertical=0,length=0,hand=0;
+        V pivot{},along{},pole{};
+    } grip;
+    float swing=0,readyGrip=0;
+    bool grab(Scene scene,Input input,Events& ev,float dt);
     Reach reach;
+    struct Scramble {
+        bool active=false,used=false;
+        float age=0,entry=0;
+        V out{},contact{};
+    } scramble;
+    float held=0,spring=0,ascent=0,bound=0;
     V right() const{return norm(cross(forward,up),X);}
     V facing() const{return forward*cosf(pitch)+up*sinf(pitch);}
     float speed() const{return len(reject(v,grounded?floorN:up));}
@@ -87,6 +104,8 @@ struct Runner {
         wallN=f.b*wallN;lastWall=f.b*lastWall;wallPoint=f.point(wallPoint);
         supportVelocity=f.b*supportVelocity;gait=f.b*gait;
         for(auto &foot:soles){foot.at=f.point(foot.at);foot.normal=f.b*foot.normal;}
+        grip.pivot=f.point(grip.pivot);grip.along=f.b*grip.along;grip.pole=f.b*grip.pole;
+        scramble.out=f.b*scramble.out;scramble.contact=f.point(scramble.contact);
         reach.from=f.point(reach.from);reach.to=f.point(reach.to);reach.hand=f.point(reach.hand);reach.dir=f.b*reach.dir;
     }
     void setVertical(float vertical){v=reject(v,up)+up*vertical;}
@@ -121,23 +140,42 @@ struct Runner {
         if(!top||dot(top.normal,up)<.77f)return false;
         float rise=dot(top.point-p,up);
         if(rise<.298f||rise>maxRise)return false;
-        bool high=rise>1.29f;
+        bool high=rise>1.29f||scramble.active||(!grounded&&rise>.59f&&face.t<1.17f);
         if(high&&face.t>1.38f)return false;
-        float carry=std::max(high?2.2f:3.25f,speed());
-        if(high)carry=std::max(2.2f,carry*.81f);
-        V target=top.point+up*.055f+dir*(high?.38f:.68f);
-        if(!clear(target,up,crouched+.12f,radius,scene))return false;
+        float pace=speed();
+        // A close catch trades speed for height. A running step over a low
+        // obstacle carries the approach right through the hand plant.
+        float carry=std::max(3.25f,pace);
+        if(high){
+            float lift=std::max(0.f,rise-.74f);
+            carry=std::max(2.8f,sqrtf(std::max(0.f,pace*pace-22.f*lift)));
+            if(scramble.active)carry=std::max(carry,scramble.entry*.63f);
+        }
+        float seconds=high?.161f+.072f*rise+.081f*ease(8,1,pace):std::clamp((face.t+.80f)/carry,.141f,.44f);
+        float over=high?std::clamp(carry*seconds*.329f-.356f,.39f,1.14f):.68f;
+        V target=top.point+up*.055f+dir*over;
+        if(!clear(target,up,crouched+.12f,radius,scene)){
+            if(!high)return false;
+            target=top.point+up*.055f+dir*.38f;
+            if(!clear(target,up,crouched+.12f,radius,scene))return false;
+        }
         if(!clear(p+up*(rise+.055f),up,crouched+.12f,radius,scene))return false;
-        float seconds=high?.285f+.078f*rise:std::clamp((face.t+.80f)/carry,.141f,.44f);
         reach={seconds,seconds,rise,carry,p,target,top.point,dir,high};
         reach.lead=dot(right(),dir)<-.043f?1.f:-1.f;
+        reach.approach=pace;reach.eyeHeight=eye;reach.incoming=std::clamp(dot(v,up),-.5f,6.5f);
+        reach.allowance=std::max(0.f,face.t-(radius+.012f)/std::max(.36f,-dot(face.normal,dir)));
         if(top.hit->kind==Kind::Carrier)reach.carrier=top.hit->key;
-        if(!high&&request&&face.t>.56f&&face.t<std::max(2.5f,speed()*.216f))reward(Link::Vault,1.15f);
+        if(!high&&grounded&&pace>5.25f&&rise>.37f){
+            auto behind=ray(top.point+dir*.94f+up*.24f,-up,.74f,scene);
+            reach.spring=bar||!behind||face.hit->kind==Kind::Vault||face.hit->kind==Kind::Counter;
+        }
+        if(!high&&request&&face.t>.56f&&face.t<std::max(2.5f,pace*.216f))reward(Link::Vault,1.15f);
+        scramble.active=false;
         release();h=crouched+.12f;recoilV=.36f;
         ev.emit(Cue::Vault,high?1.f:.8f,0,face.hit->kind);
         return true;
     }
-    void doReach(Scene scene,float dt,Events& ev){
+    void doReach(Scene scene,float dt,Events& ev,Input input){
         if(reach.carrier)for(auto &s:scene){
             if(s.kind!=Kind::Carrier||s.key!=reach.carrier)continue;
             reach.hand+=s.velocityAt(reach.hand)*dt;reach.to+=s.velocityAt(reach.to)*dt;
@@ -148,28 +186,112 @@ struct Runner {
         float t=reach.phase();
         V delta=reach.to-reach.from;
         float y=dot(delta,up);
-        float horizontal=reach.high?ease(.32f,1,t):t;
-        float take=std::clamp(1.f-.91f/std::max(1.f,len(reject(delta,up))),.31f,.69f);
-        float vertical=ease(0,reach.high?.6f:take,t)*y+(.15f+.045f*reach.rise)*sinf(t*pi);
-        V q=reach.from+reject(delta,up)*horizontal+up*vertical;
+        V flat=reject(delta,up);
+        float distance=std::max(.01f,len(flat));
+        float travel=t*distance;
+        float take=std::clamp(1.f-.91f/std::max(1.f,distance),.31f,.69f);
+        float vertical=ease(0,take,t)*y+(.15f+.045f*reach.rise)*sinf(t*pi);
+        if(reach.high){
+            // Match entry and exit derivatives, using the last point the
+            // hips can reach below the lip as the transfer between curves.
+            auto hermite=[](float x,float slopeIn,float slopeOut){
+                return x*x*(3.f-2*x)+x*(1-x)*((1-x)*slopeIn-x*slopeOut);
+            };
+            float a=std::min(reach.allowance,distance*.77f),b=distance-a;
+            float f=std::clamp(.56f+.045f*(reach.rise-1.75f),.51f,.63f);
+            float da=reach.duration*f,db=reach.duration-da;
+            float mid=std::min(2.05f,1.34f*a/da);
+            if(t<f)travel=a*hermite(t/f,std::min(2.34f,reach.approach*da/std::max(a,.001f)),mid*da/std::max(a,.001f));
+            else travel=a+b*hermite((t-f)/(1.f-f),mid*db/b,std::min(2.48f,reach.carry*db/b));
+            // The runner draws the knees in as the chest rises past the edge.
+            vertical=y*hermite(sat(t/(f+.051f)),.74f,.16f)+.093f*sinf(t*pi);
+        }
+        V q=reach.from+flat*(travel/distance)+up*vertical;
         for(int j=0;j<3;j++)for(auto &s:scene){
             Contact hit=collide(q,up,h,radius,s);
             if(hit.depth>0)q+=hit.n*(hit.depth+.0005f);
         }
         p=q;v=reach.dir*reach.carry;
         float gap=dot(reach.hand-p,reach.dir);
-        if(!reach.planted&&gap<(reach.high?.39f:.24f)){
+        if(!reach.planted&&gap<(reach.high?.45f:.32f)){
             ev.emit(Cue::Plant,reach.high?1.f:.94f,reach.lead*.4f);
             reach.planted=true;
         }
-        if(reach.left<=0){
-            v+=up*(reach.high?.5f:1.5f);
-            plant=.11f;airTime=0;jumpAge=.17f;
+        if(reach.spring&&input.jumpDown&&held>.065f&&gap<.128f&&gap>-.38f&&!input.duck){
+            // The shoe drives off the top while it is still underneath us.
+            // Leave a normal vault alone when the runner releases early.
+            if(clear(p+up*.58f,up,height,radius,scene)){
+                reach.left=0;reach.spring=false;
+                spring=.31f;drive=std::min(2.18f,drive+.58f);
+                launch(10.82f,ev,Cue::Jump);
+                airTime=0;
+                return;
+            }
         }
+        if(reach.left<=0){
+            v+=up*(reach.high?.11f:1.5f);
+            plant=reach.high?.028f:.11f;airTime=0;jumpAge=.17f;
+        }
+    }
+    bool wallStep(Scene scene,Input input,Events& ev,float dt,V aim){
+        if(grounded){scramble.active=scramble.used=false;return false;}
+        if(!scramble.active){
+            if(scramble.used||wall||wallGrace>0||input.advance<.48f||input.duck||
+               jumpAge>.465f||boost>0||speed()<5.6f||dot(v,up)<-1.4f)return false;
+            V run=norm(reject(v,up));
+            auto face=ray(p+up*.83f,run,radius+.22f,scene);
+            if(!face||face.hit->kind==Kind::Carrier||face.hit->kind==Kind::Rail||
+               dot(face.normal,run)>-.833f||dot(face.normal,forward)>-.789f||fabsf(dot(face.normal,up))>.21f)return false;
+            // A shoulder-high lip should be vaulted from this jump. Only
+            // place the second foot on a wall that continues overhead.
+            auto high=ray(p+up*1.97f,run,radius+.47f,scene);
+            if(!high||dot(face.normal,high.normal)<.91f)return false;
+            scramble={true,true,0,speed(),face.normal,face.point};
+            float charge=std::max(0.f,-dot(v,face.normal));
+            float vertical=std::max(0.f,dot(v,up));
+            float driveUp=std::min(11.88f,sqrtf(sq(vertical)+sq(charge*.756f)));
+            V tangent=norm(cross(up,scramble.out));
+            v=tangent*dot(tangent,v)+norm(reject(up,scramble.out),up)*driveUp;
+            ev.emit(Cue::Plant,.91f,0,face.hit->kind);
+            coyote=0;buffer=0;plant=0;
+        }
+        auto &s=scramble;
+        s.age+=dt;
+        V out=norm(reject(s.out,up)),side=norm(cross(up,out));
+        V rise=norm(reject(up,s.out),up);
+        float rate=dot(v,rise);
+        if(input.jump&&s.age>.059f){
+            s.active=false;wallLock=.39f;lastWall=s.out;
+            V launchDir=norm(out*1.45f+reject(aim,out)*.74f,out);
+            v=launchDir*std::clamp(s.entry*.68f,5.65f,9.f);
+            launch(8.81f,ev,Cue::Kick);
+            return false;
+        }
+        if(rate<5.65f&&input.advance>.1f&&startReach(-out,scene,true,ev)){
+            doReach(scene,dt,ev,input);
+            return true;
+        }
+        auto touch=ray(p+up*.29f,-out,.76f,scene);
+        if(!touch||dot(touch.normal,s.out)<.81f||rate< -1.4f||s.age>.65f||input.duck||input.advance<.12f){
+            s.active=false;plant=.055f;wallLock=.21f;lastWall=s.out;
+            if(!touch&&rate>.1f&&input.advance>.1f)v-=out*(s.entry*.44f);
+            return false;
+        }
+        s.contact=touch.point;
+        if(s.age>=.161f&&s.age-dt<.161f)ev.emit(Cue::Step,.92f,.13f,Kind::Wall);
+        float lateral=approach(dot(v,side),dot(aim,side)*4.63f,dt*9.6f);
+        float press=std::clamp((touch.t-radius-.013f)*26.f,-.64f,2.63f);
+        v=side*lateral+rise*(rate-dt*22.2f)-s.out*press;
+        move(scene,dt,false);
+        dropMeter=0;airTime+=dt;
+        return true;
     }
     void move(Scene scene,float dt,bool snapping){
         V previous=p;
         V inherited=supportVelocity;
+        V oldFloor=floorN;
+        bool canTurn=snapping&&!carrier;
+        V travel=reject(v,floorN);
         carrier=0;supportVelocity=zero;
         float fall=dot(v,up);
         p+=v*dt;
@@ -179,7 +301,10 @@ struct Runner {
             float tilt=dot(col.n,up);
             p+=col.n*(col.depth+.00015f);
             float into=dot(v+inherited-s.velocityAt(col.point),col.n);
-            if(into<0)v-=col.n*into;
+            if(into<0){
+                v-=col.n*into;
+                if(tilt<=.68f)canTurn=false;
+            }
             if(tilt>.68f && tilt>support && (snapping||fall<=4.5f) && plant<=0){
                 support=tilt;grounded=true;floorN=col.n;groundKind=s.kind;
                 carrier=s.kind==Kind::Carrier?s.key:0;supportVelocity=s.velocityAt(col.point);
@@ -237,6 +362,15 @@ struct Runner {
                 resolve(*supportHit.hit,supportHit);
             }
         }
+        // A planted foot redirects the stride onto the next incline. Keep
+        // the tangent's length through a change of surface, even as the
+        // capsule rolls around the nosing. Never undo a wall impact or
+        // borrow speed from a drop, a lift or the normal adhesion impulse.
+        if(canTurn&&grounded&&!carrier&&dot(oldFloor,floorN)>.785f){
+            V flat=reject(travel,up);
+            V surface=flat-up*(dot(flat,floorN)/dot(floorN,up));
+            v=norm(surface)*len(travel);
+        }
         v+=inherited-supportVelocity;
     }
     void align(V target){
@@ -255,11 +389,15 @@ struct Runner {
         decay(buffer);decay(coyote);decay(plant);decay(slideLock);decay(wallLock);
         decay(roll);decay(boost);decay(wallGrace);decay(strike);
         jumpAge+=dt;
+        readyGrip=0;
+        decay(grip.lock);decay(spring);decay(bound);held=input.jumpDown?held+dt:0;
         if(input.jump){buffer=.168f;roll=0;}
         V wish=limit(forward*input.advance+right()*input.sideways,1.f);
         float effort=len(wish);
         V dir=norm(wish,forward);
-        if(reach.left>0){doReach(scene,dt,ev);return;}
+        if(reach.left>0){doReach(scene,dt,ev,input);return;}
+        if(grab(scene,input,ev,dt))return;
+        if(wallStep(scene,input,ev,dt,dir))return;
         bool down=input.duck||roll>0;
         float target=down?crouched:height;
         float next=approach(h,target,dt*(down?10.f:6.5f));
@@ -280,7 +418,7 @@ struct Runner {
             if(y<-.5f||y>f.height||len2(reject(p-f.at,f.axis))>sq(f.radius))continue;
             if(!f.type){
                 float t=len(reject(p-f.at,f.axis))/f.radius;
-                float strength=ease(1.f,.72f,t)*ease(f.height,f.height-3.8f,y);
+                float strength=ease(1.f,f.core,t)*ease(f.height,f.height-3.8f,y);
                 if(strength>wind){
                     wind=strength;
                     eddy=reject(f.at-p,f.axis)*ease(f.height-1.5f,f.height-7.6f,y);
@@ -316,19 +454,33 @@ struct Runner {
             }else if(effort>.025f){
                 float targetSpeed=(input.walk?7.3f:down&&h<1.48f?4.2f:11.9f)*effort;
                 float along=dot(horiz,dir);
-                V sideways=horiz-dir*along;
-                float brake=(along<0?60.f:42.f);
-                sideways=limit(sideways,std::max(0.f,len(sideways)-dt*brake));
-                float acc=along<0?64.f:along<6?42.f:19.5f;
-                float drag=input.walk||down?21.f:drive>.04f?.19f:along>16.f?2.9f:1.04f;
-                along=approach(along,targetSpeed,dt*(along<targetSpeed?acc:drag));
-                horiz=dir*along+sideways;
+                // A runner can lean through a continuous turn. Redirect the
+                // existing tangent before applying acceleration so a change
+                // in heading cannot add speed or discard it on each step.
+                // A deliberate reversal still needs braking and a new push.
+                if(!down&&pace>3.4f&&effort>.54f&&along>.21f*pace){
+                    float theta=atan2f(dot(cross(horiz,dir),up),along);
+                    float rate=std::clamp(89.f/pace,4.76f,8.2f);
+                    V heading=rotate(horiz/pace,up,std::clamp(theta,-dt*rate,dt*rate));
+                    float drag=input.walk?21.f:drive>.04f?.19f:pace>16.f?2.9f:1.04f;
+                    float acc=pace<6.f?42.f:19.5f;
+                    horiz=heading*approach(pace,targetSpeed,dt*(pace<targetSpeed?acc:drag));
+                }else{
+                    V sideways=horiz-dir*along;
+                    float brake=(along<0?60.f:42.f);
+                    sideways=limit(sideways,std::max(0.f,len(sideways)-dt*brake));
+                    float acc=along<0?64.f:along<6?42.f:19.5f;
+                    float drag=input.walk||down?21.f:drive>.04f?.19f:along>16.f?2.9f:1.04f;
+                    along=approach(along,targetSpeed,dt*(along<targetSpeed?acc:drag));
+                    horiz=dir*along+sideways;
+                }
             }else horiz=limit(horiz,std::max(0.f,pace-dt*42.f));
             v=norm(horiz-up*(dot(horiz,floorN)/std::max(.68f,dot(floorN,up))),norm(horiz))*len(horiz);
-            if(!down&&!slide&&input.advance>.1f&&startReach(dir,scene,buffer>0||input.jumpDown,ev))return;
+            if(!down&&!slide&&input.advance>.1f&&startReach(dir,scene,buffer>0||input.jumpDown,ev)){doReach(scene,dt,ev,input);return;}
         }else{
             slide=false;
-            if(input.advance>.1f&&vertical<2.8f&&input.jumpDown&&startReach(dir,scene,true,ev))return;
+            if(input.advance>.1f&&input.jumpDown&&(vertical<2.8f||ray(p+up*.357f,dir,.893f,scene))&&
+               startReach(dir,scene,true,ev)){doReach(scene,dt,ev,input);return;}
         }
         V pathDir=norm(horiz,dir);
         bool touched=false;
@@ -373,7 +525,12 @@ struct Runner {
                 float jump=slide?8.65f:9.15f;
                 if(pace>6.f&&effort>.3f){
                     auto lip=ray(p+up*.29f+dir*std::clamp(pace*.117f,.77f,1.58f),-up,.96f,scene);
-                    if(!lip)reward(Link::Edge,.95f);
+                    if(!lip){
+                        bool push=!slide&&pace>7.f&&coyote>.046f&&dot(norm(horiz,dir),dir)>.72f&&
+                            !ray(p+dir*.59f+up*.26f,-up,.9f,scene);
+                        reward(Link::Edge,push?1.88f:.95f);
+                        if(push){jump+=1.32f;bound=.39f;}
+                    }
                     else if(slide&&slideTime>.16f&&slideTime<.6f)reward(Link::Slide,.57f);
                 }
                 launch(jump,ev,Cue::Jump);
@@ -410,7 +567,7 @@ struct Runner {
         }
         focus=std::max(0.f,focus-dt*.64f);
         if(drive>0){
-            float step=std::min(drive,dt*2.86f);
+            float step=std::min(drive,dt*(bound>0?5.1f:2.86f));
             if(pace>3.5f&&(effort>.12f||slide))v+=norm(reject(v,up))*step*ease(20.f,15.f,pace);
             drive-=step;
         }
@@ -506,11 +663,22 @@ struct Runner {
         recoilV+=(-355*recoil-29*recoilV)*dt;recoil+=recoilV*dt;
         recoil=std::clamp(recoil,-.25f,.15f);
         float desired=h-.17f;
-        if(reach.left>0)desired=std::max(desired,1.42f-.35f*sinf(pi*reach.phase()));
-        eye=damp(eye,desired,downRate(),dt);
+        if(reach.left>0){
+            float t=reach.phase();
+            // Follow the torso's arc through the catch. Pulling the knees
+            // up to clear a ledge can be much faster than lifting the head.
+            float lift=reach.rise+.055f+1.427f-reach.eyeHeight;
+            float start=std::clamp(reach.incoming*reach.duration,-.14f,lift*1.85f);
+            float finish=std::min(.29f,lift*.91f);
+            float arc=lift*smooth(t)+t*(1.f-t)*(start*(1.f-t)-finish*t);
+            float step=dot(p-reach.from,up);
+            eye=std::clamp(reach.eyeHeight+arc-step,.837f,1.68f);
+        }else eye=damp(eye,desired,downRate(),dt);
         landing=damp(landing,0,13,dt);
         compression=damp(compression,sat((height-h)/(height-crouched)),18,dt);
         turnLean=damp(turnLean,0,10,dt);
+        swing=damp(swing,grip.active?1.f:readyGrip,grip.active?68.f:readyGrip>0?39.f:18.f,dt);
+        ascent=damp(ascent,scramble.active?1.f:0.f,scramble.active?21.f:15.f,dt);
         lean=damp(lean,wall?wallSide:0.f,10,dt);
         airPose=damp(airPose,grounded?0.f:1.f,11,dt);
         reachArm=damp(reachArm,reach.left>0?1.f:0.f,reach.left>0?25.f:13.f,dt);
@@ -519,7 +687,7 @@ struct Runner {
         twist=damp(twist,dot(v,right())*.048f+turnLean*1.8f,12,dt);
         fovSpeed=damp(fovSpeed,ease(3,19,pace)+(slide?.15f:0),6.8f,dt);
         action=reach.left>0?(reach.high?Action::Mantle:Action::Vault):
-            wall?Action::Wall:boost>0?Action::Updraft:roll>0?Action::Roll:
+            grip.active?Action::Swing:scramble.active?Action::Ascent:wall?Action::Wall:boost>0?Action::Updraft:roll>0?Action::Roll:
             grounded?(slide?Action::Slide:h<1.4f?Action::Duck:pace<.65f?Action::Idle:input.walk?Action::Walk:Action::Run):
             floating?Action::Float:dot(v,up)>0?Action::Jump:Action::Fall;
     }
@@ -550,3 +718,5 @@ struct Runner {
 };
 
 } // namespace gs
+
+#include "grips.hpp"

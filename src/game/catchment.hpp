@@ -1,5 +1,6 @@
 #pragma once
 #include "urban.hpp"
+#include "weir.hpp"
 
 namespace gs {
 
@@ -25,6 +26,8 @@ struct Catchment {
     }
 
     static bool cut(Cell id,u64 seed){
+        if(Weir::claims(id,seed))return true;
+        if(Weir::landing(id,seed))return false;
         if(std::abs(id.x)<=2&&std::abs(id.z)<=5)return false;
         if(id.z<=-6&&id.z>=-17&&std::abs(id.x)<=6){
             if(id.x>=0&&id.x<=2&&id.z==-9)return false;

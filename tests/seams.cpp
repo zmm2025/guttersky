@@ -1,0 +1,142 @@
+#include "view/transit.hpp"
+#include "view/panels.hpp"
+#include <cstdio>
+using namespace gs;
+
+namespace {
+struct Skin {
+    V p[3],lo,hi,n;
+    V local[3],axis;
+    float plane;
+    int major,ink,shade,parcel;
+};
+V lower(V a,V b){return {std::min(a.x,b.x),std::min(a.y,b.y),std::min(a.z,b.z)};}
+V upper(V a,V b){return {std::max(a.x,b.x),std::max(a.y,b.y),std::max(a.z,b.z)};}
+
+// Intersect the painted triangles themselves, after building the actual
+// tile meshes and transforming them into a common neighbourhood frame.
+double overlap(const Skin& a,const Skin& b){
+    // A shared edge can acquire a spurious sliver if two long triangles
+    // are rounded after different translations. For a single lot both
+    // surfaces already have an exact, common coordinate frame.
+    bool local=a.parcel==b.parcel;
+    auto xPos=local?a.local:a.p,yPos=local?b.local:b.p;
+    V normal=local?a.axis:a.n,d=abs3(normal);
+    int major=d.x>d.z&&d.x>d.y?0:d.y>d.z?1:2;
+    // A side shared by two long triangles may be only a fraction of
+    // a millimetre long after clipping. Project along the dominant normal
+    // and keep the orientation tests in double precision.
+    struct Point {double x,y;};
+    auto project=[&](V p){
+        return Point{component(p,(major+1)%3),component(p,(major+2)%3)};
+    };
+    auto turn=[](Point a,Point b,Point c){
+        return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+    };
+    Point x[9],y[9];int n=3;
+    for(int i=0;i<3;i++)x[i]=project(xPos[i]);
+    double deproject=component(normal,major);
+    for(int j=0;j<3;j++){
+        Point p=project(yPos[j]),q=project(yPos[(j+1)%3]);
+        Point prev=x[n-1];
+        double h=turn(p,q,prev)*deproject;
+        int m=0;
+        for(int k=0;k<n;k++){
+            Point v=x[k];
+            double t=turn(p,q,v)*deproject;
+            if((t<0&&h>0)||(h<0&&t>0)){
+                double f=h/(h-t);
+                y[m++]={prev.x+(v.x-prev.x)*f,prev.y+(v.y-prev.y)*f};
+            }
+            if(t>=0)y[m++]=v;
+            h=t;prev=v;
+        }
+        if(m<3)return 0;
+        n=m;std::copy_n(y,n,x);
+    }
+    double area=0;
+    for(int j=2;j<n;j++)area+=turn(x[0],x[j-1],x[j]);
+    return fabs(.5*area/deproject);
+}
+int inspect(std::initializer_list<Cell> ids,int first,int next=-1){
+    PanelCuts cuts;
+    std::vector<Skin> faces;
+    Cell root=*ids.begin();
+    if(root.y)root=Weir::from(root,homeSeed).foot;
+    if(next<0)next=first;
+    int parcel=0;
+    Batch batch;
+    for(Cell id:ids){
+        int level=parcel?next:first;
+        auto ch=City::build(id,homeSeed,level<2?0:level);
+        batch.clear();
+        Architecture{batch,Rng{ch.key},level,ch.district}.build(ch);
+        if(!id.y)TransitArt{batch}.tracks(id,homeSeed,level);
+        cuts.solve(batch);
+        auto pose=id.y?Weir::from(id,homeSeed).pose(root,id):Fold::frame(root,id);
+        for(size_t i=0;i<batch.data.size();i+=3){
+            auto v=batch.data.data()+i;
+            if(v->rgba.a>=Evergreen&&v->rgba.a<=Bark)continue;
+            V n=pose.b*v->normal,r=abs3(n);
+            int k=r.x>r.z&&r.x>r.y?0:r.y>r.z?1:2;
+            V a=pose.point(v[0].pos),b=pose.point(v[1].pos),c=pose.point(v[2].pos);
+            if(len2(cross(b-a,c-a))<4.e-10f)continue;
+            // Repeated copies of the same material still have different
+            // local texture origins on the far side of a cell boundary.
+            faces.push_back({{a,b,c},lower(lower(a,b),c),upper(upper(a,b),c),n,
+                {v[0].pos,v[1].pos,v[2].pos},v->normal,
+                dot(a,n),k,int(v->rgba.a),int(v->rgba.r),parcel});
+        }
+        parcel++;
+    }
+    std::sort(faces.begin(),faces.end(),[](const Skin& a,const Skin& b){
+        return a.major==b.major?a.plane<b.plane:a.major<b.major;
+    });
+    int hits=0;
+    float total=0;
+    for(size_t i=0;i<faces.size();i++){
+        const auto& a=faces[i];
+        for(size_t j=i+1;j<faces.size();j++){
+            const auto& b=faces[j];
+            if(b.major!=a.major||b.plane-a.plane>.0037f)break;
+            if(a.parcel==b.parcel&&a.ink==b.ink&&a.shade==b.shade)continue;
+            if(a.hi.x+.0001f<b.lo.x||a.lo.x-.0001f>b.hi.x||
+               a.hi.y+.0001f<b.lo.y||a.lo.y-.0001f>b.hi.y||
+               a.hi.z+.0001f<b.lo.z||a.lo.z-.0001f>b.hi.z)continue;
+            if(len2(a.n-b.n)>1.5e-8f)continue;
+            auto gap=[&](V v){return fabsf(dot(v-a.p[0],a.n));};
+            if(gap(b.p[0])>.00009f||gap(b.p[1])>.00009f||gap(b.p[2])>.00009f)continue;
+            float area=overlap(a,b);
+            if(area<.00012f)continue;
+            if(hits++<9){
+                V q=(lower(a.hi,b.hi)+upper(a.lo,b.lo))*.5f;
+                printf("conflict %.5f m2 at %.3f %.3f %.3f normal %.2f %.2f %.2f paints %d/%d parcels %d/%d\n",
+                    area,q.x,q.y,q.z,a.n.x,a.n.y,a.n.z,a.ink,b.ink,a.parcel,b.parcel);
+            }
+            total+=area;
+        }
+    }
+    printf("Detail %d/%d, %d cells, %zu faces, %d conflicts covering %.5f m2\n",first,next,parcel,faces.size(),hits,total);
+    return hits;
+}
+}
+int main(){
+    int errors=0;
+    for(int level:{0,1,2,3})errors+=inspect({Cell{},-CZ,CX-CZ,CX},level);
+    errors+=inspect({Cell{},-CX},0,1);
+    errors+=inspect({-CX,-CX-CX},1,2);
+    errors+=inspect({{0,0,-2},{1,0,-2},-CZ,CX-CZ},0,1);
+    errors+=inspect({-CZ,{0,0,-2},{1,0,-2}},1,2);
+    errors+=inspect({{1,0,-2},{0,0,-2},{1,0,-3},{0,0,-3}},2,3);
+    errors+=inspect({{0,0,-2},{0,0,-3}},1,2);
+    errors+=inspect({{0,0,-4},{0,0,-5}},1,2);
+    errors+=inspect({{0,0,-8},{0,0,-9}},2,3);
+    errors+=inspect({{-3,0,3},{-2,0,3}},0);
+    errors+=inspect({{0,0,-83},{0,0,-84},{1,0,-83},{1,0,-84}},1,2);
+    errors+=inspect({{4,0,-44},{4,0,-45}},1,2);
+    errors+=inspect({{-10,0,-53},{-10,0,-54}},1,2);
+    auto weir=Weir::plan(0,0,homeSeed);
+    errors+=inspect({-CX-CX,weir.tile(0,0),weir.tile(0,1)},0,1);
+    errors+=inspect({weir.tile(3,0),weir.tile(4,0)},1,2);
+    return errors!=0;
+}

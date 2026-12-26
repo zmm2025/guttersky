@@ -1,6 +1,7 @@
 #version 330 core
 in vec3 p;
 in vec3 local;
+in vec2 wash;
 in vec3 norm;
 in vec3 surfaceNormal;
 in vec4 sunPos;
@@ -8,6 +9,8 @@ flat in int ink;
 flat in float tone;
 out vec4 finalColor;
 uniform sampler2D shadowMap;
+uniform mat4 lightVP;
+uniform float shadowProjection;
 uniform vec3 eye;
 uniform vec3 gravityUp;
 uniform vec3 sun;
@@ -16,10 +19,13 @@ uniform vec3 shade;
 uniform vec3 warm;
 uniform vec3 accent;
 uniform float clockTime;
+uniform float pressPhase;
 uniform float focusRange;
 uniform float shadows;
 uniform int fixtureCount;
 uniform vec4 fixture[10];
+uniform int boundsCount;
+uniform vec4 chambers[24];
 
 float hash(vec2 v) {
     vec3 r=fract(vec3(v.xyx)*vec3(.1031,.1030,.0973));
@@ -37,14 +43,26 @@ float lighting(vec3 n){
     vec3 a=sunPos.xyz*.5+.5;
     vec2 d=abs(a.xy-.5);
     if(shadows<.5 || max(d.x,d.y)>.498||abs(a.z-.5)>.499)return 1.;
-    vec2 stepSize=1./vec2(textureSize(shadowMap,0));
-    float z=a.z-(.00018+.00035*(1.-max(0.,dot(n,sun))));
+    // Compare at the centre of each texel on the receiver plane. A single
+    // depth shared by all four samples leaves stripes on sunlit surfaces,
+    // especially with the smaller shadow texture.
+    ivec2 dims=textureSize(shadowMap,0);
+    vec2 grid=a.xy*vec2(dims)-.5;
+    ivec2 base=ivec2(floor(grid));
+    vec2 frac=fract(grid);
+    float facing=dot(n,sun);
+    vec2 slope=(lightVP*vec4(n,0.)).xy*shadowProjection/max(.09,abs(facing));
+    slope*=sign(facing)/vec2(dims);
+    float z=a.z-(.000049+.000073*(1.-abs(facing)));
     float value=0.;
     for(int i=0;i<4;i++){
-        vec2 o=vec2(i%2,i/2)-.5;
-        value+=step(z,texture(shadowMap,a.xy+o*stepSize*1.15).r);
+        ivec2 offset=ivec2(i%2,i/2);
+        vec2 c=vec2(offset)-frac;
+        vec2 weight=1.-abs(c);
+        float test=z+dot(c,slope);
+        value+=weight.x*weight.y*step(test,texelFetch(shadowMap,base+offset,0).r);
     }
-    return mix(.25*value,1.,smoothstep(.40,.49,max(d.x,d.y)));
+    return mix(value,1.,smoothstep(.40,.49,max(d.x,d.y)));
 }
 vec3 mist(vec3 dir){
     float key=pow(max(0.,dot(dir,normalize(sun-.55*gravityUp))),6.);
@@ -199,8 +217,32 @@ void main(){
     }
     if(ink==30)a=.84;
     if(ink==31)a=.25;
-    float key=dot(sun,n);
-    float vis=lighting(n);
+    // Enclose the surface being shaded. A sunlit street through a
+    // doorway must stay bright when the viewer moves into the building.
+    float cover=0.;
+    vec3 interior=vec3(0.);
+    if(dist<157.)for(int i=0;i<boundsCount;i+=4){
+        vec3 d=p-chambers[i].xyz;
+        vec2 turn=vec2(chambers[i].w,chambers[i+1].w);
+        d.yz=vec2(dot(d.yz,turn),dot(d.yz,vec2(-turn.y,turn.x)));
+        vec3 gaps=chambers[i+1].xyz-abs(d);
+        vec4 mouth=chambers[i+3];
+        if(mouth.w>0. && d.y>mouth.y-8.){
+            float r=length(d.xz-mouth.xz);
+            float rel=max(0.,1.-max(0.,r-mouth.w)/15.6);
+            float top=chambers[i+1].y;
+            gaps.y=min(gaps.y,top-d.y-(top-mouth.y)*rel*rel);
+            if(r<mouth.w)gaps.y=min(gaps.y,(mouth.y-d.y)*.21);
+        }
+        float inside=smoothstep(-.16,6.24,min(gaps.x,gaps.z))*smoothstep(.036,1.02,gaps.y);
+        float weight=inside*chambers[i+2].w*(1.-smoothstep(104.,157.,dist));
+        if(weight>cover){
+            cover=weight;
+            interior=chambers[i+2].rgb;
+        }
+    }
+    float key=dot(sun,n)*(1.-.52*cover);
+    float vis=lighting(n)*(1.-.96*cover);
     float face=clamp(.47+.40*key+.21*ny+.06*n.x,0.,1.);
     float lit=max(0.,key)*vis;
     float value=clamp(.06+face*.58+lit*.62,.0,1.);
@@ -239,6 +281,205 @@ void main(){
     if(ink==30)base=mix(shade,haze,.72)*(.73+value*.3);
     if(ink==31)base=mix(black,haze,.16+.26*value);
     base=mix(base,mix(vec3(1.,.68,.31),vec3(.89,.98,1.),max(up,smoothstep(.62,.91,glassWarm))),emitting);
+    // The nursery uses a separate set of screen inks. Foliage has a
+    // cool underside and a little backlight instead of metallic glints.
+    if(ink>=32&&ink<=36){
+        vec3 dye=ink==32?vec3(.021,.225,.172):ink==33?vec3(.051,.481,.272):
+                 ink==34?vec3(.54,.817,.239):ink==35?vec3(1.,.249,.262):vec3(1.,.687,.148);
+        float scattered=.15+.28*max(0.,-key)+.17*up;
+        base=dye*(.41+.44*value+.57*lit+scattered)*tone+shade*.071;
+        base+=vec3(.46,.53,.16)*pow(clamp(dot(ray,sun),0.,1.),6.)*vis*.51;
+        base=mix(base,shade,.135*(1.-vis));
+        // Variegated pairs of leaflets, narrow at the stem. Sample the
+        // rest pose so the pattern travels with the wind deformation.
+        vec2 branch=uv*vec2(4.38,5.62);
+        branch.x+=.5*mod(floor(branch.y),2.);
+        vec2 id=floor(branch);
+        float dyeKey=hash(id+2.14);
+        vec2 q=fract(branch)-.5;
+        q.y+=q.x*(dyeKey-.5)*1.08;
+        float blade=abs(q.x)*.52+pow(abs(q.y)*1.73,1.46);
+        float leaf=(1.-smoothstep(.291,.371,blade))*(1.-smoothstep(.026,.15,pixel));
+        vec3 lightLeaf=ink==35?vec3(1.,.51,.36):ink==36?vec3(1.,.96,.5):
+                      ink==34?vec3(.96,.93,.297):ink==33?vec3(.52,.77,.161):vec3(.038,.49,.279);
+        base=mix(base,lightLeaf*(.47+.52*value+.29*lit),leaf*step(.49,dyeKey)*(.38+.46*step(.01,q.y)));
+        base*=1.-leaf*step(dyeKey,.33)*.36;
+
+    }
+    if(ink>=37&&ink<=52){
+        vec3 tint=vec3(.46);
+        float patina=hash(floor(uv*vec2(3.17,.58)));
+        float grain=hash(floor(uv*vec2(24.,3.12))+.5);
+        float detail=1.-smoothstep(.02,.32,pixel);
+        float d=(.54+.26*face+.31*lit)*tone;
+        if(ink==37){
+            tint=vec3(.235,.115,.091);
+            d*=.79+.22*patina+.27*grain;
+        }
+        if(ink==38){
+            vec2 q=uv*vec2(.49,6.1);
+            q.x+=hash(vec2(15.,floor(q.y)));
+            tint=vec3(.81,.458,.218);
+            float strip=hash(vec2(floor(q.y),.32));
+            d*=.79+.18*strip+.09*hash(floor(q))+.08*grain;
+            float joint=max(line(q.y,.028,aa.y*6.1),line(q.x,.004,aa.x*.49));
+            d-=.17*joint*detail;
+        }
+        if(ink==39){
+            tint=vec3(.947,.892,.718);
+            float pores=hash(floor(uv*vec2(61.,46.)));
+            d*=.948+.035*patina+.03*grain+.069*pores*detail;
+            float cut=max(line(uv.x*.227,.001,aa.x*.227),line(uv.y*.512,.003,aa.y*.512));
+            d-=.129*cut*detail;
+        }
+        if(ink==40)tint=vec3(.039,.562,.523);
+        if(ink==41)tint=vec3(.059,.251,.69);
+        if(ink==42){
+            tint=vec3(.85,.598,.333);
+            d*=.87+.145*patina+.064*grain;
+        }
+        if(ink==43){
+            // Large patches follow the slope. Fine strokes stay in the
+            // surface frame as the runner rolls through the bend.
+            float freckles=hash(floor(uv*vec2(2.36,3.74)));
+            float mottled=.54*sin(uv.y*.63+.72*sin(uv.x*.39))+.46*sin(uv.x*1.1-uv.y*.87);
+            float heat=clamp(wash.x+.072*mottled+.093*(freckles-.5),0.,1.);
+            float exposed=smoothstep(.24,.87,wash.y+.1*mottled+.061*(patina-.5));
+            vec3 meadow=mix(vec3(.043,.223,.194),vec3(.32,.568,.278),heat);
+            meadow=mix(meadow,vec3(.774,.681,.352),smoothstep(.64,.97,heat)*.68);
+            vec3 stone=mix(vec3(.114,.211,.219),vec3(.454,.461,.394),.49*heat+.31*freckles+.16*grain);
+            tint=mix(meadow,stone,exposed);
+            vec2 q=uv*vec2(10.,6.4);
+            q.x+=floor(q.y)*.378;
+            float k=hash(floor(q));
+            q=fract(q)-.5;
+            float scratch=(1.-smoothstep(.01,.142+pixel,abs(q.x+q.y*(k-.5))))*
+                          (1.-smoothstep(.14,.4,abs(q.y)))*detail;
+            d*=.946+.079*freckles+.066*grain*detail;
+            d+=scratch*(step(.54,k)-.48)*.43*(1.-exposed);
+        }
+        if(ink==46){
+            tint=vec3(.043,.265,.353)+vec3(.19,.36,.325)*rim;
+            d=.35+.41*value+.67*rim+.97*glint;
+        }
+        if(ink==47)tint=vec3(.99,.694,.095);
+        if(ink==48){
+            vec2 q=uv*vec2(5.5,5.5);
+            float joint=max(line(q.x,.023,aa.x*5.5),line(q.y,.023,aa.y*5.5));
+            tint=mix(vec3(.036,.348,.384),vec3(.023,.741,.63),hash(floor(q))*.7);
+            tint=mix(tint,vec3(.814,.94,.827),joint*detail*.52);
+        }
+        if(ink==49)tint=vec3(.892,.169,.174);
+        if(ink==50)tint=vec3(.079,.101,.169);
+        if(ink==51)tint=vec3(.542,.839,.807);
+        if(ink==52){
+            vec2 row=uv*vec2(.86,1.42);
+            row.x+=.44*mod(floor(row.y),2.);
+            tint=mix(vec3(.168,.218,.254),vec3(.44,.48,.508),.31*grain+.05*patina+.55*hash(floor(row)));
+            float seam=max(line(row.x,.007,aa.x*.86),line(row.y,.012,aa.y*1.42));
+            d-=.142*seam*detail;
+        }
+        if(ink>=46&&ink<=49)d+=glint*vis*.56;
+        base=tint*d+shade*(.074+.063*(1.-lit))+haze*rim*.079;
+        if(ink==44||ink==45){
+            bool fall=ink==45||plate.y<.39;
+            vec2 q=uv*(fall?vec2(2.1,.438):vec2(.683,1.09));
+            q.y+=clockTime*(fall?3.86:.81);
+            q+=.12*vec2(sin(q.y*2.3+clockTime),sin(q.x*3.71-clockTime));
+            float a1=sin(4.43*q.y+sin(2.*q.x))+sin(7.3*q.x+q.y*.6+clockTime*.34);
+            float edge=1.-smoothstep(.026,.079+pixel*1.61,abs(a1));
+            float streak=step(.824,hash(floor(q*vec2(5.,1.))))*line(q.x*5.,.18,aa.x*6.);
+            vec3 deep=vec3(.012,.179,.246),sky=vec3(.14,.833,.731);
+            float reflection=clamp(.065+.273*value+.079*a1+.31*rim+.38*wash.x,0.,1.);
+            float foam=smoothstep(.28,.894,wash.y+.232*a1)*.86;
+            base=mix(deep,sky,reflection)*(.76+tone*.24);
+            base=mix(base,mix(haze,vec3(.832,.991,.872),.83),foam);
+            base+=vec3(.288,.427,.348)*detail*(fall?.32+streak:edge*.463+.38*step(1.71,a1));
+            base+=warm*(.086+.49*glint*vis)*max(.4,rim);
+        }
+    }
+    if(ink==55||ink==56){
+        // Follow the same buried layers through both sides of the cut.
+        // The two local X coordinates at the rail differ by exactly 80 m.
+        float x=local.x*.07853981634;
+        float z=local.z;
+        float y=local.y;
+        float drift=sin(2.*x+z*.176)+.35*sin(z*.516-3.*x);
+        float fold=sin(x+.093*z+.034*y+drift*.363);
+        float bed=y*.193+z*.089+fold*.83+.17*drift+.091*sin(z*.271+5.*x+.396*y);
+        float wave=bed+.019*sin(7.*x-.426*z+.822*y);
+        float w=max(.0004,fwidth(wave));
+        float veins=line(wave,.029,w*.64)*(1.-smoothstep(.076,.4,w));
+        float fine=line(wave*5.+.37,.047,w*2.8)*(1.-smoothstep(.018,.09,w));
+        float blue=smoothstep(-.82,.76,sin(bed*3.14159)+.41*drift);
+        float sand=smoothstep(.017,.893,cos(x*3.+z*.12+y*.049));
+        vec3 rock=mix(vec3(.097,.117,.233),vec3(.202,.444,.521),blue);
+        rock=mix(rock,vec3(.485,.181,.302),sand*.49);
+        vec3 quartz=mix(vec3(.496,.926,.927),vec3(.988,.693,.561),sand);
+        if(ink==56){
+            float pool=.56+.21*drift+.27*fold;
+            rock=mix(vec3(.194,.403,.286),vec3(.862,.714,.604),smoothstep(.21,.81,pool));
+            rock=mix(rock,vec3(.614,.776,.717),.31*blue);
+            quartz=vec3(.962,.914,.728);
+        }
+        vec3 deposit=mix(rock,quartz,.84*veins+.108*fine);
+        float fleck=hash(floor(uv*vec2(31.,41.)));
+        deposit+=(fleck-.5)*.078*(1.-smoothstep(.005,.075,pixel));
+        base=deposit*(.55+.39*value+.26*lit)*tone+rim*quartz*(.046+.124*veins);
+    }
+    if(ink==54){
+        // Thirty-two front pages circulate around the two drums. The
+        // printed web is a continuous mesh around both ends of the roll.
+        vec2 q=vec2(wash.x*4.,(wash.y-pressPhase)*8.);
+        vec2 edge=min(fwidth(q),vec2(.12));
+        vec2 face=fract(q)-.5;
+        vec2 id=mod(floor(q),vec2(4.,8.));
+        float edition=hash(id);
+        vec3 dye=edition<.35?vec3(.827,.109,.119):edition<.69?vec3(.078,.221,.55):vec3(.017,.43,.346);
+        vec3 paper=vec3(.911,.826,.594);
+        vec3 carbon=vec3(.04,.066,.126);
+        float mask=block(face,vec2(.466,.477),edge);
+        vec3 print=mix(vec3(.54,.466,.331),paper,mask);
+        float topic=block(face-vec2(0.,.376),vec2(.418,.061),edge);
+        float mark=block(face-vec2(.079,.376),vec2(.292,.028),edge);
+        print=mix(print,carbon,topic);
+        print=mix(print,paper,mark);
+        float image=block(face-vec2(0.,.116),vec2(.417,.171),edge);
+        float disc=1.-smoothstep(.148,.164+edge.y,length((face-vec2(.164,.176))*vec2(.68,1.)));
+        float hill=1.-smoothstep(.124,.127+edge.y,face.y+.134*sin(face.x*7.86+edition*3.61));
+        vec3 crest=mix(dye,paper,disc*.91);
+        print=mix(print,mix(crest,carbon,hill*.81),image);
+        vec2 col=vec2((face.x+.43)*3.5,face.y*42.);
+        float measure=hash(floor(col)+id);
+        float narrow=1.-smoothstep(.646,.66+edge.x*3.5,fract(col.x)-measure*.219);
+        float copy=line(col.y,.185,edge.y*42.)*narrow;
+        copy=mix(copy,.382,smoothstep(.005,.021,edge.y));
+        print=mix(print,carbon,copy*block(face-vec2(0.,-.263),vec2(.414,.177),edge));
+        base=print*(.42+.54*value+.24*lit)*tone;
+    }
+    if(ink==53){
+        // Water accelerates away from the copper lips. Use the local
+        // height so a running strand never swims when the origin shifts.
+        vec2 surface=local.xz;
+        float column=dot(surface,vec2(.886,.619))+sin(dot(surface,vec2(-1.7,1.3)))*.32;
+        float strands=column*12.8;
+        float striation=mix(hash(vec2(floor(strands),.78)),hash(vec2(floor(strands)+1.,.78)),smoothstep(.18,.92,fract(strands)));
+        striation=mix(striation,.53,smoothstep(.016,.14,pixel));
+        float fall=local.y*.49+clockTime*(2.33+striation*.742);
+        float flicker=(1.-smoothstep(.19,.62,pixel))*sin(column*12.01+sin(fall*1.771)*.774)+sin(fall+column*2.13);
+        float foam=smoothstep(1.1,1.89,flicker)+.43*striation;
+        float nearWater=1.-smoothstep(.38,1.84,dist);
+        float shape=.18+.51*striation+.19*flicker;
+        vec3 aqueous=mix(vec3(.031,.386,.502),vec3(.33,.832,.866),clamp(shape,.04,.94));
+        base=mix(aqueous,vec3(.782,1.,.97),clamp(.25*rim+.47*foam,.02,.85))*tone;
+        base*=1.-.12*nearWater;
+    }
+    if(cover>0. && ink!=9 && ink!=10 && ink!=13){
+        float indirect=.53+.21*up+.14*rim;
+        vec3 pigment=base*(vec3(.7,.772,.85)+interior*.72);
+        vec3 wallLight=interior*indirect*(.148+.26*a);
+        base=mix(base,pigment+wallLight,cover*(1.-.72*emitting));
+    }
     if(dist<27.){
         vec3 light=vec3(0.);
         for(int i=0;i<fixtureCount;i++){
@@ -256,12 +497,12 @@ void main(){
         base+=light*(.11+.56*a)*(1.-clamp(base,0.,1.));
     }
     float glow=pow(max(0.,dot(ray,sun)),12.);
-    vec3 air=mist(ray);
+    vec3 air=mix(mist(ray),interior*.79,cover);
     float fog=1.-exp(-max(0.,dist-5.)*(.00171+.0022*max(0.,-dot(ray,gravityUp)))*(850./focusRange));
     fog*=.88+.12*smoothstep(21.,237.,dist);
     fog=mix(fog,1.,smoothstep(focusRange*.78,focusRange,dist));
     vec3 color=mix(base,air,fog);
-    color+=warm*glow*min(.27,dist*.0017);
+    color+=warm*glow*min(.27,dist*.0017)*(1.-cover);
     float high=1.-smoothstep(0.,1.,abs(n.y));
     color+=air*high*.012;
     color+=warm*(pow(max(.0,dot(ray,normalize(sun*vec3(1.,.57,1.)))),9.))*.076*smoothstep(7.,65.,dist);

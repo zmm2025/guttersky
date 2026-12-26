@@ -19,7 +19,18 @@ uniform vec3 frameZ;
 uniform vec3 sky;
 uniform vec3 keyLight;
 uniform float viewTan;
-float sampleZ(vec2 p){return .052/(1.0000313-texture(depths,p).r);}
+uniform float depthMode;
+float linearZ(float depth){
+    if(depthMode<0.)return .052/max(.052/1660.,depth);
+    if(depthMode==0.)return .052/(1.0000313-depth);
+    vec2 clip;
+    float d;
+    if(depth<=.26){clip=vec2(.052,1.66);d=depth/.26;}
+    else if(depth<=.62){clip=vec2(1.6599,52.57);d=(depth-.26)/.36;}
+    else{clip=vec2(52.569,1660.);d=(depth-.62)/.38;}
+    return (clip.x*clip.y)/(clip.y-d*(clip.y-clip.x));
+}
+float sampleZ(vec2 p){return linearZ(texture(depths,p).r);}
 float horizon(float dz,float size){
     return clamp(dz/(size+abs(dz)),-1.,1.)*(1.-smoothstep(size*2.5,size*12.,abs(dz)));
 }
@@ -40,10 +51,11 @@ void main(){
     vec2 drift=(n-.5)*vec2(dx.x,dy.y)*.52;
     vec3 base=texture(texture0,p).rgb;
     float d=texture(depths,p).r;
-    float z=.052/(1.0000313-d);
+    float z=linearZ(d);
     vec4 other=vec4(texture(depths,p+dx+drift).r,texture(depths,p-dx+drift).r,
                    texture(depths,p+dy+drift).r,texture(depths,p-dy+drift).r);
-    vec4 gap=clamp((vec4(d)-other)/max(.000002,1.-d),vec4(-1.),vec4(1.));
+    vec4 surrounding=vec4(linearZ(other.x),linearZ(other.y),linearZ(other.z),linearZ(other.w));
+    vec4 gap=clamp(vec4(1.)-vec4(z)/surrounding,vec4(-1.),vec4(1.));
     float edge=max(abs(gap.x+gap.y),abs(gap.z+gap.w));
     float ink=smoothstep(.022,.118,edge)*(1.-smoothstep(28.,155.,z));
     if(enhanced>.5&&z<60.){

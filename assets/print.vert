@@ -5,23 +5,34 @@ layout(location=2) in vec4 rawMaterial;
 uniform mat4 vp;
 uniform mat4 lightVP;
 uniform vec3 shift;
-uniform vec2 roll;
+uniform float clockTime;
+uniform vec3 axis[3];
 uniform vec3 eye;
 out vec3 p;
 out vec3 local;
+out vec2 wash;
 out vec3 norm;
 out vec3 surfaceNormal;
 out vec4 sunPos;
 flat out int ink;
 flat out float tone;
 void main(){
-    mat3 basis=mat3(1.,0.,0.,0.,roll.x,roll.y,0.,-roll.y,roll.x);
-    p=basis*vertexPosition+shift;
+    mat3 basis=mat3(axis[0],axis[1],axis[2]);
+    ink=int(rawMaterial.a*255.+.5);
+    vec3 rest=vertexPosition;
+    if(ink>=32&&ink<=36){
+        float gust=clockTime*1.91+dot(rest.xz,vec2(.738,.311));
+        float bend=sin(gust)+.27*sin(gust*2.24+rest.z*2.12);
+        rest.x+=.056*bend;
+        rest.z+=.022*sin(gust*.93+rest.y*1.09);
+        rest.y+=.021*cos(gust+rest.x*.67);
+    }
+    p=basis*rest+shift;
     local=vertexPosition;
+    wash=rawMaterial.gb;
     norm=basis*rawNormal;
     surfaceNormal=rawNormal;
     sunPos=lightVP*vec4(p,1.);
-    ink=int(rawMaterial.a*255.+.5);
     tone=rawMaterial.r*255./180.;
-    gl_Position=vp*vec4(p,1.);
+    gl_Position=vp*vec4(p-eye,1.);
 }
