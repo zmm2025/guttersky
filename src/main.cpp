@@ -12,6 +12,10 @@ struct Capture {
     std::string take="run",dir=".work/frames";
     int w=1280,h=720,fps=30,frames=225,quality=2;
     u64 seed=homeSeed;
+    Cell address{};
+    V camera{},target{};
+    float elapsed=0;
+    bool photo=false;
     std::ofstream rgba,audio;
     std::vector<float> samples;
     void parse(int argc,char** argv){
@@ -27,6 +31,10 @@ struct Capture {
             else if(arg=="--video")video=true;
             else if(arg=="--width")w=std::clamp(atoi(val()),480,3840);
             else if(arg=="--height")h=std::clamp(atoi(val()),270,2160);
+            else if(arg=="--eye"){camera={float(atof(val())),float(atof(val())),float(atof(val()))};photo=true;}
+            else if(arg=="--to")target={float(atof(val())),float(atof(val())),float(atof(val()))};
+            else if(arg=="--cell")address={atoll(val()),atoll(val()),atoll(val())};
+            else if(arg=="--time")elapsed=float(atof(val()));
             else if(arg=="--seed")seed=strtoull(val(),nullptr,10);
             else if(arg=="--quality")quality=std::clamp(atoi(val()),0,2);
         }
@@ -66,6 +74,8 @@ struct App {
     double accumulator=0;
     Input queued{};
     Runner previous{},pose{};
+    Lens view{};
+    bool photo=false;
     void init(Bundle& files,Capture &cap){
         game.restart(cap.seed);
         if(!cap.test)loadOptions(opts,game);else opts.quality=cap.quality;
@@ -76,6 +86,15 @@ struct App {
             if(cap.take!="title")screen=Screen::Play;
             if(cap.take=="help")screen=Screen::Help;
             if(cap.take=="settings")screen=Screen::Settings;
+            if(cap.photo){
+                photo=true;view={cap.camera,norm(cap.target-cap.camera,-Z),Y,66};
+                game.city.origin=cap.address;game.city.refresh(cap.camera,true);
+                game.ward=district(cap.address+sector(cap.camera),game.city.seed);
+                draw.pal=Weather::mood(game.ward);
+                game.r.p=cap.camera;
+                game.r.forward=norm(reject(view.dir,Y),-Z);
+            }
+            time=cap.elapsed;game.haulTime=time;
         }
     }
     void change(Screen next){
@@ -157,10 +176,14 @@ struct App {
         ui.layout();
         time+=dt;
         if(!cap.test)inputs();
-        if(screen==Screen::Play){
+        if(photo){
+            double prev=game.haulTime;
+            game.haulTime=time;game.clock=time;
+            game.listenToFreight(prev);
+        }else if(screen==Screen::Play){
             accumulator+=dt;
             while(accumulator+1e-8>=tick){
-                auto in=cap.test?(cap.take=="bind"?inversion(game):rehearsal(game)):queued;
+                auto in=cap.test?(cap.take=="bind"?inversion(game):cap.take=="freight"?freightRun(game):rehearsal(game)):queued;
                 previous=game.r;
                 game.step(in);
                 queued.jump=queued.flip=queued.restore=false;
@@ -168,9 +191,10 @@ struct App {
             }
         }
         pose=tween(previous,game.r,sat(float(accumulator/tick)));
-        mixer.update(game.events,game.r,game.ward,screen!=Screen::Play,opts.volume,opts.music,opts.effects,game.chamber);
+        mixer.update(game.events,game.r,game.ward,screen!=Screen::Play,opts.volume,opts.music,opts.effects,game.chamber,game.machinery,game.enginePan);
     }
     Lens vista(){
+        if(photo)return view;
         if(!active&&screen!=Screen::Play){
             float a=.097f*time;
             return {{-3.3f+1.1f*sinf(a),9.5f+1.15f*sinf(a*.72f),-76.9f+cosf(a)*1.5f},
@@ -187,7 +211,8 @@ struct App {
         draw.detail=opts.quality==0?.71f:opts.quality==1?.86f:1.f;
         draw.cast=opts.quality>0;draw.shadowSize=opts.quality==1?1024:2048;
         draw.begin(GetScreenWidth(),GetScreenHeight());
-        if(active||live)Anatomy{draw.dynamic}.draw(r,game.city.near,game.clock,opts.motion);
+        draw.travel=photo?game.haulTime:(!active&&!live?time:std::max(0.,game.haulTime+accumulator-tick));
+        if(!photo&&(active||live))Anatomy{draw.dynamic}.draw(r,game.city.near,game.clock,opts.motion);
         if(!game.finished){
             V p=offset(-CZ-game.city.origin)+Z*7.2f;
             for(float side:{-1.f,1.f}){
@@ -198,6 +223,7 @@ struct App {
         }
         draw.render(game.city,camera,time,ease(11,23,r.speed())*opts.motion,r.landing*opts.motion,
             sat(r.boost*2+r.gravity.left*2.f+(r.floating?.28f:0.f)),live?0:screen==Screen::Title?.1f:.4f);
+        if(photo)return;
         switch(screen){
             case Screen::Play:ui.hud(game,opts,camera,dt);break;
             case Screen::Pause:case Screen::Title:ui.menu(screen,selected,active,game.city.seed);break;
@@ -236,7 +262,7 @@ inline int run(Capture &cap,Bundle& files){
             std::printf("CPU+present p50 %.3f p95 %.3f p99 %.3f ms\n",timings[timings.size()/2],
                 timings[timings.size()*95/100],timings[timings.size()*99/100]);
         }
-        if(cap.take=="run"&&cap.frames>=cap.fps*7&&!g.finished)return 7;
+        if(!cap.photo&&cap.take=="run"&&cap.frames>=cap.fps*7&&!g.finished)return 7;
     }else{
         EnableCursor();saveOptions(app.opts,app.game);
     }

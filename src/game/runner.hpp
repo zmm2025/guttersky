@@ -8,7 +8,7 @@ struct Input {
     float sideways=0,advance=0,lookX=0,lookY=0;
     bool jump=false,jumpDown=false,duck=false,walk=false,use=false,flip=false,restore=false;
 };
-enum class Cue:u8 { Step,Jump,Land,Skid,Vault,Kick,Wall,Boost,Reset,Check,Finish,Select,Flip,Fail,Stride,Pass,Drift };
+enum class Cue:u8 { Step,Jump,Land,Skid,Vault,Kick,Wall,Boost,Reset,Check,Finish,Select,Flip,Fail,Stride,Pass,Drift,Servo };
 struct SoundEvent {Cue type;float amount,pan;Kind surface;};
 struct Events {
     std::vector<SoundEvent> sounds;
@@ -25,6 +25,7 @@ struct Reach {
     float left=0, duration=1, rise=0, carry=0;
     V from{},to{},hand{},dir{};
     bool high=false;
+    u32 carrier=0;
     float phase()const{return sat(1.f-left/duration);}
 };
 struct Gravity {
@@ -38,6 +39,8 @@ struct Gravity {
 };
 struct Runner {
     Gravity gravity;
+    u32 carrier=0;
+    V supportVelocity{};
     V p{0,.01f,3},v{},up=Y,forward=-Z,floorN=Y,wallN{},wallPoint{},lastWall{};
     float pitch=-.064f,h=height;
     bool grounded=true,wall=false,slide=false,airStep=true,floating=false;
@@ -53,7 +56,7 @@ struct Runner {
     Reach reach;
     V right() const{return norm(cross(forward,up),X);}
     V facing() const{return forward*cosf(pitch)+up*sinf(pitch);}
-    float speed() const{return len(reject(v,up));}
+    float speed() const{return len(reject(v,grounded?floorN:up));}
     bool moving()const{return len2(v)>1.f;}
     void look(float yaw,float tilt){
         forward=norm(reject(rotate(forward,up,-yaw),up),-Z);
@@ -90,11 +93,18 @@ struct Runner {
         if(!clear(p+up*(rise+.055f),up,crouched+.12f,radius,scene))return false;
         float seconds=high?.27f+.078f*rise:std::clamp((face.t+.90f)/carry,.16f,.32f);
         reach={seconds,seconds,rise,carry,p,target,top.point,dir,high};
+        if(top.hit->kind==Kind::Carrier)reach.carrier=top.hit->key;
         release();h=crouched+.12f;airStep=true;recoilV=.52f;
         ev.emit(Cue::Vault,high?1.f:.8f,0,face.hit->kind);
         return true;
     }
     void doReach(Scene scene,float dt){
+        if(reach.carrier)for(auto &s:scene){
+            if(s.kind!=Kind::Carrier||s.key!=reach.carrier)continue;
+            reach.hand+=s.speed*dt;reach.to+=s.speed*dt;
+            if(carrier==reach.carrier)reach.from+=s.speed*dt;
+            break;
+        }
         reach.left=std::max(0.f,reach.left-dt);
         float t=reach.phase();
         V delta=reach.to-reach.from;
@@ -114,6 +124,8 @@ struct Runner {
     }
     void move(Scene scene,float dt,bool snapping){
         V previous=p;
+        V inherited=supportVelocity;
+        carrier=0;supportVelocity=zero;
         float fall=dot(v,up);
         p+=v*dt;
         grounded=false;
@@ -121,10 +133,11 @@ struct Runner {
         auto resolve=[&](const Solid& s,Contact col){
             float tilt=dot(col.n,up);
             p+=col.n*(col.depth+.00015f);
-            float into=dot(v-s.speed,col.n);
+            float into=dot(v+inherited-s.speed,col.n);
             if(into<0)v-=col.n*into;
-            if(tilt>.68f && tilt>support && fall<=4.5f && plant<=0){
+            if(tilt>.68f && tilt>support && (snapping||fall<=4.5f) && plant<=0){
                 support=tilt;grounded=true;floorN=col.n;groundKind=s.kind;
+                carrier=s.kind==Kind::Carrier?s.key:0;supportVelocity=s.speed;
             }
         };
         for(int k=0;k<4;k++){
@@ -142,6 +155,7 @@ struct Runner {
                             if(rise>.005f&&rise<.29f){
                                 p+=up*(rise+.0001f);recoil-=rise*.55f;
                                 grounded=true;floorN=test.normal;groundKind=test.hit->kind;
+                                carrier=test.hit->kind==Kind::Carrier?test.hit->key:0;supportVelocity=test.hit->speed;
                                 continue;
                             }
                         }
@@ -151,7 +165,7 @@ struct Runner {
             }
             if(!contact)break;
         }
-        if(!grounded&&snapping&&fall<4.5f){
+        if(!grounded&&snapping){
             float gap=.235f;
             Contact supportHit{};
             for(auto &s:scene){
@@ -167,6 +181,7 @@ struct Runner {
                 resolve(*supportHit.hit,supportHit);
             }
         }
+        v+=inherited-supportVelocity;
     }
     bool invertTo(V normal,Scene scene,Events& ev){
         normal=norm(normal,Y);
@@ -242,6 +257,9 @@ struct Runner {
         bool wasGround=grounded;
         float vertical=dot(v,up);
         V horiz=reject(v,up);
+        // Rebuild pace from the tangent to the support. Projecting an uphill
+        // velocity onto the horizon each tick compounds its cosine loss.
+        if(grounded&&dot(floorN,up)>.68f)horiz=norm(horiz)*len(reject(v,floorN));
         float pace=len(horiz);
         bool overLift=false;
         bool wasFloating=floating;
@@ -285,7 +303,7 @@ struct Runner {
                 along=approach(along,targetSpeed,dt*(along<targetSpeed?acc:drag));
                 horiz=dir*along+sideways;
             }else horiz=limit(horiz,std::max(0.f,pace-dt*42.f));
-            v=norm(reject(horiz,floorN),norm(horiz))*len(horiz);
+            v=norm(horiz-up*(dot(horiz,floorN)/std::max(.68f,dot(floorN,up))),norm(horiz))*len(horiz);
             if(!down&&!slide&&input.advance>.1f&&startReach(dir,scene,buffer>0||input.jumpDown,ev))return;
         }else{
             slide=false;
@@ -422,6 +440,16 @@ struct Runner {
     }
     float downRate() const{return h<1.55f?21.f:15.f;}
     void tick(Scene scene,const std::vector<Field> &fields,Input in,Events& ev,float dt=tickPeriod(),Scene targets={}){
+        if(carrier){
+            bool present=false;
+            for(const Solid& s:scene)if(s.kind==Kind::Carrier&&s.key==carrier){
+                supportVelocity=s.speed;
+                p+=s.speed*dt;
+                present=true;
+                break;
+            }
+            if(!present){carrier=0;supportVelocity=zero;}
+        }
         look(in.lookX,in.lookY);powers(scene,targets,in,dt,ev);V prev=p;
         tickMotion(scene,fields,in,dt,ev);
         path+=len(p-prev);

@@ -3,7 +3,8 @@
 using namespace gs;
 int main(){
     int count=0;
-    for(int k=0;k<80;k++){
+    constexpr int trials=400;
+    for(int k=0;k<trials;k++){
         Game g;
         g.restart(k?hash64(k)%100000:homeSeed);
         bool wall=false,ceiling=false,soft=false,loft=false;
@@ -23,6 +24,6 @@ int main(){
         else printf("seed %llu wall%d ceiling%d soft%d loft%d valid%d finish%d xyz %.1f %.1f %.1f\n",
             g.city.seed,wall,ceiling,soft,loft,g.valid,g.finished,g.r.p.x,g.r.p.y,g.r.p.z);
     }
-    printf("Full left route %d/80\n",count);
-    return count==80?0:1;
+    printf("Full left route %d/%d\n",count,trials);
+    return count==trials?0:1;
 }

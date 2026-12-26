@@ -1,12 +1,12 @@
 #pragma once
-#include "collision.hpp"
+#include "machine.hpp"
 #include <unordered_map>
 #include <functional>
 #include <string>
 
 namespace gs {
 constexpr u64 homeSeed=73031;
-enum Mark : unsigned { Plain=0, Lane=1, Climb=2, Under=4, Lip=8, Rail=16, Station=32, Side=64, Spine=128, Reverse=256, Viaduct=512, Pylon=1024, Drum=2048, Block=4096, SpineTop=8192 };
+enum Mark : unsigned { Plain=0, Lane=1, Climb=2, Under=4, Lip=8, Rail=16, Station=32, Side=64, Spine=128, Reverse=256, Viaduct=512, Pylon=1024, Drum=2048, Block=4096, Dock=8192, Track=16384 };
 struct Field { V at; float radius, height; unsigned type; };
 enum class Monument:unsigned { Aerial,Turbine,Arcade,Spindle,Intake,Cooling,Shutter,Switch };
 struct Site {Monument type;V at;Basis frame;float size;u64 key;};
@@ -16,6 +16,8 @@ struct Chunk {
     std::vector<Solid> shapes;
     std::vector<Field> fields;
     std::vector<Site> sites;
+    bool activeFreight=false;
+    Hauler route{};
     V hub{};
     int district{};
 };
@@ -34,6 +36,8 @@ constexpr const char *wardName[]={"Intake Nine","Lacquer Works","Cold Exchange",
 inline V hubOffset(Cell c,u64 seed){
     if(c==Cell{} || c== -CZ)return {};
     Rng rnd{hashCell(c,seed+117)};
+    if(trench(c,seed)||trench(c+CZ,seed))
+        return {rnd.range(-4.5f,1.8f),rnd.range(-3.25f,3.25f),rnd.range(-3,3)};
     return {rnd.range(-12.f,12.f),rnd.range(-5.f,5.f),rnd.range(-12.f,12.f)};
 }
 inline V hubLocal(Cell c,Cell origin,u64 seed){return offset(c-origin)+hubOffset(c,seed);}
@@ -86,7 +90,7 @@ struct Planner {
         plank({-13.65f,.92f,-41.5f},{-12.f,3,-50},3.6f,.63f,Kind::Grate,Side);
         plank({-12.f,3,-50},{-5.6f,-.074f,-73.42f},4.85f,.92f,Kind::Plate,Side);
         ch.fields.push_back({{-13.5f,.69f,-39.f},6.f,12.f,1});
-        ch.sites.push_back({Monument::Turbine,{18.f,13,-69.f},Basis::along({-.38f,0,.925f}),12.4f,ch.key});
+        ch.sites.push_back({Monument::Turbine,{24.35f,23.1f,-74.3f},Basis::along({-.235f,0,.971f}),14.2f,ch.key});
         ch.sites.push_back({Monument::Aerial,{-22.f,-7,-5.f},{},1.9f,ch.key+1});
     }
     void link(Cell delta){
@@ -107,6 +111,7 @@ struct Planner {
         auto at=[&](float s,float across=0.f,float rise=0.f){return a+forward*s+left*across+Y*rise;};
         float width=r.range(3.45f,7.8f), drop=r.range(.45f,2.3f);
         int style=r.pick(8);
+        if(trench(ch.id,seed)&&delta== -CZ)style=r.chance(.6f)?1:5;
         if(ch.id==Cell{} && delta==CX)style=4;
         if(ch.id== -CZ && delta== -CZ)style=2;
         Kind material=r.chance(.46f)?Kind::Plate:Kind::Concrete;
@@ -255,6 +260,37 @@ struct Planner {
             box(end-Y*1.3f,{width+1.65f,2.6f,7.f},Kind::Hull,Block);
         }
     }
+    void railLine(){
+        Hauler load=hauler(ch.id,seed);
+        ch.activeFreight=hasFreight(ch.id,seed);
+        ch.route=load;
+        bool home=ch.id==Cell{};
+        float top=load.rise-.28f;
+        if(ch.activeFreight){
+            V a=load.local(0,top,-5.3f),b=load.local(0,top,-65.4f);
+            box(a-Y*.71f,{10.f,1.42f,7.5f},Kind::Plate,Side|Lip|Dock);
+            box(b-Y*.71f,{10.f,1.42f,8.4f},Kind::Plate,Side|Lip|Dock);
+            plank(ch.hub+V{5.82f,-.026f,-2.1f},a-X*4.98f-Y*.012f,4.3f,.74f,Kind::Grate,Side|Dock);
+            V exit=hubLocal(ch.id-CZ,ch.id,seed);
+            plank(b-X*4.98f-Y*.012f,exit+V{5.34f,-.092f,4.38f},4.6f,1.12f,Kind::Plate,Side|Dock);
+            if(home){
+                plank({11.8f,5.5f,-36.2f},{17.88f,5.91f,-36.2f},5.57f,.85f,Kind::Plate,Side|Dock|Lip);
+            }
+            for(float k:{-1.f,1.f}){
+                V p=load.local(k*load.rail(),load.bed,-35.5f);
+                box(p-Y*1.6f,{3.84f,3.2f,61.8f},Kind::Plate,Track);
+            }
+            for(int j=0;j<5;j++){
+                V p=load.local(0,load.bed-3.5f,-9.1f-13.1f*j);
+                box(p,{2*load.rail()+6,1.43f,1.4f},Kind::Concrete,Track);
+            }
+        }else if((ch.key&3)==0){
+            V a=load.local(0,top,-14.3f),b=load.local(-2,top-2,-54.f);
+            plank(a,b,9.15f,3.44f,Kind::Plate,Side|Reverse);
+            plank(ch.hub+V{4.3f,0,-4.f},a+Z,4,.57f,Kind::Grate,Side);
+            ch.sites.push_back({Monument::Shutter,b+Z*4.f,Basis::along(Z),9.6f,ch.key+17});
+        }
+    }
     Chunk make(){
         auto &c=ch.id;
         bool home=c==Cell{};
@@ -278,10 +314,16 @@ struct Planner {
             Rng r{hashCell(layer,seed+293)};
             return V{r.range(33,47),r.range(-4,4),r.range(33,47)};
         };
+        bool works=trench(c+CZ,seed);
+        if(trench(c,seed))railLine();
         V focus=column(c);
         V tip=column(c+CY)+Y*span.y;
         int profile=rng.pick(6);
         float sx=rng.range(10,26),sz=rng.range(12,23);
+        if(works){
+            focus.x=52.8f;tip.x=52.8f;
+            sx=13.4f;sz=std::min(sz,18.1f);
+        }
         V low=focus-Y*3.f;
         V high=tip+Y*2;
         if(profile==0)high.y-=rng.range(13,23);
@@ -289,13 +331,16 @@ struct Planner {
         box((low+high)*.5f,{sx,high.y-low.y,sz},Kind::Hull,Spine);
         int count=rng.integer(2,5);
         for(int i=0;i<count;i++){
-            float s=rng.side();
+            float s=works?1.f:rng.side();
             V p=focus+V{s*(sx*.5f+rng.range(1.5f,6.f)),rng.range(1,36),rng.range(-sz*.52f,sz*.52f)};
             V size{rng.range(4,11),rng.range(3,20),rng.range(4,16)};
+            // Preserve a through-lane on either side of the block, including
+            // the free space above the roofs on the neighbouring address.
+            p.x=std::clamp(p.x,(works?44.f:20.5f)+size.x*.5f,59.5f-size.x*.5f);
             box(p,size,Kind::Hull,(i==0?unsigned(Spine):0u));
         }
         // Catwalks spiral between the column's skirts and the local interchange.
-        if(profile!=5){
+        if(profile!=5&&!works){
             V balcony=V{focus.x-sx*.5f-3.f,rng.range(2.8f,7.1f),focus.z-sz*.5f-4.f};
             V corner=ch.hub+V{w*.45f,-.09f,d*.44f};
             plank(corner,balcony,rng.range(2,4.6f),.65f,Kind::Grate,Side);
@@ -304,7 +349,15 @@ struct Planner {
             plank(balcony,sideDeck,4.f,.65f,Kind::Plate,Side);
             plank(sideDeck,sideDeck+V{0,4,sz+10},3.25f,.9f,Kind::Grate,Side);
         }
-        addWard(focus,sx,sz,profile);
+        if(!works)addWard(focus,sx,sz,profile);
+        else{
+            V face=focus-X*(sx*.5f+.24f)+Y*15;
+            ch.sites.push_back({Monument::Intake,face,Basis::along(-X),6.f,ch.key+2});
+            for(int j=0;j<3;j++){
+                V p=face+Y*(j*11.f-11.f)-X*2.15f;
+                box(p,{5.24f,.93f,sz+4.35f},Kind::Plate,Side|Reverse);
+            }
+        }
         return std::move(ch);
     }
 };
@@ -317,6 +370,9 @@ public:
     Cell origin{};
     std::unordered_map<Cell,Chunk,Hasher> chunks;
     std::vector<Solid> near,targets;
+    std::vector<Hauler> freight;
+    std::vector<Scout> scouts;
+    size_t staticNear=0,staticTargets=0;
     std::vector<Field> fields;
     V sampled{1.e9f,0,0};
     Chunk& get(Cell p){
@@ -325,17 +381,34 @@ public:
         return it->second;
     }
     void reset(u64 k,Cell base={}){
-        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();sampled={1.e9f,0,0};
+        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();freight.clear();scouts.clear();staticNear=staticTargets=0;sampled={1.e9f,0,0};
+    }
+    void moving(V pos,double clock,double last){
+        near.erase(near.begin()+staticNear,near.end());
+        targets.erase(targets.begin()+staticTargets,targets.end());
+        for(const auto &route:freight){
+            if(len2(route.at(clock)-pos)>sq(50.f))continue;
+            route.solidParts(clock,last,[&](Solid piece){
+                if(piece.near(pos,24.f))targets.push_back(piece);
+                if(piece.near(pos,9.f))near.push_back(piece);
+            });
+        }
     }
     void refresh(V pos,bool force=false){
         if(!force && len2(pos-sampled)<sq(4.f))return;
         sampled=pos;
-        near.clear();targets.clear();fields.clear();
+        near.clear();targets.clear();fields.clear();freight.clear();scouts.clear();
         Cell main=sector(pos);
         for(int x=-2;x<=1;x++)for(int z=-1;z<=2;z++)for(int y=-2;y<=2;y++){
             Cell delta=main+Cell{x,y,z};
             auto &chunk=get(origin+delta);
             V shift=offset(delta);
+            if(inspected(chunk.id,seed)&&len2(chunk.hub+shift-pos)<sq(49.f))scouts.push_back(makeScout(chunk.hub+shift,chunk.id,seed));
+            if(chunk.activeFreight){
+                auto route=chunk.route;
+                route.shift=shift;
+                freight.push_back(route);
+            }
             for(auto &s:chunk.shapes){
                 if(s.near(pos-shift,26.f)){
                     targets.push_back(s);targets.back().c+=shift;
@@ -348,6 +421,7 @@ public:
                 if(len2(reject(f.at-pos,Y))<sq(25.f)&&fabsf(f.at.y-pos.y)<70)fields.push_back(f);
             }
         }
+        staticNear=near.size();staticTargets=targets.size();
         if(chunks.size()>470){
             std::erase_if(chunks,[&](const auto& pair){
                 auto d=pair.first-origin-main;

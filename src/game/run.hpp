@@ -19,7 +19,8 @@ struct Game {
     Anchor safe;
     Cell checkpoint{};
     float clock=0,resetFlash=0,signal=0,delta=0;
-    double time=0,firstTime=0,best=0;
+    double time=0,firstTime=0,best=0,haulTime=0;
+    float machinery=0,enginePan=0;
     int ward=0,visits=0;
     float chamber=0,sense=0;
     bool running=false,finished=false,valid=true;
@@ -27,8 +28,9 @@ struct Game {
         double pb=city.seed==seed?best:0;
         city.reset(seed);
         safe=Anchor{};r=Runner{};r.p=safe.at;checkpoint={};clock=0;signal=0;
-        time=0;firstTime=0;chamber=0;sense=0;visits=0;ward=0;running=false;finished=false;valid=true;best=pb;
+        time=0;firstTime=0;chamber=0;machinery=enginePan=0;haulTime=0;sense=0;visits=0;ward=0;running=false;finished=false;valid=true;best=pb;
         city.refresh(r.p,true);
+        city.moving(r.p,haulTime,haulTime);
     }
     void reset(bool full=false){
         if(full){restart(city.seed);}
@@ -37,6 +39,7 @@ struct Game {
             city.origin=safe.cell;double path=r.path;float peak=r.best;
             r=Runner{};r.p=safe.at;r.forward=safe.dir;r.up=safe.up;r.floorN=safe.up;r.path=path;r.best=peak;
             city.refresh(r.p,true);
+            city.moving(r.p,haulTime,haulTime);
         }
         resetFlash=1;events.emit(Cue::Reset);
     }
@@ -46,10 +49,14 @@ struct Game {
         clock+=tick;resetFlash=std::max(0.f,resetFlash-tick*3.4f);signal=std::max(0.f,signal-tick);
         if(running)time+=tick;
         city.refresh(before);
+        double last=haulTime;haulTime+=tick;
+        city.moving(before,haulTime,last);
+        listenToFreight(last);
         r.tick(city.near,city.fields,input,events,tick,city.targets);
         if(len2(r.p)>sq(245.f)){
             Cell shift=sector(r.p);r.shift(offset(shift));city.origin=city.origin+shift;
             city.refresh(r.p,true);
+            city.moving(r.p,haulTime,last);
         }
         Cell cell=city.origin+sector(r.p);
         ward=district(cell,city.seed);
@@ -84,10 +91,38 @@ struct Game {
         if(r.dropMeter>31.f&&!input.duck)reset();
         if(r.dropMeter>180.f)reset();
     }
+    void listenToFreight(double last){
+        machinery=0;
+        for(auto &drone:city.scouts){
+            if(!drone.activeAt(last)&&drone.activeAt(haulTime)){
+                V source=drone.at(haulTime,r.p).p-r.p;
+                float gain=ease(28.f,2.f,len(source));
+                if(gain>.02f)events.emit(Cue::Pass,gain*.55f,dot(r.right(),norm(source)));
+            }
+        }
+        for(const Hauler& path:city.freight){
+            V source=path.at(haulTime)-r.p-Y*6;
+            float distance=len(source);
+            if(distance>72.f)continue;
+            float near=ease(72.f,3.f,distance);
+            float pan=dot(r.right(),norm(source));
+            if(near>machinery){machinery=near;enginePan=pan;}
+            // Opposing tripods touch down together. Sound the far pair once.
+            for(float side:{1.f,-1.f}){
+                auto foot=path.foot(haulTime,0,side);
+                bool down=path.foot(last,0,side).planted;
+                if(foot.planted!=down){
+                    V impact=foot.p-r.p;
+                    events.emit(foot.planted?Cue::Stride:Cue::Servo,near*.89f,dot(r.right(),norm(impact))*.91f);
+                }
+            }
+        }
+    }
     const char *hint()const{
         Cell here=city.origin+sector(r.p);
         V at=r.p+offset(city.origin);
         if(r.gravity.left>0)return "";
+        if(r.carrier&&r.grounded&&r.up.y>.99f)return "Freight walker    /    Jump to carry its speed";
         if(r.gravity.denied>0)return "Aim at a wall or ceiling within 19 m";
         if(r.wall)return "SPACE    Kick off      Q    Bind";
         if(dot(r.up,Y)<.99f){
@@ -98,6 +133,8 @@ struct Game {
         if(r.floating)return r.grounded?"SPACE    Long jump":"Glide through the field";
         if(!finished&&at.x<-7.f&&at.x>-17.5f&&at.z>-14&&at.z<4)
             return r.gravity.range>0?"Q or RMB    Bind to wall":"Aim at the cyan band";
+        if(!finished&&at.x>9.f&&at.z<-1.f&&at.z>-67&&here.y==0&&r.grounded)
+            return "Board the walker from a yellow dock";
         if(r.gravity.range>0&&r.gravity.range<17.f&&(finished||fabsf(at.x)>3.6f||r.pitch>.36f))return "Q    Bind to surface";
         if(r.dropMeter>6)return "R    Recover      Hold C    Drop a level";
         for(auto &f:city.fields){

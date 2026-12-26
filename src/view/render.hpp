@@ -1,5 +1,5 @@
 #pragma once
-#include "architecture.hpp"
+#include "works.hpp"
 #include "air.hpp"
 #include "platform/files.hpp"
 #include "game/runner.hpp"
@@ -13,12 +13,12 @@ struct Weather {
     static Weather mood(int i){
         using P=std::array<u32,4>;
         constexpr P tones[]={
-            {0x9bc3cf,0x143053,0xffdfae,0xff3922},
-            {0xde936e,0x3d2132,0xffe4ae,0xff4617},
-            {0x77afa6,0x0b2733,0xcfe8d1,0xff652d},
-            {0x6c8899,0x101d35,0xe5eeff,0xff4e20},
-            {0xd8b894,0x372929,0xffebb6,0xe83218},
-            {0x375068,0x0b1527,0x93adaf,0xff7046}
+            {0x88bfd3,0x153963,0xffdb9c,0xff4023},
+            {0xf0915e,0x4f1e2d,0xffdd86,0xff4323},
+            {0x69bdac,0x0a3444,0xe9fddc,0xff652d},
+            {0x64839f,0x0a1733,0xe8f2ff,0xff5523},
+            {0xf1b573,0x381823,0xffedaf,0xfc2b12},
+            {0x1e405b,0x091123,0x639798,0xff7046}
         };
         auto &p=tones[i%6];
         return {color(p[0]),color(p[1]),color(p[2]),color(p[3])};
@@ -116,12 +116,14 @@ struct Stream {
     std::unordered_map<Cell,Tile,Hasher> tiles;
     std::vector<Visible> draws;
     std::vector<Site> fans;
+    std::vector<Hauler> freight;
+    std::vector<Scout> scouts;
     Batch scratch;
     u64 seed=0;
     unsigned pass=0;
     int made=0,vertices=0,pending=0,live=0;
     void update(City &city,Lens cam,float aspect,float range,bool prime){
-        pass++;draws.clear();fans.clear();
+        pass++;draws.clear();fans.clear();freight.clear();scouts.clear();
         if(city.seed!=seed){seed=city.seed;tiles.clear();}
         struct Need {Cell id;V shift;float depth;int lod;bool visible,shadow;};
         std::vector<Need> order;
@@ -161,6 +163,10 @@ struct Stream {
                 }else pending++;
             }
             if(tile.lod>2)continue;
+            if((n.visible||n.shadow)&&n.depth<119&&inspected(n.id,city.seed))
+                scouts.push_back(makeScout(hubOffset(n.id,city.seed)+n.shift,n.id,city.seed));
+            if((n.visible||n.shadow)&&n.depth<range+45&&hasFreight(n.id,city.seed))
+                freight.push_back(hauler(n.id,city.seed,n.shift));
             if(tile.lod<2&&n.visible){
                 const auto &ch=city.get(n.id);
                 for(Site site:ch.sites){
@@ -181,24 +187,44 @@ struct Stream {
     }
 };
 struct Renderer {
-    Program paint,depth,post;
-    Frame color,shadow;
+    Program paint,depth,post,bloom;
+    Frame color,shadow,lightA,lightB;
     Stream stream;
     MeshBuffer live;
     Batch dynamic;
     Weather pal=Weather::mood(0);
     float scale=1,detail=1,ink=1;
+    double travel=0;
     bool cast=true;
     int shadowSize=2048;
     bool prime=true;
     void init(Bundle& files){
         paint.load(files,"print");depth.load(files,"shadow");post.load(files,"printpost",true);
+        bloom.load(files,"bloom",true);
         dynamic.data.reserve(85000);
     }
     void begin(int w,int h){
         color.reset(std::max(64,int(w*scale)),std::max(64,int(h*scale)));
         if(cast)shadow.reset(shadowSize,shadowSize);
+        if(cast){
+            int bw=color.t.texture.width/4,bh=color.t.texture.height/4;
+            lightA.reset(bw,bh);lightB.reset(bw,bh);
+        }
         dynamic.clear();
+    }
+    void glint(){
+        int w=lightA.t.texture.width,h=lightA.t.texture.height;
+        auto pass=[&](const Frame& src,const Frame& out,V2 d,float first){
+            BeginTextureMode(out.t);
+            BeginShaderMode(bloom.program);
+            bloom.begin();bloom.set("stepUV",d);bloom.set("threshold",first);
+            DrawTexturePro(src.t.texture,{0,0,float(src.t.texture.width),float(-src.t.texture.height)},
+                {0,0,float(w),float(h)},{},0,WHITE);
+            EndShaderMode();EndTextureMode();
+        };
+        pass(color,lightA,{1.f/w,1.f/h},1);
+        pass(lightA,lightB,{1.f/w,0},0);
+        pass(lightB,lightA,{0,1.f/h},0);
     }
     void render(City &city,Lens camera,float time,float rush,float impact,float power,float dim=0){
         int w=color.t.texture.width,h=color.t.texture.height;
@@ -208,12 +234,25 @@ struct Renderer {
             float t=time*(.12f+float(s.key%200)*.001f);
             Landmark(dynamic,s,len(s.at-camera.p)<55?0:1).fan(t,9+int(s.key%5),0);
         }
+        for(auto &s:stream.freight){
+            float distance=len(s.at(travel)-camera.p);
+            if(distance<range*1.11f)Foundry(dynamic,s,travel,distance/detail).bake();
+        }
+        for(auto &s:stream.scouts)Survey{dynamic}.draw(s,travel,camera.p);
         Air drift{dynamic,time};
         drift.air(camera.p,city.origin,district(city.origin+sector(camera.p),city.seed),detail);
         for(const Field &f:city.fields)if(len2(f.at-camera.p)<sq(46.f))drift.zone(f,camera.p);
         live.upload(dynamic,true);
         V sun=norm(V{.58f,.79f,-.38f});
         V center=camera.p+camera.dir*19;
+        if(cast){
+            float step=122.f/shadowSize;
+            V axis=norm(cross(sun,Y));
+            for(V normal:{axis,cross(axis,sun)}){
+                float u=dot(center,normal);
+                center+=normal*(roundf(u/step)*step-u);
+            }
+        }
         Matrix light=MatrixMultiply(MatrixLookAt(center+sun*141,center,Y),MatrixOrtho(-61,61,-61,61,.5,298.));
         rlDrawRenderBatchActive();
         rlDisableColorBlend();
@@ -241,11 +280,17 @@ struct Renderer {
         if(cast){rlActiveTextureSlot(3);rlDisableTexture();rlActiveTextureSlot(0);}
         rlDisableShader();rlDisableDepthTest();rlEnableColorBlend();
         EndTextureMode();
+        if(cast)glint();
         BeginShaderMode(post.program);
         post.begin();post.set("viewport",V2{float(w),float(h)});
         post.set("time",time);post.set("rush",rush);post.set("impact",impact);post.set("power",power);
         post.set("menuFade",dim);post.set("intensity",ink);
+        post.set("enhanced",cast?1.f:0.f);
+        post.set("viewTan",tanf(camera.fov*rad*.5f));
+        post.set("sky",pal.haze);post.set("keyLight",pal.warm);
+        post.set("frameX",camera.right());post.set("frameY",norm(cross(camera.right(),camera.dir)));post.set("frameZ",camera.dir);
         SetShaderValueTexture(post.program,post.loc("depths"),color.t.depth);
+        if(cast)SetShaderValueTexture(post.program,post.loc("lightHaze"),lightA.t.texture);
         DrawTexturePro(color.t.texture,{0,0,float(w),float(-h)},{0,0,float(GetScreenWidth()),float(GetScreenHeight())},{},0,WHITE);
         EndShaderMode();
     }

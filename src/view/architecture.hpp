@@ -27,6 +27,19 @@ struct Architecture {
         float a=s.r.x,b=s.r.y,c=s.r.z;
         V top=s.c+v*b;
         bool side=(s.key&Side)!=0;
+        if(s.key&Track){
+            m.box(s.c,s.r*2,DarkPlate,s.b);
+            if(lod<2&&c>4){
+                for(float sign:{1.f,-1.f}){
+                    m.box(top+u*(sign*(a-.38f))-v*.24f,{.28f,.58f,2*c},Steel,s.b);
+                    for(float z=-c+2;z<c;z+=5.4f){
+                        V q=top+w*z+u*(sign*a)-v*.66f;
+                        m.box(q,{.16f,.27f,2.1f},Yellow,s.b);
+                    }
+                }
+            }
+            return;
+        }
         Ink surface=s.kind==Kind::Grate?Grating:s.kind==Kind::Concrete?Stone:Metal;
         m.box(s.c,s.r*2,surface,s.b,rng.range(.91f,1.06f));
         if(lod>1)return;
@@ -41,6 +54,20 @@ struct Architecture {
                 V q=p+w*(2*c*(j+.5f)/n-c);
                 m.band(q,u,w,1.05f,.08f,Carbon,24);
                 m.band(q-v*.006f,u,w,.86f,.13f,Ice,26,1.f,4.4f);
+            }
+        }
+        if(s.key&Dock){
+            for(float k:{-1.f,1.f}){
+                V edge=top+w*k*(c-.6f)+v*.013f;
+                m.rect(edge,u*(a-.21f),-w*.42f,Carbon);
+                int n=int(a/.5f);
+                for(int i=-n+1;i<n;i++){
+                    V p=edge+u*(i*.48f)+v*.006f;
+                    m.rect(p,u*.125f,-w*.32f+u*.14f,Yellow);
+                }
+            }
+            if(c>3.4f&&a>3.f)for(int i=-1;i<2;i++){
+                m.rect(top+v*.024f+u*(i*.5f),u*.17f,-w*1.22f,Yellow);
             }
         }
         bool width=a>1.5f;

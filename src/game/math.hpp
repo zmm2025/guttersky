@@ -54,6 +54,14 @@ inline V rotate(V v,V n,float theta){
 }
 inline V clamp3(V v,V r){return {std::clamp(v.x,-r.x,r.x),std::clamp(v.y,-r.y,r.y),std::clamp(v.z,-r.z,r.z)};}
 inline float component(V v,int i){return i==0?v.x:i==1?v.y:v.z;}
+inline V hinge(V root,V target,V pole,float a,float b){
+    V d=target-root;
+    V axis=norm(d,-Y);
+    V swing=norm(reject(pole,axis),norm(cross(axis,X),Z));
+    float r=std::clamp(len(d),fabsf(a-b)+.001f,a+b-.0005f);
+    float w=(a*a-b*b+r*r)/(2*r);
+    return root+w*axis+sqrtf(std::max(0.f,a*a-w*w))*swing;
+}
 struct Basis {
     V x=X,y=Y,z=Z;
     constexpr V operator*(V a) const{return x*a.x+y*a.y+z*a.z;}

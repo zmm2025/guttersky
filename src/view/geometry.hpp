@@ -37,6 +37,20 @@ struct Batch {
         face(p+b,c,a,base.y);face(p-b,a,c,-base.y);
         face(p+c,a,b,base.z);face(p-c,b,a,-base.z);
     }
+    void casing(V p,V size,float bevel,Ink ink,Basis base={},float tone=1.f){
+        V r=size*.5f;
+        float d=std::min({bevel,r.x*.89f,r.y*.89f});
+        V z=base.z*r.z;
+        V edge[8]={
+            {-r.x+d,-r.y,0},{r.x-d,-r.y,0},{r.x,-r.y+d,0},{r.x,r.y-d,0},
+            {r.x-d,r.y,0},{-r.x+d,r.y,0},{-r.x,r.y-d,0},{-r.x,-r.y+d,0}};
+        Color col=mat(ink,tone);
+        for(int i=0;i<8;i++){
+            V a=p+base*edge[i],b=p+base*edge[(i+1)%8];
+            tri(p+z,a+z,b+z,col);tri(p-z,b-z,a-z,col);
+            quad(a-z,b-z,b+z,a+z,ink,tone);
+        }
+    }
     void bar(V a,V b,float w,float height,Ink ink,float tone=1,V up=Y){
         box((a+b)*.5f,{w,height,len(b-a)},ink,Basis::along(b-a,up),tone);
     }

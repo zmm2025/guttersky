@@ -39,9 +39,9 @@ struct Mixer {
     enum Id:int {Foot=0,Grid=10,Land=20,Glove=23,Skid=25,Air=28,Click=29,
                  Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Last=Shift+3};
     std::array<Sample,Last> samples;
-    struct Voice { int id=-1;double pos=0;float pitch=1,gain=0,pan=0; };
+    struct Voice { int id=-1;double pos=0;float pitch=1,gain=0,pan=0;float start=0,end=0,fade=0; };
     std::array<Voice,36> voices{};
-    struct Mix {float master=.7f,fx=.85f,music=.62f,rush=0,air=0,yard=0,quiet=1,duct=0,rain=0,speedway=0,depth=0,inside=0;};
+    struct Mix {float master=.7f,fx=.85f,music=.62f,rush=0,air=0,yard=0,quiet=1,duct=0,rain=0,speedway=0,depth=0,inside=0,motor=0,side=0;};
     struct Message {Mix mix{};Voice cue{};};
     std::array<Message,256> queue{};
     std::atomic<unsigned> pushed{},popped{};
@@ -52,7 +52,7 @@ struct Mixer {
     std::array<float,20173> echoB{};
     int delayA=0,delayB=0;
     float tailA=0,tailB=0;
-    static constexpr int beds=10;
+    static constexpr int beds=11;
     static inline Mixer* currentDevice=nullptr;
     AudioStream stream{};
     bool enabled=false,loaded=false;
@@ -91,6 +91,7 @@ struct Mixer {
         for(int i=0;i<3;i++)samples[Shift+i].load(files,"shift"+std::to_string(i));
         for(int i=0;i<Last;i++)if(samples[i].frames==0)std::fprintf(stderr,"Audio missing at %d\n",i);
         for(int k=0;k<beds;k++)voices[k].id=Wind+k;
+        voices[10].id=Walker+3;
         voices[3].pos=samples[Strings].frames*.116;
         voices[7].pos=samples[Undertow].frames*.084;
         voices[4].pos=samples[Pulse].frames*.283;
@@ -115,13 +116,18 @@ struct Mixer {
     void play(int id,float gain,float pitch=1,float pan=0){
         send({{},{id,0,pitch,gain,std::clamp(pan,-1.f,1.f)}});
     }
+    void portion(int id,float gain,float pitch,float pan,float start,float end,float fade){
+        float frames=hz*samples[id].step;
+        send({{},{id,start*frames,pitch,gain,std::clamp(pan,-1.f,1.f),
+            start*frames,end*frames,frames*fade}});
+    }
     int variant(int group,int n){
         int pick=rnd.pick(n-1);
         if(prev[group]<0)pick=rnd.pick(n);
         else if(pick>=prev[group])pick++;
         return prev[group]=pick;
     }
-    void update(Events& ev,const Runner& r,int district,bool quiet,float volume,float music,float effects,float chamber=0){
+    void update(Events& ev,const Runner& r,int district,bool quiet,float volume,float music,float effects,float chamber=0,float machine=0,float direction=0){
         if(!loaded){ev.sounds.clear();return;}
         float speed=r.speed();
         float drive=ease(5.5f,15.75f,speed);
@@ -132,14 +138,15 @@ struct Mixer {
         now.speedway=(district==1||district==4)?1.f:(district==5?.5f:0.f);
         now.depth=(district==2||district==3||district==5)?1.f:(dot(r.up,Y)<.96f?.78f:0.f);
         now.inside=sat(chamber*.85f+(r.floating?.16f:.04f));
+        now.motor=machine;now.side=direction;
         send({now,{}});
         for(auto e:ev.sounds){
             float gain=e.amount,pan=e.pan;
-            bool steel=e.surface==Kind::Grate||e.surface==Kind::Plate||e.surface==Kind::Wall;
+            bool steel=e.surface==Kind::Carrier||e.surface==Kind::Grate||e.surface==Kind::Plate||e.surface==Kind::Wall;
             int index=(steel?Grid:Foot)+variant(steel?1:0,10);
             switch(e.type){
             case Cue::Step:
-                play(index,.36f*gain,rnd.range(.86f,1.015f)+speed*.007f,pan);
+                play(index,.34f*gain,rnd.range(.86f,1.015f)+speed*.007f,pan);
                 if(steel)play(Foot+variant(0,10),.12f*gain,rnd.range(.68f,.83f),pan);
                 break;
             case Cue::Jump:
@@ -154,7 +161,14 @@ struct Mixer {
             case Cue::Flip:play(Shift+1,.86f,rnd.range(.97f,1.16f));play(Shift+2,.38f,1.28f);break;
             case Cue::Drift:play(Shift,.39f,.81f);break;
             case Cue::Fail:play(Shift+2,.22f,.82f);break;
-            case Cue::Stride:play(Walker+(rnd.chance()?0:1),.65f*gain,rnd.range(.72f,1.03f),pan);break;
+            case Cue::Stride:{
+                int k=variant(4,3);
+                constexpr float start[]={1.802f,1.425f,3.595f};
+                constexpr float end[]={3.45f,4.8f,5.48f};
+                portion(Walker+(k==1),gain*(k==2?.69f:.53f),rnd.range(.84f,1.08f),pan,start[k],end[k],.32f);
+                break;
+            }
+            case Cue::Servo:portion(Walker+rnd.pick(2),.27f*gain,rnd.range(1.08f,1.35f),pan,.51f,1.12f,.16f);break;
             case Cue::Pass:play(Walker+2,.71f*gain,rnd.range(.81f,1.24f),pan);break;
             case Cue::Check:play(Click,.37f,.95f);play(Shift,.23f,1.31f);break;
             case Cue::Finish:play(Click+1,.48f,.85f);play(Shift+1,.38f,1.49f);break;
@@ -195,6 +209,7 @@ struct Mixer {
         smoothGain(current.rain,dest.rain,.54f);smoothGain(current.speedway,dest.speedway,.58f);
         smoothGain(current.depth,dest.depth,.46f);smoothGain(current.duct,dest.duct,6.f);
         smoothGain(current.inside,dest.inside,2.75f);
+        smoothGain(current.motor,dest.motor,2.96f);smoothGain(current.side,dest.side,5.5f);
         float t=current.rush;
         float deep=current.depth,iron=current.speedway;
         float musical=current.music*(1.f-current.duct*.21f);
@@ -214,6 +229,8 @@ struct Mixer {
         loop(7,deep*(.89f-.31f*drive)*musical,1);
         loop(8,iron*(.69f+.17f*drive)*(1.f-sweep)*musical,1);
         loop(9,iron*(.65f+.19f*drive)*sweep*musical,1);
+        loop(10,.32f*current.motor*current.fx,.73f+.035f*sinf(float(elapsed)*.65f));
+        voices[10].pan=current.side*.79f;
         for(int k=0;k<int(voices.size());k++){
             auto &voice=voices[k];if(voice.id<0)continue;
             auto &s=samples[voice.id];if(!s.frames)continue;
@@ -221,12 +238,18 @@ struct Mixer {
             float l=g*sqrtf(1-voice.pan),r=g*sqrtf(1+voice.pan);
             double step=voice.pitch*s.step;
             if(g<.0001f&&k<beds){voice.pos=fmod(voice.pos+step*frames,s.frames);continue;}
+            int last=voice.end>0?std::min(s.frames,int(voice.end)):s.frames;
             for(int i=0;i<frames;i++){
-                if(voice.pos>=s.frames){
+                if(voice.pos>=last){
                     if(k>=beds){voice.id=-1;break;}
                     voice.pos-=s.frames;
                 }
                 V2 v=s.read(voice.pos);
+                if(voice.fade>0){
+                    float f=std::min(sat(float((voice.pos-voice.start)/(hz*.006f*s.step))),
+                                     sat(float((last-voice.pos)/voice.fade)));
+                    v.x*=f;v.y*=f;
+                }
                 voice.pos+=step;
                 out[2*i]+=v.x*l;out[2*i+1]+=v.y*r;
             }

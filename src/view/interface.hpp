@@ -145,7 +145,7 @@ struct Ui {
             text(display,"GUTTERSKY",x-6,base+103,154,hot,0,-1.4f);
             text(display,"GUTTERSKY",x-10,base+97,154,paper,0,-1.4f);
             slash(x+1,base+260,78,5,2,hot);
-            digits("INVERSION     /     02",x+95,base+252,15.4f,paper,0,1.f);
+            digits("FREIGHT LINE     /     03",x+95,base+252,15.4f,paper,0,1.f);
         }else{
             marker(x,base+83,25,paper);digits("GUTTERSKY",x+42,base+85,16,paper,0,1.5f);
             text(display,"PAUSED",x-5,base+108,110,paper);

@@ -2,14 +2,6 @@
 #include "render.hpp"
 
 namespace gs {
-inline V hinge(V root,V target,V pole,float a,float b){
-    V d=target-root;
-    V axis=norm(d,-Y);
-    V swing=norm(reject(pole,axis),norm(cross(axis,X),Z));
-    float r=std::clamp(len(d),fabsf(a-b)+.001f,a+b-.0005f);
-    float w=(a*a-b*b+r*r)/(2*r);
-    return root+w*axis+sqrtf(std::max(0.f,a*a-w*w))*swing;
-}
 struct Anatomy {
     Batch &m;
     void cuff(V a,V b,float r,float end,Ink k,float q=1){
