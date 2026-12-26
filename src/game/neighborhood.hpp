@@ -10,6 +10,7 @@
 #include "saltcut.hpp"
 #include "loom.hpp"
 #include "bazaar.hpp"
+#include "lantern.hpp"
 namespace gs {
 
 enum class Place {Street, Habitats, Purifier, Substation, Causeway, Switchworks, Kilns};
@@ -191,7 +192,7 @@ struct Fabric : Borough {
         V center=car+axis*1.97f;
         V corner=at+along*4.43f-axis*(breadth-.23f);
         plank(center,corner,7.22f,.42f,Kind::Grate,Side);
-        V end=corner+Y*up+axis*2.65f;
+        V end=at+Y*up+along*4.43f-axis*13.962f;
         plank(center+Y*up,end,7.64f,.48f,Kind::Grate,Side);
         for(float side:{-1.f,1.f}){
             V a=upper+along*(3.29f*side)+axis*2.07f;
@@ -200,9 +201,21 @@ struct Fabric : Borough {
         // The outside balcony connects the unloading level to the open
         // stairwell around the shorter end of the building.
         V start=at-axis*16.25f+Y*up+along*7.34f;
-        V far=start+along*(length*.49f-5.83f);
+        V far=start+along*(length*.49f-4.899f);
         plank(start+along*.91f,far-along*2.46f,4.12f,.37f,Kind::Grate,Side);
         plank(far-axis*2.06f,far+axis*29.f,4.92f,.37f,Kind::Grate,Side);
+        if(ch.id==CX){
+            V exit=far+axis*29.f;
+            // Leave the apartment balcony along its own tangent before
+            // turning into the throat of the receiving building.
+            V door={40.f,level,15.328f};
+            sweep(exit,exit+axis*7.414f,door-X*6.546f,door,4.92f,.52f,Side|Bay,0,this->far()?5:15);
+            auto &road=ch.roads.back();
+            for(float back:{.28f,.81f}){
+                V p=road.points[size_t(back*(road.points.size()-1))].p;
+                brace(p-Y*.48f,p-X*5.2f-Y*9.34f,.74f,Kind::Girder,Steam);
+            }
+        }
         for(int j=0;j<5;j++){
             V post=far+axis*(5.91f*j);
             brace(post-Y*.25f,post-along*8.f-Y*5.12f,.482f,Kind::Girder,Steam);
@@ -258,6 +271,13 @@ struct Fabric : Borough {
             auto k=hash64(ch.key+905+side);
             V foot=at+axis*(side*(breadth-.42f*breadth));
             float w=breadth*(skinny?.49f:.702f);
+            // Set the west wing back far enough for the cornice AND the
+            // clear width of the lift landing, even on the widest lots.
+            if(side<0&&stackService(ch.id,land)){
+                float notch=std::max(0.f,breadth*.58f+w*.5f-13.061f);
+                foot+=axis*(notch*.5f);
+                w-=notch;
+            }
             float d=length*.72f;
             float cap=heightCap(foot,.52f*sqrtf(w*w+d*d));
             int total=std::max(2,int((cap-foot.y)/3.38f*(side>0?.61f:1.f)));
@@ -596,7 +616,10 @@ struct Fabric : Borough {
         auto seam=SaltCut::measure(ch.id,seed);
         bool mill=Loom::ward(ch.id);
         auto concourse=Concourse::plan(ch.id,seed);
-        if(concourse){
+        auto shaft=Cradle::foundation(ch.id,seed);
+        if(shaft){
+            Approach{{*this},shaft}.make();
+        }else if(concourse){
             serviceStreet(true);
             Bazaar(*this,concourse).district(*this);
         }else if(mill){
@@ -648,7 +671,7 @@ struct Fabric : Borough {
                 default:break;
             }
         }
-        if(!wharf&&!seam&&!mill&&!concourse){
+        if(!wharf&&!seam&&!mill&&!concourse&&!shaft){
             tramStop();
             if(ch.id!=CX-CZ)bank();
             if(ch.id==Cell{0,0,-9})waterTower();

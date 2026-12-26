@@ -19,7 +19,7 @@ struct Field { V at; float radius, height; unsigned type; V axis=Y; float core=.
 enum class Monument:unsigned { Turbine, Fig, Flowering, Reed, Vine, Citrus, HerbBox, Sunshade, Shutter, Drying, FishShop, Glasshouse, BathSign, PantrySign, Aperture, OrchardSign, Pantry, Cuttings, PostBoxes, Express, DyeWorks, Bunting, Cataract, IntakeHall, Gazette, TypeCase, Letterpress, SaltSign,
     Selvedge, Skein, Banner, WeaveShop, Creel, Pinion, Pattern, Jacquard,
     Grocer, Lightwell, Gable, Roundel, Lantern, Spillway, Landing, Furnace };
-enum class Finish:unsigned { Stucco, Glazed, Indigo, Wood, Onyx, Warm, Straw, Salt, Brick, Leafage, Tile, Clear, Basalt, Halite, StoneCap, CastIron, Copper, Skylight, Terrazzo, Fired, Plaster, Zinc, Shale, Plank, RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas };
+enum class Finish:unsigned { Stucco, Glazed, Indigo, Wood, Onyx, Warm, Straw, Salt, Brick, Leafage, Tile, Clear, Basalt, Halite, StoneCap, CastIron, Copper, Skylight, Terrazzo, Fired, Plaster, Zinc, Shale, Plank, RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion };
 struct Site {Monument type;V at;Basis frame;float size;u64 key;V dims{};};
 struct Line { V a,b;float sag,width; };
 struct Enclosure {
@@ -29,6 +29,8 @@ struct Enclosure {
     float radius=0;
     bool quarry=false,mill=false;
     int market=0;
+    bool lantern=false;
+    float bendRadius=0;
     float amount(V p)const{
         V d=half-abs3(p-center);
         if(radius>0&&p.y>outlet.y-8.f){
@@ -38,6 +40,7 @@ struct Enclosure {
             if(r<radius)d.y=std::min(d.y,(outlet.y-p.y)*.21f);
         }
         float horizon=std::min(d.x,d.z);
+        if(lantern)return ease(-4.12f,1.1f,horizon)*ease(-2.61f,.72f,d.y);
         return ease(-.35f,5.92f,horizon)*ease(0.f,1.21f,d.y);
     }
 };

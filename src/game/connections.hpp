@@ -144,6 +144,10 @@ struct Crossing {
 inline void Fabric::link(Cell target){
     Cell id=ch.id;
     if(home&&target==-CZ)return;
+    auto cradle=Cradle::foundation(id,seed);
+    auto nextCradle=Cradle::foundation(target,seed);
+    if(cradle&&nextCradle&&cradle.foot==nextCradle.foot)return;
+    if(id==CX&&nextCradle.first())return;
     if(auto a=Concourse::plan(id,seed)){
         auto b=Concourse::plan(target,seed);
         if(b&&a.centre==b.centre)return;

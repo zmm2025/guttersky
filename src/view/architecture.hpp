@@ -412,7 +412,7 @@ struct Architecture {
     static Ink cover(const Solid& s){
         constexpr Ink treatments[]={Lime,Enamel,Ultramarine,Fir,Cinder,Sandstone,Suncloth,SeaGlass,Hibiscus,Moss,Mosaic,SlateGlass,Fieldstone,SaltVein,Crust,Verdigris,Bronze,
                                     Skylight,Terrazzo,Fired,Plaster,Zinc,Shale,Plank,
-                                     RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas};
+                                     RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion};
         return treatments[s.key];
     }
     void planted(const Solid& s){

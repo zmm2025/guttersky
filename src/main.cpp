@@ -103,6 +103,9 @@ struct App {
     ArcadeRun hall;
     Cell market{};
     MillRun mill;
+    CourtRun court;
+    LighterRun lantern;
+    GlassRun glass;
     SpillRun spill;
     StopRun stop;
     City prospect;
@@ -172,6 +175,12 @@ struct App {
                 game.r.forward=norm(V{.65f,0,60.77f});
                 pose=previous=game.r;
             }
+            if(cap.take=="lamplighter"||cap.take=="shaft"||cap.take=="glass"){
+                game.depart(LighterRun::stop);pose=previous=game.r;
+            }
+            if(cap.take=="intake"){
+                if(court.start(game,game.city.seed))pose=previous=game.r;
+            }
             if(cap.take=="noria"){
                 ArcadeRun::atInlet(game);pose=previous=game.r;
             }
@@ -226,7 +235,8 @@ struct App {
             if(cap.photo)compose(cap);
             time=cap.elapsed;
             if(cap.take=="noria")game.haulTime=24.197;
-            else if(cap.take!="delivery"&&cap.take!="commute"&&cap.take!="hoist")game.haulTime=time;
+            else if(cap.take=="lamplighter"||cap.take=="glass")game.haulTime=LighterRun::depart;
+            else if(cap.take!="delivery"&&cap.take!="commute"&&cap.take!="hoist"&&cap.take!="intake")game.haulTime=time;
         }
     }
     void compose(const Capture& cap){
@@ -368,6 +378,13 @@ struct App {
                     else if(cap.take=="draft")in=mill.air(game);
                     else if(cap.take=="hoist")in=mill.ride(game);
                     else if(cap.take=="loom")in=hall.follow(game,CZ,ArcadeRun::rotary,2.41f);
+                    else if(cap.take=="lamplighter")in=lantern.input(game);
+                    else if(cap.take=="intake")in=court.course.empty()?Input{}:court.input(game);
+                    else if(cap.take=="glass")in=glass.input(game);
+                    else if(cap.take=="shaft"){
+                        in.advance=1;
+                        in.lookY=(game.r.pitch-(.197f+.211f*sinf(game.clock*.894f)))*.057f;
+                    }
                     else if(cap.take=="noria")in=hall.waterwheel(game);
                     else if(cap.take=="shades")in=hall.follow(game,market,ArcadeRun::canopies,2.87f);
                     else if(cap.take=="citrus")in=hall.follow(game,ArcadeRun::citrus,ArcadeRun::bazaar,2.86f);
@@ -488,7 +505,13 @@ inline int run(Capture &cap,Bundle& files){
                 streaming.push_back(app.draw.uploadMs);
                 drawCalls.push_back((ready-prepared)*1000.-app.draw.uploadMs);
                 presentation.push_back((finish-ready)*1000.);
-                maxPending=std::max(maxPending,app.draw.stream.pending);
+                const auto &s=app.draw.stream;
+                if(s.pending&&gaps<8){
+                    std::printf("frame %d: %d pending, nearest %.1fm at %lld %lld %lld from %lld %lld\n",
+                        frame,s.pending,s.nearestGap,(long long)s.atGap.x,(long long)s.atGap.y,
+                        (long long)s.atGap.z,(long long)s.focus.x,(long long)s.focus.z);
+                }
+                maxPending=std::max(maxPending,s.pending);
                 upgrading=std::max(upgrading,app.draw.stream.upgrades);
                 gaps+=app.draw.stream.pending>0;
                 tiles+=app.draw.stream.made;

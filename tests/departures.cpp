@@ -9,6 +9,7 @@ int main(){
     // The address book promises two specific tram lines. Test their
     // allocation on every selectable seed before running live departures.
     for(u64 seed=10000;seed<100000;seed++){
+        if(!Cradle::plan(0,0,seed))++errors;
         for(auto& p:stops)if(p.trade>=0){
             auto site=p.locate(seed);
             if(!site||site.trade!=p.trade||site.bay||site.bank!=-1)errors++;

@@ -391,4 +391,132 @@ struct ArcadeRun {
     }
 };
 
+// From the apartment hoist, enter the shaft on foot through the air court.
+struct CourtRun {
+    ArcadeRun run;
+    std::vector<V> course;
+    float arrival=2.28f;
+    bool start(Game& g,u64 seed){
+        auto c=Cradle::plan(0,0,seed);
+        auto east=City::build(CX,seed);
+        if(east.lifts.empty()||east.roads.empty())return false;
+        const auto &lift=east.lifts.front();
+        auto &road=east.roads.front();
+        V axis=lift.face.x,car=lift.foot+Y*lift.rise;
+        V first=road.points.front().p;
+        course={car,car+axis*4.07f,first-axis*29,first};
+        for(size_t j=2;j<road.points.size();j+=3)course.push_back(road.points[j].p);
+        course.push_back(road.points.back().p);
+        course.insert(course.end(),{{68,c.terrace,15.41f},{146.5f,c.terrace,16.1f},{160,c.terrace,16.1f},
+            {160,c.floor,c.datum+62.66f},{142,c.floor,c.datum+62.66f},{141,c.floor,c.datum+22.8f}});
+        g.haulTime=11*lift.leg()-lift.phase-arrival+.121f;
+        g.restart(seed,{CX,lift.at(g.haulTime)+Y*.023f,axis});
+        return true;
+    }
+    Input input(const Game& g){
+        if(g.clock<arrival){
+            V front=course[1]-course[0];
+            return steer(g.r,front,norm(front)-Y*(.412f*ease(arrival,0,g.clock)),0);
+        }
+        if(run.done)return steer(g.r,-Z,V{.06f,.625f,-1},0);
+        return run.follow(g,CX,course,2.534f);
+    }
+};
+
+// This route is performed entirely with player inputs. The clock of
+// the nearest Lamplighter is set once, before the run starts.
+struct LighterRun {
+    static constexpr double depart=1.115;
+    static constexpr Cell foot{3,0,0};
+    static constexpr int stop=9;
+    bool launched=false,aboard=false;
+    Input input(const Game& g){
+        const Runner& r=g.r;
+        auto from=Fold::frame(g.city.origin,foot);
+        V p=from.local(r.p);
+        auto c=Cradle::plan(0,0,g.city.seed);
+        Lamplighter m{c};
+        float t=g.clock;
+        if(!aboard){
+            const float line=c.datum-7.184f;
+            V dir=p.x<6.188f?V{1,0,std::clamp((line-p.z)*.211f,-.67f,.67f)}:V{1,0,-1.21f};
+            float shoulder=ease(2.37f,3.71f,t),fall=ease(3.122f,4.12f,t);
+            float rise=ease(1.22f,2.142f,t)*ease(3.147f,2.36f,t);
+            V aim={1,.112f+rise*.227f-.276f*shoulder-.21f*fall,-.224f-.813f*shoulder};
+            auto in=steer(r,dir,aim);
+            if(!launched&&p.x>6.188f&&line-p.z>1.948f&&r.grounded){in.jump=true;launched=true;}
+            if(!launched||!r.grounded||r.carrier!=m.token(0))return in;
+            aboard=true;
+        }
+        auto f=from*m.deck(g.haulTime,0);
+        float glance=ease(6.611f,8.771f,t)*ease(14.037f,10.886f,t);
+        float head=ease(4.117f,5.627f,t);
+        float pitch=lerp(-.554f,.207f,head)-.078f*glance+.065f*sinf(t*1.132f);
+        float over=ease(13.681f,16.134f,t)*ease(20.45f,17.24f,t);
+        V aim=f.b*V{-.928f*(1-head)+1.237f*glance+1.788f*over,pitch+over*.64f,-1.f};
+        return steer(r,-f.b.z,aim,0);
+    }
+};
+
+// The second take uses the same boarding manoeuvre. From the receiving
+// dock onward the only guide is the actual surveyed centre of the bridge.
+struct GlassRun {
+    LighterRun ride;
+    bool off=false,landed=false,done=false;
+    int leg=1;
+    std::vector<V> walk;
+    float leave=16.91f;
+    Input input(Game& g){
+        auto& r=g.r;
+        auto shaft=Cradle::plan(0,0,g.city.seed);
+        auto id=shaft.tile(4);
+        Frame3 f=placement(g.city.origin,id,g.city.seed);
+        float z=.5f*shaft.bay()-4.143f;
+        V q=f.local(r.p);
+        if(!ride.aboard||g.clock<leave){
+            auto in=ride.input(g);
+            if(g.clock>14.52f){
+                V gaze={1,-.223f,-.371f};
+                V aim=lerp(r.facing(),f.b*gaze,ease(14.52f,16.34f,g.clock));
+                return steer(r,f.b.x,aim,0);
+            }
+            return in;
+        }
+        if(!landed){
+            V dir{1,0,.133f};
+            V gaze{1,-.223f,-.371f};
+            if(!r.carrier&&off){
+                landed=r.grounded;
+                dir=q.z>z?V{1,0,std::clamp((z-q.z)*.252f+.586f,-.62f,.66f)}:V{.73f,0,.61f};
+                gaze={1,-.168f,std::clamp((z-q.z)*.128f,-.38f,.439f)};
+            }
+            if(!landed){
+                auto in=steer(r,f.b*dir,f.b*gaze);
+                auto a=Fold::frame(g.city.origin,shaft.foot)*Lamplighter{shaft}.deck(g.haulTime,0);
+                if(!off&&a.local(r.p).x>3.586f&&r.carrier){in.jump=true;off=true;}
+                return in;
+            }
+            walk={{-4,0,z},{45.03f,0,z}};
+            const auto &curve=g.city.get(id).roads.front().points;
+            walk.push_back({45.03f,0,curve.back().p.z});
+            for(auto it=curve.rbegin();it!=curve.rend();++it)walk.push_back(it->p);
+            walk.push_back({-45.03f,0,curve.front().p.z});
+            walk.push_back({-45.03f,0,12.784f});
+        }
+        auto along=[&](int i){return norm(reject(walk[i]-walk[i-1],Y));};
+        V delta=reject(walk[leg]-q,Y);
+        V d=along(leg);
+        float rest=dot(d,delta);
+        bool last=leg+1==int(walk.size());
+        if(last&&rest<1.947f)done=true;
+        if(done)return steer(r,f.b.x,f.b*V{1,.18f,.144f},0);
+        V next=last?d:along(leg+1);
+        float anticipate=leg==1?3.76f:2.38f;
+        V dir=reject(delta,d)+d*std::clamp(rest,.02f,anticipate)+next*std::max(anticipate-rest,0.f);
+        if(leg==1&&q.x<26.45f)dir={1,0,std::clamp((z-q.z)*.44f,-.8f,.8f)};
+        V gaze=norm(dir)+Y*std::clamp(dot(r.v,r.up)*.043f-.051f,-.242f,.252f);
+        if(rest<.762f&&!last)leg++;
+        return steer(r,f.b*dir,f.b*gaze);
+    }
+};
 } // namespace gs

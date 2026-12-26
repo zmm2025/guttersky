@@ -13,9 +13,20 @@ namespace gs {
 // The renderer owns every GL name and all changes to the live city.
 struct TileGeometry {
     Batch mesh;
+    std::vector<Site> rotors;
     V center{},half{};
     void bake(const Chunk& ch,u64 seed,int lod,PanelCuts& cuts){
         mesh.clear();
+        // A large exhaust can fill the skyline, even when its workshop
+        // has changed to the cheapest mesh. Retain only its moving part.
+        rotors.clear();
+        for(Site s:ch.sites)if(s.type==Monument::Turbine&&(lod<2||s.size>=6.f)){
+            // The number of other props varies by detail. A rotor must
+            // keep its period and phase when its casing is replaced.
+            Cell housing{i64(roundf(s.at.x*8)),i64(roundf(s.at.y*8)),i64(roundf(s.at.z*8))};
+            s.key=hashCell(housing,ch.key);
+            rotors.push_back(s);
+        }
         Architecture{mesh,Rng{ch.key},lod,ch.district}.build(ch);
         if(!ch.id.y)TransitArt{mesh}.tracks(ch.id,seed,lod);
         cuts.solve(mesh);

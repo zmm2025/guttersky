@@ -49,6 +49,14 @@ struct Solid {
     }
     V localUp=Y;
     V velocityAt(V q)const{return speed+cross(angular,q-c);}
+    // Speed is the change in the centre over this tick. A planted point
+    // must orbit that centre as well, especially through a long turn.
+    V carry(V q,float dt)const{
+        V travel=speed*dt;
+        if(len2(angular)<1.e-10f)return q+travel;
+        float rate=len(angular);
+        return c+rotate(q-c+travel,angular/rate,rate*dt);
+    }
     bool stairs()const{return kind==Kind::Stair&&(key&(1u<<25));}
     int risers()const{return std::max(1,int(key&255u));}
     V treadAt(V p)const{
