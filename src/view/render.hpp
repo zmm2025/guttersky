@@ -1,0 +1,218 @@
+#pragma once
+#include "architecture.hpp"
+#include "platform/files.hpp"
+#include "game/runner.hpp"
+#define RAYMATH_DISABLE_CPP_OPERATORS
+#include "raymath.h"
+
+namespace gs {
+struct Weather {
+    V haze,shade,warm,accent;
+    static V color(u32 c){return {float(c>>16)/255,float(c>>8&255)/255,float(c&255)/255};}
+    static Weather mood(int i){
+        using P=std::array<u32,4>;
+        constexpr P tones[]={
+            {0x9bc3cf,0x143053,0xffdfae,0xff3922},
+            {0xde936e,0x3d2132,0xffe4ae,0xff4617},
+            {0x77afa6,0x0b2733,0xcfe8d1,0xff652d},
+            {0x6c8899,0x101d35,0xe5eeff,0xff4e20},
+            {0xd8b894,0x372929,0xffebb6,0xe83218},
+            {0x375068,0x0b1527,0x93adaf,0xff7046}
+        };
+        auto &p=tones[i%6];
+        return {color(p[0]),color(p[1]),color(p[2]),color(p[3])};
+    }
+    void update(int i,float dt){
+        auto w=mood(i);
+        haze=damp(haze,w.haze,.64f,dt);shade=damp(shade,w.shade,.64f,dt);
+        warm=damp(warm,w.warm,.64f,dt);accent=damp(accent,w.accent,.64f,dt);
+    }
+    Color air()const{return {u8(haze.x*255),u8(haze.y*255),u8(haze.z*255),255};}
+};
+struct Lens {
+    V p{},dir=-Z,up=Y;
+    float fov=74;
+    Camera3D camera() const{return {p,p+dir,up,fov,CAMERA_PERSPECTIVE};}
+    Matrix vp(int w,int h) const{
+        auto proj=MatrixPerspective(double(fov*rad),double(w)/h,.052,500.);
+        return MatrixMultiply(MatrixLookAt(p,p+dir,up),proj);
+    }
+    V right()const{return norm(cross(dir,up));}
+};
+inline Lens eyes(const Runner& r,float fov,float motion){
+    float sway=sinf(r.stride)*r.runTime*.019f;
+    float bank=(-r.twist*.041f+r.lean*.182f+r.compression*.052f+sway*.62f+ease(0,.41f,r.roll)*.18f)*motion;
+    V p=r.p+r.up*std::min(r.reach.left>0?height-.055f:r.h-.055f,r.eye+(r.bob+r.recoil)*motion)+r.right()*(sway*motion-.052f*r.lean);
+    V dir=rotate(r.facing(),r.right(),(r.recoil*.135f-r.landing*.043f)*motion);
+    V up=rotate(norm(reject(r.up,dir),r.up),dir,bank);
+    return {p,dir,up,fov+(r.fovSpeed*8.5f+1.8f*r.landing)*motion};
+}
+struct Frame {
+    RenderTexture t{};
+    void reset(int w,int h){
+        if(t.id&&t.texture.width==w&&t.texture.height==h)return;
+        clear();
+        t.id=rlLoadFramebuffer();
+        rlEnableFramebuffer(t.id);
+        t.texture={rlLoadTexture(nullptr,w,h,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8,1),w,h,1,PIXELFORMAT_UNCOMPRESSED_R8G8B8A8};
+        t.depth={rlLoadTextureDepth(w,h,false),w,h,1,19};
+        rlFramebufferAttach(t.id,t.texture.id,RL_ATTACHMENT_COLOR_CHANNEL0,RL_ATTACHMENT_TEXTURE2D,0);
+        rlFramebufferAttach(t.id,t.depth.id,RL_ATTACHMENT_DEPTH,RL_ATTACHMENT_TEXTURE2D,0);
+        if(!rlFramebufferComplete(t.id))TraceLog(LOG_ERROR,"Framebuffer unsupported");
+        rlDisableFramebuffer();
+        SetTextureFilter(t.texture,TEXTURE_FILTER_BILINEAR);
+        SetTextureWrap(t.texture,TEXTURE_WRAP_CLAMP);
+    }
+    void clear(){if(t.id)UnloadRenderTexture(t);t={};}
+    ~Frame(){clear();}
+};
+struct Program {
+    Shader program{};
+    int shift=-1;
+    void load(Bundle &files,std::string name,bool fragment=false){
+        std::string vs=fragment?"":files.text(name+".vert"),fs=files.text(name+".frag");
+        program=LoadShaderFromMemory(fragment?nullptr:vs.c_str(),fs.c_str());
+        if(!program.id||program.id==rlGetShaderIdDefault()){
+            std::fprintf(stderr,"Could not compile %s\n",name.c_str());std::exit(3);
+        }
+        if(!fragment)shift=GetShaderLocation(program,"shift");
+    }
+    void begin(){rlEnableShader(program.id);}
+    void at(V v){rlSetUniform(shift,&v,RL_SHADER_UNIFORM_VEC3,1);}
+    int loc(const char *name){return GetShaderLocation(program,name);}
+    void set(const char* name,float n){int l=loc(name);if(l>=0)rlSetUniform(l,&n,RL_SHADER_UNIFORM_FLOAT,1);}
+    void set(const char* name,V v){int l=loc(name);if(l>=0)rlSetUniform(l,&v,RL_SHADER_UNIFORM_VEC3,1);}
+    void set(const char* name,V2 v){int l=loc(name);if(l>=0)rlSetUniform(l,&v,RL_SHADER_UNIFORM_VEC2,1);}
+    void set(const char* name,Matrix mat){int l=loc(name);if(l>=0)rlSetUniformMatrix(l,mat);}
+    ~Program(){if(program.id)UnloadShader(program);}
+};
+struct Tile {
+    MeshBuffer mesh;
+    int lod=4;
+    unsigned touched=0;
+};
+struct Visible {Tile* tile;V shift;bool camera;bool cast;};
+struct Stream {
+    std::unordered_map<Cell,Tile,Hasher> tiles;
+    std::vector<Visible> draws;
+    Batch scratch;
+    u64 seed=0;
+    unsigned pass=0;
+    int made=0,vertices=0,pending=0,live=0;
+    void update(City &city,Lens cam,float aspect,float range,bool prime){
+        pass++;draws.clear();
+        if(city.seed!=seed){seed=city.seed;tiles.clear();}
+        struct Need {Cell id;V shift;float depth;int lod;bool visible,shadow;};
+        std::vector<Need> order;
+        Cell mid=sector(cam.p);
+        V x=cam.right(),y=norm(cross(x,cam.dir));
+        float v=tanf(cam.fov*rad*.5f),u=v*aspect;
+        float wPad=sqrtf(1.f+u*u),hPad=sqrtf(1.f+v*v);
+        float nearDetail=range*.61f,midDetail=range*.98f;
+        for(int i=-4;i<=4;i++)for(int j=-7;j<=7;j++)for(int k=-4;k<=4;k++){
+            Cell d=mid+Cell{i,j,k};
+            V shift=offset(d);
+            V to=shift+V{22.f,10.f,-1.f}-cam.p;
+            float dist2=len2(to);
+            if(dist2>sq(range*1.49f+57.f))continue;
+            float depth=dot(to,cam.dir);
+            bool seen=depth>=-95&&fabsf(dot(to,x))<=depth*u+96*wPad&&fabsf(dot(to,y))<=depth*v+96*hPad;
+            bool shadow=len2(to)<sq(136.f);
+            if(!seen&&!shadow)continue;
+            float dist=sqrtf(dist2);
+            int lod=dist<nearDetail?0:dist<midDetail?1:2;
+            order.push_back({city.origin+d,shift,dist,lod,seen,shadow});
+        }
+        std::sort(order.begin(),order.end(),[](auto &a,auto &b){return a.depth<b.depth;});
+        int work=0;
+        made=vertices=pending=0;
+        for(auto &n:order){
+            auto &tile=tiles[n.id];tile.touched=pass;
+            bool generate=n.lod<tile.lod || (n.lod>tile.lod&&n.depth>(tile.lod==0?nearDetail:midDetail)+20);
+            if(generate){
+                if(prime||work<30||n.depth<64){
+                    auto &ch=city.get(n.id);
+                    scratch.clear();
+                    Architecture arch{scratch,Rng{ch.key},n.lod,ch.district};
+                    arch.build(ch);
+                    tile.mesh.upload(scratch);tile.lod=n.lod;
+                    work+=n.lod==0?12:n.lod==1?4:1;made++;
+                }else pending++;
+            }
+            if(tile.lod>2)continue;
+            draws.push_back({&tile,n.shift,n.visible,n.shadow});
+            if(n.visible)vertices+=tile.mesh.vertices();
+        }
+        if(pass%16==0)std::erase_if(tiles,[this](const auto &p){return pass-p.second.touched>95;});
+        live=int(tiles.size());
+    }
+    void draw(Program& prog,bool shadow=false) const{
+        for(auto &d:draws)if(shadow?d.cast:d.camera){
+            prog.at(d.shift);d.tile->mesh.draw();
+        }
+    }
+};
+struct Renderer {
+    Program paint,depth,post;
+    Frame color,shadow;
+    Stream stream;
+    MeshBuffer live;
+    Batch dynamic;
+    Weather pal=Weather::mood(0);
+    float scale=1,detail=1,ink=1;
+    bool cast=true;
+    int shadowSize=2048;
+    bool prime=true;
+    void init(Bundle& files){
+        paint.load(files,"print");depth.load(files,"shadow");post.load(files,"printpost",true);
+        dynamic.data.reserve(85000);
+    }
+    void begin(int w,int h){
+        color.reset(std::max(64,int(w*scale)),std::max(64,int(h*scale)));
+        if(cast)shadow.reset(shadowSize,shadowSize);
+        dynamic.clear();
+    }
+    void render(City &city,Lens camera,float time,float rush,float impact,float power,float dim=0){
+        int w=color.t.texture.width,h=color.t.texture.height;
+        float range=175.f*detail;
+        stream.update(city,camera,float(w)/h,range,prime);prime=false;
+        live.upload(dynamic,true);
+        V sun=norm(V{.58f,.79f,-.38f});
+        V center=camera.p+camera.dir*19;
+        Matrix light=MatrixMultiply(MatrixLookAt(center+sun*141,center,Y),MatrixOrtho(-61,61,-61,61,.5,298.));
+        rlDrawRenderBatchActive();
+        rlDisableColorBlend();
+        rlEnableDepthTest();rlEnableDepthMask();rlEnableBackfaceCulling();
+        if(cast){
+            BeginTextureMode(shadow.t);
+            ClearBackground(WHITE);
+            depth.begin();depth.set("lightVP",light);
+            stream.draw(depth,true);
+            depth.at(zero);live.draw();
+            rlDisableShader();EndTextureMode();
+        }
+        BeginTextureMode(color.t);
+        ClearBackground(pal.air());
+        paint.begin();
+        paint.set("vp",camera.vp(w,h));
+        paint.set("lightVP",light);paint.set("eye",camera.p);paint.set("sun",sun);
+        paint.set("haze",pal.haze);paint.set("shade",pal.shade);paint.set("warm",pal.warm);paint.set("accent",pal.accent);
+        paint.set("clockTime",time);paint.set("focusRange",range);paint.set("shadows",cast?1.f:0.f);
+        if(cast){
+            int unit=3;rlSetUniform(paint.loc("shadowMap"),&unit,RL_SHADER_UNIFORM_INT,1);
+            rlActiveTextureSlot(3);rlEnableTexture(shadow.t.depth.id);rlActiveTextureSlot(0);
+        }
+        stream.draw(paint);paint.at(zero);live.draw();
+        if(cast){rlActiveTextureSlot(3);rlDisableTexture();rlActiveTextureSlot(0);}
+        rlDisableShader();rlDisableDepthTest();rlEnableColorBlend();
+        EndTextureMode();
+        BeginShaderMode(post.program);
+        post.begin();post.set("viewport",V2{float(w),float(h)});
+        post.set("time",time);post.set("rush",rush);post.set("impact",impact);post.set("power",power);
+        post.set("active",dim);post.set("intensity",ink);
+        SetShaderValueTexture(post.program,post.loc("depths"),color.t.depth);
+        DrawTexturePro(color.t.texture,{0,0,float(w),float(-h)},{0,0,float(GetScreenWidth()),float(GetScreenHeight())},{},0,WHITE);
+        EndShaderMode();
+    }
+};
+} // namespace gs

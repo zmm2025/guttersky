@@ -1,0 +1,262 @@
+#include "game/run.hpp"
+#include "platform/files.hpp"
+#include "platform/settings.hpp"
+#include "platform/mix.hpp"
+#include "view/interface.hpp"
+#include "view/body.hpp"
+#include <chrono>
+
+namespace gs {
+struct Capture {
+    bool test=false,video=false,check=false,bench=false;
+    std::string take="run",dir=".work/frames";
+    int w=1280,h=720,fps=30,frames=225,quality=2;
+    u64 seed=homeSeed;
+    std::ofstream rgba,audio;
+    std::vector<float> samples;
+    void parse(int argc,char** argv){
+        for(int i=1;i<argc;i++){
+            std::string arg=argv[i];
+            auto val=[&](){return i+1<argc?argv[++i]:"";};
+            if(arg=="--capture"){test=true;dir=val();}
+            else if(arg=="--check"){test=true;check=true;}
+            else if(arg=="--benchmark"){test=true;bench=true;}
+            else if(arg=="--take")take=val();
+            else if(arg=="--frames")frames=std::clamp(atoi(val()),1,30000);
+            else if(arg=="--fps")fps=std::clamp(atoi(val()),10,120);
+            else if(arg=="--video")video=true;
+            else if(arg=="--width")w=std::clamp(atoi(val()),480,3840);
+            else if(arg=="--height")h=std::clamp(atoi(val()),270,2160);
+            else if(arg=="--seed")seed=strtoull(val(),nullptr,10);
+            else if(arg=="--quality")quality=std::clamp(atoi(val()),0,2);
+        }
+        if(test&&!bench&&!check){
+            std::error_code e;fs::create_directories(dir,e);
+            if(video)rgba.open(dir+"/capture.rgba",std::ios::binary);
+            audio.open(dir+"/capture.f32",std::ios::binary);
+        }
+    }
+    void save(int i,Mixer &mixer){
+        int count=48000/fps;
+        if(mixer.loaded){
+            samples.resize(2*count);mixer.mix(samples.data(),count);
+            if(audio)audio.write((char*)samples.data(),std::streamsize(samples.size()*sizeof(float)));
+        }
+        bool still=!bench&&(frames<25||i==0||i==frames-1||i%(fps/2)==0||i==73||i==114||i==131);
+        if(still||video){
+            rlDrawRenderBatchActive();
+            auto img=LoadImageFromScreen();
+            if(video&&rgba)rgba.write((const char*)img.data,std::streamsize(w*h*4));
+            if(still)ExportImage(img,TextFormat("%s/%s-%04d.png",dir.c_str(),take.c_str(),i));
+            UnloadImage(img);
+        }
+    }
+};
+
+struct App {
+    Game game;
+    Options opts;
+    Renderer draw;
+    Ui ui;
+    Mixer mixer;
+    Screen screen=Screen::Title;
+    bool active=false,quit=false,skipMouse=false;
+    float time=0;
+    int selected=0,setting=0;
+    double accumulator=0;
+    Input queued{};
+    void init(Bundle& files,Capture &cap){
+        game.restart(cap.seed);
+        if(!cap.test)loadOptions(opts,game);else opts.quality=cap.quality;
+        ui.init(files);draw.init(files);
+        mixer.init(files,!cap.test);
+        if(cap.test){
+            if(cap.take!="title")screen=Screen::Play;
+            if(cap.take=="help")screen=Screen::Help;
+            if(cap.take=="settings")screen=Screen::Settings;
+        }
+    }
+    void change(Screen next){
+        if(screen==next)return;
+        if(screen==Screen::Play)EnableCursor();
+        screen=next;
+        if(next==Screen::Play){
+            active=true;
+            DisableCursor();skipMouse=true;
+            accumulator=0;queued={};
+        }else{selected=0;setting=0;}
+        game.events.emit(Cue::Select);
+    }
+    void menuInput(){
+        bool click=IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+        bool enter=IsKeyPressed(KEY_ENTER)||IsKeyPressed(KEY_SPACE);
+        bool esc=IsKeyPressed(KEY_ESCAPE)||IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
+        float off=(ui.h-720)*.5f;
+        bool moved=GetMouseDelta().x!=0||GetMouseDelta().y!=0;
+        if(screen==Screen::Title||screen==Screen::Pause){
+            if(esc&&active){change(Screen::Play);return;}
+            if(IsKeyPressed(KEY_UP)||IsKeyPressed(KEY_W))selected=(selected+4)%5;
+            if(IsKeyPressed(KEY_DOWN)||IsKeyPressed(KEY_S))selected=(selected+1)%5;
+            for(int i=0;i<5;i++)if(ui.hovered(55,316+off+i*52,270,50)){
+                if(moved||click)selected=i;
+                if(click)enter=true;
+            }
+            if(IsKeyPressed(KEY_F2)){
+                game.restart(10000+hash64(game.city.seed)%90000);
+                draw.prime=true;game.events.emit(Cue::Reset);
+            }
+            if(enter){
+                if(selected==4){quit=true;return;}
+                Screen choices[]={Screen::Play,Screen::Help,Screen::Settings,Screen::Credits};
+                change(choices[selected]);
+            }
+        }else{
+            if(esc||(click&&ui.hovered(45,626+off,205,78))||((click||enter)&&screen!=Screen::Settings)){
+                change(active?Screen::Pause:Screen::Title);return;
+            }
+            if(screen==Screen::Settings){
+                if(IsKeyPressed(KEY_UP)||IsKeyPressed(KEY_W))setting=(setting+9)%10;
+                if(IsKeyPressed(KEY_DOWN)||IsKeyPressed(KEY_S))setting=(setting+1)%10;
+                int d=int(IsKeyPressed(KEY_RIGHT)||IsKeyPressed(KEY_D)||IsKeyPressedRepeat(KEY_RIGHT))-
+                    int(IsKeyPressed(KEY_LEFT)||IsKeyPressed(KEY_A)||IsKeyPressedRepeat(KEY_LEFT));
+                for(int i=0;i<10;i++)if(ui.hovered(63,off+163+i*44,543,43)){
+                    if(moved||click)setting=i;
+                    if(click)d=GetMousePosition().x/ui.s<509?-1:1;
+                    if(GetMouseWheelMove()!=0)d=GetMouseWheelMove()>0?1:-1;
+                }
+                if(d){adjust(opts,setting,d);game.events.emit(Cue::Select);}
+            }
+        }
+    }
+    void inputs(){
+        if(IsKeyPressed(KEY_F11))ToggleBorderlessWindowed();
+        if(screen!=Screen::Play){menuInput();return;}
+        if(!IsWindowFocused()||IsKeyPressed(KEY_ESCAPE)){change(Screen::Pause);return;}
+        if(IsKeyPressed(KEY_F3))opts.debug=!opts.debug;
+        if(IsKeyPressed(KEY_F1))opts.hints=!opts.hints;
+        if(IsKeyPressed(KEY_T))game.reset(true);
+        if(IsKeyPressed(KEY_R))game.reset();
+        if(IsKeyPressed(KEY_F2)){game.restart(10000+hash64(game.city.seed)%90000);draw.prime=true;}
+        auto delta=GetMouseDelta();
+        if(!skipMouse){
+            game.r.look(delta.x*opts.sensitivity*rad,delta.y*opts.sensitivity*rad*(opts.invert?-1:1));
+        }
+        skipMouse=false;
+        queued.sideways=float(IsKeyDown(KEY_D))-float(IsKeyDown(KEY_A));
+        queued.advance=float(IsKeyDown(KEY_W))-float(IsKeyDown(KEY_S));
+        queued.jump|=IsKeyPressed(KEY_SPACE)||GetMouseWheelMove()!=0;
+        queued.jumpDown=IsKeyDown(KEY_SPACE);
+        queued.walk=IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT);
+        queued.duck=IsKeyDown(KEY_LEFT_CONTROL)||IsKeyDown(KEY_C)||IsKeyDown(KEY_RIGHT_CONTROL);
+    }
+    void update(Capture &cap,float dt){
+        ui.layout();
+        time+=dt;
+        if(!cap.test)inputs();
+        if(screen==Screen::Play){
+            accumulator+=dt;
+            while(accumulator+1e-8>=tick){
+                auto in=cap.test?rehearsal(game):queued;
+                game.step(in);
+                queued.jump=false;
+                accumulator-=tick;
+            }
+        }
+        mixer.update(game.events,game.r,game.ward,screen!=Screen::Play,opts.volume,opts.music,opts.effects);
+    }
+    Lens vista(){
+        if(!active&&screen!=Screen::Play){
+            float a=.097f*time;
+            return {{-3.3f+1.1f*sinf(a),9.5f+1.15f*sinf(a*.72f),-76.9f+cosf(a)*1.5f},
+                norm(V{.53f+.07f*sinf(a*.77f),-.24f+.045f*sinf(a),-1.f}),Y,65};
+        }
+        return eyes(game.r,opts.fov,opts.motion);
+    }
+    void paint(float dt){
+        auto &r=game.r;
+        bool live=screen==Screen::Play;
+        Lens camera=vista();
+        draw.pal.update(game.ward,dt);
+        draw.ink=opts.ink;draw.scale=opts.quality==0?.69f:opts.quality==1?.86f:1.f;
+        draw.detail=opts.quality==0?.71f:opts.quality==1?.86f:1.f;
+        draw.cast=opts.quality>0;draw.shadowSize=opts.quality==1?1024:2048;
+        draw.begin(GetScreenWidth(),GetScreenHeight());
+        if(active||live)Anatomy{draw.dynamic}.draw(r,game.city.near,game.clock,opts.motion);
+        if(!game.finished){
+            V p=offset(-CZ-game.city.origin)+Z*7.2f;
+            for(float side:{-1.f,1.f}){
+                draw.dynamic.box(p+X*side*3.85f+Y*1.3f,{.16f,3.9f,.24f},Carbon);
+                draw.dynamic.box(p+X*side*3.85f+Y*2.f,{.195f,2.35f,.27f},Route);
+                draw.dynamic.box(p+X*side*3.85f+Y*3.34f,{.21f,.28f,.27f},Light);
+            }
+        }
+        draw.render(game.city,camera,time,ease(11,23,r.speed())*opts.motion,r.landing*opts.motion,
+            sat(r.boost*2),live?0:screen==Screen::Title?.1f:.4f);
+        switch(screen){
+            case Screen::Play:ui.hud(game,opts,camera,dt);break;
+            case Screen::Pause:case Screen::Title:ui.menu(screen,selected,active,game.city.seed);break;
+            case Screen::Settings:ui.controlsPanel(opts,setting);break;
+            case Screen::Help:ui.controls();break;
+            case Screen::Credits:ui.credits();break;
+        }
+    }
+};
+inline int run(Capture &cap,Bundle& files){
+    App app;
+    app.init(files,cap);
+    std::vector<double> timings;
+    int frame=0,lastLimit=-1;
+    while(!app.quit&&(cap.test?frame<cap.frames:!WindowShouldClose())){
+        auto begin=GetTime();
+        float dt=cap.test?1.f/cap.fps:std::min(GetFrameTime(),.0833f);
+        app.update(cap,dt);
+        if(!cap.test){
+            int limit=IsWindowFocused()?(app.screen==Screen::Play?app.opts.limit:60):15;
+            if(limit!=lastLimit){SetTargetFPS(limit);lastLimit=limit;}
+        }
+        BeginDrawing();ClearBackground(BLACK);
+        app.paint(dt);
+        if(cap.test)cap.save(frame,app.mixer);
+        EndDrawing();
+        if(cap.test&&frame>=5)timings.push_back((GetTime()-begin)*1000.);
+        ++frame;
+    }
+    if(cap.test){
+        auto &g=app.game;
+        std::printf("frames %i, first %.3f, peak %.2f, meshes %d, vertices %d, %.1f %.1f %.1f\n",
+            frame,g.firstTime,g.r.best,app.draw.stream.live,app.draw.stream.vertices,g.r.p.x,g.r.p.y,g.r.p.z);
+        if(!timings.empty()){
+            std::sort(timings.begin(),timings.end());
+            std::printf("CPU+present p50 %.3f p95 %.3f p99 %.3f ms\n",timings[timings.size()/2],
+                timings[timings.size()*95/100],timings[timings.size()*99/100]);
+        }
+        if(cap.take=="run"&&cap.frames>=cap.fps*7&&!g.finished)return 7;
+    }else{
+        EnableCursor();saveOptions(app.opts,app.game);
+    }
+    return 0;
+}
+} // namespace gs
+
+int main(int argc,char** argv){
+    using namespace gs;
+    Capture cap;cap.parse(argc,argv);
+    Bundle files;
+    if(!files.open(executablePath(argv[0]))){std::fprintf(stderr,"Missing embedded game data.\n");return 2;}
+    if(cap.check){
+        Game g;g.restart(cap.seed);
+        for(int i=0;i<840;i++)g.step(rehearsal(g));
+        printf("Files %i, crossing %.3f, position %.1f, %.1f, %.1f\n",files.count(),g.firstTime,g.r.p.x,g.r.p.y,g.r.p.z);
+        return g.finished&&files.count()>37?0:4;
+    }
+    SetTraceLogLevel(LOG_WARNING);
+    SetConfigFlags(cap.test?(FLAG_WINDOW_HIDDEN|FLAG_WINDOW_UNFOCUSED|FLAG_WINDOW_ALWAYS_RUN):
+                              (FLAG_WINDOW_RESIZABLE|FLAG_WINDOW_ALWAYS_RUN));
+    InitWindow(cap.w,cap.h,"Guttersky");
+    if(!IsWindowReady())return 3;
+    SetExitKey(KEY_NULL);
+    if(!cap.test)SetWindowMinSize(800,450);
+    int rc=run(cap,files);
+    CloseWindow();
+    return rc;
+}
