@@ -125,6 +125,19 @@ struct Planner {
             unit(p,{.106f,h,.112f},Kind::Rail,flags|Pylon);
         }
     }
+    void lamp(V base,V arm,float height,float length){
+        // A cantilever light over a loading lane, with a bare lower brace
+        // rated for the hoist chains. The luminaire sits above hand height.
+        V mount=base+Y*height,tip=mount+arm*length;
+        unit(base,{.182f,height+1.16f,.182f},Kind::Lamp,Overlook);
+        tube(mount,tip,.052f,Kind::Bar);
+        V top=tip+Y*.63f;
+        bar(tip,top,.1f,.1f,Kind::Girder,Steam);
+        bar(mount+Y*1.05f,top,.136f,.146f,Kind::Girder);
+        V hub=top-arm*.88f;
+        box(hub,{.63f,.142f,1.94f},Kind::Awning,Bay,Basis::along(arm));
+        box(hub-Y*.13f,{.49f,.135f,1.57f},Kind::Glazing,Main,Basis::along(arm));
+    }
     void serviceLine(V a,V b,float sag,float width=.054f){
         V p=a;
         // A line is only routed between sockets with an unobstructed span.

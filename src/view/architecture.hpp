@@ -382,6 +382,17 @@ struct Architecture {
         auto [x,y,f]=s.b;
         V start=s.c-f*b,top=s.c+f*b;
         int count=lod>1?8:tank||fan?24:r>.7f?14:8;
+        if(s.kind==Kind::Bar){
+            m.pipe(start,top,r,r,Vermilion,12);
+            for(int j:{-1,1}){
+                V stem=s.c+f*j*(b-.28f);
+                m.pipe(stem-f*.24f,stem+f*.24f,r+.034f,r+.034f,Deep,10);
+                m.pipe(stem-f*.09f,stem+f*.09f,r+.038f,r+.038f,Light,10);
+                V tip=stem-f*j*.417f;
+                m.pipe(tip-f*.043f,tip+f*.043f,r+.009f,r+.009f,Chalk,10);
+            }
+            return;
+        }
         Ink color=tank?(s.key&Intake?Metal:Chalk):fan?DarkPlate:(s.key&Steam)?Oxide:s.key&Reverse?Deep:Steel;
         m.pipe(start,fan?top-f*.27f:top,r,r,color,count);
         if(lod>1||s.key&Branch)return;

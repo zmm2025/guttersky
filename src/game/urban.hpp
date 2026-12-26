@@ -306,6 +306,7 @@ struct Borough : Planner {
         for(float z:{-22.04f,-30.06f}){
             unit({9.62f,-1.12f,z},{.11f,3.13f,.11f},Kind::Lamp,Overlook);
         }
+        lamp({13.17f,street+.13f,1.651f},Z,20.34f,6.125f);
         ch.hub={0,0,3.5f};
     }
     static bool yard(Cell c,u64 seed){

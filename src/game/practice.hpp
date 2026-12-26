@@ -141,4 +141,26 @@ struct StopRun {
     }
 };
 
+struct RoofRun {
+    bool jumped=false;
+    static V approach(bool plant){return norm(plant?X+Z*.143f:-X-Z*.435f);}
+    Input input(Game& game,bool plant){
+        Runner& r=game.r;
+        V dir=approach(plant);
+        float x=plant?r.p.x:-r.p.x;
+        V look=dir;
+        if(plant){
+            look.y=.15f+.57f*ease(6.2f,12.3f,x)-.98f*ease(12.4f,17.7f,x);
+            look.z-=.68f*ease(17.f,24.f,x);
+        }else{
+            look.y=.204f+.191f*ease(1.f,4.f,x)-.636f*ease(4.51f,7.8f,x);
+            look.z+=.25f*ease(6.9f,11.f,x);
+        }
+        Input in=steer(r,dir,look,ease(plant?26.3f:9.13f,plant?22.2f:6.23f,x));
+        if(!jumped&&x>(plant?7.04f:3.36f)&&r.grounded)jumped=in.jump=true;
+        in.jumpDown=jumped&&x<(plant?15.28f:8.2f);
+        return in;
+    }
+};
+
 } // namespace gs

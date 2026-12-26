@@ -169,14 +169,27 @@ struct Ui {
     void controls(const Options& opts){
         panel("Controls");
         float y=(h-720)*.5f+166;
-        const char* tags[]={"W A S D","MOUSE","SPACE","C  /  CTRL",opts.autoRun?"PACE":"SHIFT","GRAVITY","DRAFT","R","T","F1  /  F3","F4","F11","ESC"};
-        const char* desc[]={"Move at a run. Steer in the air.","Look around. Face along a wall to run across it.",
-            "Jump or kick off a wall. Hold to reach for a ledge.","Slide, duck, roll on impact or keep falling to a lower deck.",
-            opts.autoRun?"Automatic sprint. Shift is unbound.":"Hold to sprint.","Follows the shape of the district, even in the air.","Jump into a running fan current to rise.","Recover on the last safe surface.","Return to the starting roof.","Toggle the display or performance details.","Start or leave the water tower time trial.","Toggle borderless fullscreen.","Pause and release the mouse."};
-        for(int i=0;i<13;i++){
-            digits(tags[i],72,y+4,18,i==2||i==3?mint:fog);
-            text(plain,desc[i],253,y-3,26,paper);
-            y+=35;
+        struct Binding {const char *key,*action;};
+        const Binding bindings[]={
+            {"W A S D",opts.autoRun?"Move at a sprint. Shift is unbound.":"Move. Hold Shift to sprint."},
+            {"MOUSE","Look around. Turn along a wall to run across it."},
+            {"SPACE","Jump or kick off. Push off at the edge for more distance."},
+            {"HOLD SPACE","Catch a ledge or spring off a low rail."},
+            {"SWING","Hold Space at a pole or crossbar. Release to let go."},
+            {"WALL STEP","Jump straight at a wall at speed. Hold Space to pull up."},
+            {"C  /  CTRL","Slide, duck, roll on impact or drop past a ledge."},
+            {"GRAVITY","Follows the ground as the world curves. Jump in a fan draft to rise."},
+            {"R","Recover on the last safe surface."},
+            {"T","Return to the starting roof."},
+            {"F1  /  F3","Toggle the display or performance details."},
+            {"F4","Start or leave the water tower time trial."},
+            {"F11","Toggle borderless fullscreen."},
+            {"ESC","Pause and release the mouse."}
+        };
+        for(auto [key,action]:bindings){
+            digits(key,72,y+4,18,y<(h-720)*.5f+361?mint:fog);
+            text(plain,action,253,y-3,26,paper);
+            y+=33;
         }
     }
     void credits(){

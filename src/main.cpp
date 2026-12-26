@@ -76,6 +76,7 @@ struct App {
     Runner previous{},pose{};
     Lens view{};
     DeliveryRun delivery;
+    RoofRun roof;
     StopRun stop;
     bool photo=false,cursorTest=false;
     void init(Bundle& files,Capture &cap){
@@ -93,6 +94,11 @@ struct App {
             if(cap.take=="help")screen=Screen::Help;
             if(cap.take=="settings")screen=Screen::Settings;
             if(cap.take=="pause"){screen=Screen::Pause;active=true;cursorTest=true;}
+            if(cap.take=="crossarm"||cap.take=="wallstep"){
+                game.r.forward=RoofRun::approach(cap.take=="crossarm");
+                game.r.pitch=.118f;
+                pose=previous=game.r;
+            }
             if(cap.take=="fireescape"){
                 atFactory(game);
                 pose=previous=game.r;
@@ -221,6 +227,7 @@ struct App {
                         in.advance=1;
                         in.lookY=(game.r.pitch-(.31f+.235f*sinf(float(game.time)*.278f)))*.027f;
                     }
+                    else if(cap.take=="crossarm"||cap.take=="wallstep")in=roof.input(game,cap.take=="crossarm");
                     else if(cap.take=="fireescape")in=stop.input(game);
                     else if(cap.take=="commute"){
                         float t=game.clock;
@@ -334,7 +341,7 @@ inline int run(Capture &cap,Bundle& files){
             if(cap.bench){
                 report("simulation",simulation);report("stream",streaming);
                 report("draw+mix",drawCalls);report("present",presentation);
-                std::printf("%d tiles built, %d frames backlogged, peak %d tiles\n",tiles,gaps,maxPending);
+                std::printf("%d tiles built, %d frames backlogged, peak %d tiles, %d depth ranges\n",tiles,gaps,maxPending,app.draw.depthRange?2:1);
             }
             report("CPU+present",timings);
         }

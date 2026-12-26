@@ -64,17 +64,20 @@ struct Game {
         double last=haulTime;haulTime+=tick;
         city.moving(before,haulTime,last);
         listenToFreight(last);
-        r.tick(city.near,city.fields,input,events,tick,Fold::normal(city.origin,r.p));
-        Cell cell=Fold::nearest(city.origin,r.p);
+        auto beforeStep=Weir::read(city.origin,r.p,city.seed);
+        r.tick(city.near,city.fields,input,events,tick,beforeStep.axes.y);
+        auto afterStep=Weir::read(city.origin,r.p,city.seed);
+        Cell cell=afterStep.cell;
+        V worldUp=afterStep.axes.y;
         if(cell!=city.origin){
             Frame3 convert=Fold::frame(cell,city.origin);
             r.rebase(convert);
+            worldUp=convert.b*worldUp;
             city.origin=cell;
             city.refresh(r.p,true);
             city.moving(r.p,haulTime,last);
         }
-        V worldUp=Fold::normal(cell,r.p);
-        ward=district(cell,city.seed);
+        ward=afterStep.affinity>.91f?(afterStep.distance<.33f?2:afterStep.distance<.74f?3:5):district(cell,city.seed);
         r.gravity.mix=damp(r.gravity.mix,sat(.5f-.5f*dot(reference().b*worldUp,Y)),2.1f,tick);
         if(trial&&!finished&&crossesMeter(cell,r.p)){
             finished=true;firstTime=time;delta=best>0?float(time-best):0.f;
@@ -179,7 +182,7 @@ inline Input rehearsal(const Game &g){
     if(g.city.origin==Cell{}){
         float z=-r.p.z;
         in.jump=z>8.84f&&z<10.9f&&r.grounded;
-        in.jumpDown=z>6.55f&&z<13.f;
+        in.jumpDown=in.jump;
         float x=2.f*ease(13.f,29.f,z);
         in.sideways=std::clamp(.34f*(x-r.p.x),-.26f,.26f);
     }

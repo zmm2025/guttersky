@@ -37,7 +37,7 @@ struct Sample {
 struct Mixer {
     static constexpr int hz=48000;
     enum Id:int {Foot=0,Grid=10,Land=20,Glove=23,Skid=25,Air=28,Click=29,
-                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Last};
+                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Clasp,Snap=Clasp+6,Last=Snap+6};
     std::array<Sample,Last> samples;
     struct Voice { int id=-1;double pos=0;float pitch=1,gain=0,pan=0;float start=0,end=0,fade=0; };
     std::array<Voice,36> voices{};
@@ -57,7 +57,7 @@ struct Mixer {
     AudioStream stream{};
     bool enabled=false,loaded=false;
     Rng rnd{8349};
-    int prev[9]={-1,-1,-1,-1,-1,-1,-1,-1,-1};
+    int prev[11]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
     static void callback(void* out,unsigned count){
         if(currentDevice)currentDevice->mix(static_cast<float*>(out),int(count));
     }
@@ -101,6 +101,10 @@ struct Mixer {
         samples[Train].load(files,"traction");
         samples[Brake].load(files,"brake");
         samples[Release].load(files,"release");
+        for(int i=0;i<6;++i){
+            samples[Clasp+i].load(files,"clasp"+std::to_string(i));
+            samples[Snap+i].load(files,"snap"+std::to_string(i));
+        }
         for(int i=0;i<Last;i++)if(samples[i].frames==0)std::fprintf(stderr,"Audio missing at %d\n",i);
         for(int k=0;k<beds;k++)voices[k].id=Wind+k;
         voices[10].id=Walker+3;
@@ -182,6 +186,8 @@ struct Mixer {
             case Cue::Skid:play(Skid+variant(3,3),.61f,rnd.range(.96f,1.21f),-.24f);break;
             case Cue::Vault:play(Push+variant(5,6),.26f,1.1f);play(Air,.31f,1.22f);break;
             case Cue::Plant:play(Glove+variant(4,2),.48f*gain,rnd.range(.86f,1.14f),pan);break;
+            case Cue::Grip:play(Clasp+variant(9,6),.68f*gain,rnd.range(.84f,1.08f),pan);break;
+            case Cue::Loose:play(Snap+variant(10,6),.53f*gain,rnd.range(.86f,1.16f),pan);break;
             case Cue::Kick:play(Push+variant(5,6),.54f,.94f,pan);play(index,.31f,.86f,pan);play(Air,.53f,1.17f,-pan);break;
             case Cue::Wall:play(index,.48f,.76f,pan*.69f);play(Glove+variant(4,2),.35f,.76f,pan*.62f);break;
             case Cue::Boost:play(Pressure,.35f,1.15f);break;

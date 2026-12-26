@@ -292,7 +292,25 @@ struct Anatomy {
                 ankle=lerp(ankle,contact,touch);ground=norm(lerp(ground,r.wallN,touch),y);
                 pitch*=1.f-touch;
             }
-            V pole=f+x*side*(.152f+.37f*crouch);
+            if(r.ascent>.01f){
+                float press=r.ascent*ease(.15f,.73f,side*cosf(r.scramble.age*17.7f)+.64f);
+                V toe=joint-y*(.461f+.137f*side*sinf(r.scramble.age*17.7f));
+                toe+=r.scramble.out*(.093f-dot(toe-r.scramble.contact,r.scramble.out));
+                ankle=lerp(ankle,toe,press);
+                ground=norm(lerp(ground,r.scramble.out,press),y);
+                foot=norm(lerp(foot,y,press),f);pitch*=1.f-press;
+            }
+            if(r.swing>.001f){
+                V sweep=r.grip.overhead?r.grip.along:f;
+                float extend=r.grip.overhead?ease(-.57f,.51f,r.grip.angle):.2f;
+                V tuck=joint+x*side*.119f+sweep*(.31f*extend+.123f*side+.113f)-y*(.401f-.04f*side);
+                ankle=lerp(ankle,tuck,r.swing);pitch=lerp(pitch,-.36f,r.swing);
+            }
+            if(r.spring>0&&side!=r.reach.lead){
+                float pressure=ease(.183f,.287f,r.spring);
+                ankle=lerp(ankle,r.reach.hand+y*.105f+x*side*.11f,pressure);pitch=lerp(pitch,.136f,pressure);
+            }
+            V pole=f+x*side*(.152f+.37f*crouch+r.ascent*.79f);
             if(!r.reach.high)pole-=x*(r.reach.lead*vault*1.64f);
             V knee=hinge(joint,ankle,pole,.451f,.443f);
             foot=norm(reject(foot,ground),f);
@@ -317,6 +335,11 @@ struct Anatomy {
             float side=r.reach.high?0.f:r.reach.lead;
             hip-=x*(side*.198f*tilt)+y*(.117f*tilt);
             high+=x*(side*.024f*tilt)+f*(.121f*tilt)-y*(.156f*tilt);
+        }
+        if(r.swing>.01f){
+            V tug=norm(r.grip.pivot-high,y);
+            high+=tug*(.162f*r.swing);
+            hip+=r.grip.along*((r.grip.overhead?.127f:-.103f)*r.swing);
         }
         V chest=high-hip;
         // The collar and shoulder yoke sweep behind the eye when the runner
@@ -402,6 +425,34 @@ struct Anatomy {
                     open=lerp(open,.78f,a);
                 }
             }
+            if(r.ascent>.01f){
+                V wall=r.scramble.out;
+                float step=sinf(r.scramble.age*17.7f)*side;
+                V touch=shoulder+y*(.231f+.192f*step)+x*side*.094f;
+                touch+=wall*(.04f-dot(touch-r.scramble.contact,wall));
+                float a=r.ascent;
+                wrist=lerp(wrist,touch,a);
+                palm=norm(lerp(palm,y+x*side*.231f,a),y);
+                back=norm(lerp(back,wall,a),wall);
+                open=lerp(open,.95f,a);
+            }
+            if(r.swing>.01f&&(r.grip.overhead||side==r.grip.hand)){
+                float a=r.swing;
+                V hold=r.grip.pivot;
+                if(r.grip.overhead)hold+=r.grip.pole*(side*.218f);
+                V reach=norm(hold-shoulder,y);
+                float extended=r.grip.active?0.f:ease(.758f,1.31f,len(hold-shoulder));
+                V hook=r.grip.overhead?norm(reject(r.grip.along,r.grip.pole),f):
+                    norm(cross(y,reach)*side,f);
+                V gripFace=norm(reject(reach,hook),y);
+                hook=norm(lerp(hook,reach,extended),y);
+                V catchAt=hold+gripFace*.043f-hook*.08f;
+                shoulder+=limit(catchAt-shoulder,.1f)*a;
+                wrist=lerp(wrist,catchAt,a);
+                palm=norm(lerp(palm,hook,a),f);
+                back=norm(lerp(back,gripFace,a),y);
+                open=lerp(open,.09f+.83f*extended,a);
+            }
             V to=wrist-shoulder;
             wrist=shoulder+limit(to,.621f);
             V pole=-f*(.94f-.385f*run)+x*side*.45f-y*(.58f+.42f*run);
@@ -409,7 +460,7 @@ struct Anatomy {
             // Keep the wrist within a natural range when the free arm
             // swings out to balance a vault. A planted palm can bend farther.
             V axis=norm(wrist-elbow,-y);
-            float allowed=(r.lean*side>.36f||((r.reach.high||side==r.reach.lead)&&vault>.46f))?1.45f:.72f;
+            float allowed=(r.swing>.21f||r.ascent>.26f||r.lean*side>.36f||((r.reach.high||side==r.reach.lead)&&vault>.46f))?1.45f:.72f;
             float angle=acosf(std::clamp(dot(axis,palm),-1.f,1.f));
             if(angle>allowed)palm=rotate(axis,norm(cross(axis,palm),x),allowed);
             sleeve(shoulder,elbow,wrist,x,side);
