@@ -90,4 +90,125 @@ template<bool rolls>struct Paternoster {
 };
 using ParcelHoist=Paternoster<false>;
 using WarpHoist=Paternoster<true>;
+
+// A battery cart shuttles trays between four shop bays. The side loader
+// extends into the open stall during the stop. Both decks carry weight.
+struct Porter {
+    V floor;
+    float bank;
+    float delay;
+    u32 id;
+    unsigned cargo;
+    static constexpr float wait=2.178f,shortRun=2.372f,crossing=5.294f;
+    static constexpr float period=6*wait+4*shortRun+2*crossing;
+    static constexpr V size{1.837f,1.494f,2.614f},tray{1.174f,.472f,1.969f};
+    struct State {V base;float arm,duty;bool handing;int bay;};
+    State at(double time)const{
+        float t=float(fmod(time+delay,period));
+        if(t<0)t+=period;
+        static constexpr float stop[]={-15.3455f,-9.1525f,9.1525f,15.3455f,9.1525f,-9.1525f,-15.3455f};
+        for(int i=0;;i++){
+            float across=i==1||i==4?crossing:shortRun;
+            if(i<5&&t>=wait+across){t-=wait+across;continue;}
+            float duty=sat(t/wait);
+            float arm=ease(.091f,.422f,duty)*ease(.926f,.59f,duty);
+            float progress=smooth(sat((t-wait)/across));
+            return {floor+Z*lerp(stop[i],stop[i+1],progress),arm,duty,duty>=.401f&&duty<.625f,i};
+        }
+    }
+    V load(const State& s)const{return s.base+Y*1.972f+X*(bank*1.942f*s.arm);}
+    template<class Emit>void parts(double time,double last,Emit emit)const{
+        auto s=at(time),prev=at(last);
+        float rate=time>last?1.f/float(time-last):0.f;
+        Solid car(s.base+Y*.883f,size,{},Kind::Carrier,id);
+        car.speed=(s.base-prev.base)*rate;
+        emit(car);
+        Solid bin(load(s),tray,{},Kind::Carrier,id^1u);
+        bin.speed=(bin.c-load(prev))*rate;
+        emit(bin);
+    }
+};
+
+// A drop hammer closes behind a grille. The exposed ballast on the
+// adjacent guideway travels the other way and has a usable upper face.
+struct DropForge {
+    V base;
+    Basis facing;
+    double offset;
+    u32 id;
+    static constexpr double period=4.;
+    static constexpr float travel=3.516f,die=1.614f;
+    static constexpr float foot=-4.111f,reach=1.294f,low=.557f,lift=6.425f;
+    static constexpr V load{2.373f,.411f,2.514f};
+    V at(float u,float v,float d)const{return base+facing*V{u,v,d};}
+    double cycle(double time)const{return (time+offset)/period;}
+    float phase(double time)const{
+        double n=cycle(time);return float((n-floor(n))*period);
+    }
+    bool strikes(double time,double last)const{return floor(cycle(time))>floor(cycle(last));}
+    float stroke(double time)const{
+        float t=phase(time);
+        // Winch up slowly with a pause at full extension. The working
+        // stroke is a fall under load, with short hydraulic braking.
+        float down=sat((t-2.984f)/1.016f);
+        float fall=down<.82f?sq(down)/.82f:1.f-sq(1.f-down)/.18f;
+        return ease(.617f,2.38f,t)*(1.f-fall);
+    }
+    V platform(double time)const{return at(foot,low+lift*(1.f-stroke(time)),reach);}
+    template<class Emit>void parts(double time,double last,Emit emit)const{
+        float hz=time>last?1.f/float(time-last):0.f;
+        V deck=platform(time);
+        Solid weight(deck-Y*(load.y*.5f),load,facing,Kind::Carrier,id);
+        weight.speed=(deck-platform(last))*hz;
+        emit(weight);
+    }
+};
+
+// A motor-driven noria fills a high aqueduct. Each grated basket hangs
+// from one trunnion. Its load stays level as the axle turns. The outside
+// edge of the dipper meets the water on the same beat in every inlet.
+struct Noria {
+    V axle;
+    float radius;
+    int bank,drive;
+    u32 id;
+    static constexpr int buckets=10,links=3*buckets;
+    static constexpr double turn=12.,beat=turn/buckets;
+    static constexpr V tray{3.743f,.818f,3.286f};
+    static constexpr float pivot=14.174f,reach=2.282f,offset=.162f,water=-.151f;
+    V side()const{return X*bank;}
+    float contact()const{return acosf(1.f-(tray.y-offset+water)/radius);}
+    float angle(double clock,int k)const{
+        return tau*(float(fmod(clock,turn)/turn)+float(k)/buckets)-contact();
+    }
+    V radial(float a)const{return Z*(drive*sinf(a))-Y*cosf(a);}
+    V seat(double clock,int k)const{return axle+radial(angle(clock,k))*radius-side()*reach;}
+    V foot(double clock,int k)const{return seat(clock,k)+Y*(.5f*tray.y);}
+    bool scoop(double clock,double last)const{return floor(clock/beat)>floor(last/beat);}
+    template<class Emit>void parts(double clock,double last,Emit emit)const{
+        float hz=clock>last?1.f/float(clock-last):0.f;
+        for(int i=0;i<buckets;++i){
+            V p=seat(clock,i);
+            Solid step(p,tray,{},Kind::Carrier,id+i);
+            step.speed=(p-seat(last,i))*hz;
+            emit(step);
+        }
+        V spin=-X*(drive*tau/float(turn));
+        auto rotor=[&](V p,V size,V n,int key){
+            Solid arm(p,size,{X,n,cross(X,n)},Kind::Carrier,id+key);
+            arm.angular=spin;
+            arm.speed=cross(spin,p-axle);
+            emit(arm);
+        };
+        for(int i=0;i<links;++i){
+            float a=angle(clock,0)+tau*(i+.5f)/links;
+            V n=radial(a);
+            rotor(axle+n*(radius*cosf(pi/links)),{.51f,.509f,2*radius*sinf(pi/links)},n,16+i);
+            if(i%3==0){
+                V spoke=radial(a-pi/links);
+                rotor(axle+spoke*(radius*.5f),{.446f,radius,.369f},spoke,48+i/3);
+            }
+        }
+    }
+};
 } // namespace gs

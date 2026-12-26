@@ -9,6 +9,7 @@
 #include "rainwell.hpp"
 #include "saltcut.hpp"
 #include "loom.hpp"
+#include "bazaar.hpp"
 namespace gs {
 
 enum class Place {Street, Habitats, Purifier, Substation, Causeway, Switchworks, Kilns};
@@ -505,7 +506,7 @@ struct Fabric : Borough {
 
     // Lower municipal thoroughfare. Only a few long arteries cross the
     // whole district. Other streets split and climb with the local lots.
-    void serviceStreet(){
+    void serviceStreet(bool hall=false){
         for(int edge:{-1,1}){
             auto east=edge>0?ch.id:ch.id-CX;
             bool main=Land::thoroughfare(east.x);
@@ -536,7 +537,7 @@ struct Fabric : Borough {
                 pier(x,z,land.footing,underside,w*.48f,3.52f);
                 brace({x,underside-13.4f,z},{x,underside,z-side*12.f},1.6f);
             }
-            if(level<=1){
+            if(level<=1&&!hall){
                 float rail=edge*(40.f-w+.14f);
                 railing({rail,street,lo+.48f},{rail,street,-7.f},.79f);
                 railing({rail,street,7.f},{rail,street,hi-.48f},.79f);
@@ -594,7 +595,11 @@ struct Fabric : Borough {
         bool town=home||yard(ch.id,seed)||land.place==Place::Street;
         auto seam=SaltCut::measure(ch.id,seed);
         bool mill=Loom::ward(ch.id);
-        if(mill){
+        auto concourse=Concourse::plan(ch.id,seed);
+        if(concourse){
+            serviceStreet(true);
+            Bazaar(*this,concourse).district(*this);
+        }else if(mill){
             serviceStreet();
             Loom{{*this}}.make();
         }else if(seam){
@@ -643,7 +648,7 @@ struct Fabric : Borough {
                 default:break;
             }
         }
-        if(!wharf&&!seam&&!mill){
+        if(!wharf&&!seam&&!mill&&!concourse){
             tramStop();
             if(ch.id!=CX-CZ)bank();
             if(ch.id==Cell{0,0,-9})waterTower();

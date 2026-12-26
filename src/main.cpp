@@ -101,9 +101,34 @@ struct App {
     RoofRun roof;
     GardenRun gardens;
     ArcadeRun hall;
+    Cell market{};
     MillRun mill;
     SpillRun spill;
     StopRun stop;
+    City prospect;
+    int shown=-1;
+    float selectionTime=0,previewTime=0;
+    Lens lookout{};
+    void showStart(){
+        shown=selected;
+        const auto &place=stops[shown];
+        Anchor a=place.anchor(game.city.seed);
+        prospect.reset(game.city.seed,a.cell);
+        V p=place.lookout,target=place.aim;
+        if(place.trade>=0){
+            auto site=Concourse::plan(a.cell,prospect.seed);
+            if(site.trade==Concourse::Foundry){p.z*=site.sign;target.z*=site.sign;}
+            else{p.y+=site.deck;target.y+=site.deck;}
+        }
+        if(place.orchard){
+            p=a.at+a.up*3.55f-a.dir*2.81f;
+            target=a.at+a.dir*20.f+cross(a.dir,a.up)*5.f+a.up*6.f;
+        }
+        lookout={p,norm(target-p),a.up,66};
+        prospect.refresh(p,true);
+        int ward=place.orchard?2:district(a.cell,prospect.seed);
+        draw.pal=Weather::mood(ward);
+    }
     bool photo=false,cursorTest=false;
     void init(Bundle& files,Capture &cap){
         if(!cap.test){
@@ -120,6 +145,7 @@ struct App {
         mixer.init(files,!cap.test);
         if(cap.test){
             if(cap.take!="title")screen=Screen::Play;
+            if(cap.take=="starts")screen=Screen::Starts;
             if(cap.take=="help")screen=Screen::Help;
             if(cap.take=="settings")screen=Screen::Settings;
             if(cap.take=="pause"){screen=Screen::Pause;active=true;cursorTest=true;}
@@ -144,6 +170,26 @@ struct App {
             }
             if(cap.take=="loom"){
                 game.r.forward=norm(V{.65f,0,60.77f});
+                pose=previous=game.r;
+            }
+            if(cap.take=="noria"){
+                ArcadeRun::atInlet(game);pose=previous=game.r;
+            }
+            if(cap.take=="shades"||cap.take=="forge"){
+                game.depart(cap.take=="shades"?7:8);
+                market=game.city.origin;
+                pose=previous=game.r;
+            }
+            if(cap.take=="citrus"||cap.take=="porter"){
+                game.city.origin=ArcadeRun::citrus;
+                if(cap.take=="citrus"){
+                    game.r.p=ArcadeRun::bazaar[0]+Y*.002f;
+                    game.r.forward=-Z;game.r.pitch=.142f;
+                }else{
+                    game.r.p={17.282f,3.184f,4.688f};
+                    game.r.pitch=-.087f;game.r.forward=norm(V{-1.f,0,1.91f});
+                }
+                game.city.refresh(game.r.p,true);
                 pose=previous=game.r;
             }
             if(cap.take=="salt"){
@@ -179,7 +225,8 @@ struct App {
             if(cap.take=="down"||cap.take=="legs")game.r.pitch=previous.pitch=pose.pitch=-1.465f;
             if(cap.photo)compose(cap);
             time=cap.elapsed;
-            if(cap.take!="delivery"&&cap.take!="commute"&&cap.take!="hoist")game.haulTime=time;
+            if(cap.take=="noria")game.haulTime=24.197;
+            else if(cap.take!="delivery"&&cap.take!="commute"&&cap.take!="hoist")game.haulTime=time;
         }
     }
     void compose(const Capture& cap){
@@ -197,6 +244,11 @@ struct App {
     void change(Screen next){
         if(screen==next)return;
         if(screen==Screen::Play){EnableCursor();HideCursor();}
+        if(screen==Screen::Starts){
+            prospect.reset(game.city.seed);
+            draw.prime=true;draw.pal=Weather::mood(game.ward);
+        }
+        if(next==Screen::Starts){shown=-1;selectionTime=0;previewTime=0;}
         screen=next;
         if(next==Screen::Play){
             active=true;
@@ -213,9 +265,9 @@ struct App {
         bool moved=GetMouseDelta().x!=0||GetMouseDelta().y!=0;
         if(screen==Screen::Title||screen==Screen::Pause){
             if(esc&&active){change(Screen::Play);return;}
-            if(IsKeyPressed(KEY_UP)||IsKeyPressed(KEY_W))selected=(selected+4)%5;
-            if(IsKeyPressed(KEY_DOWN)||IsKeyPressed(KEY_S))selected=(selected+1)%5;
-            for(int i=0;i<5;i++)if(ui.hovered(55,316+off+i*52,270,50)){
+            if(IsKeyPressed(KEY_UP)||IsKeyPressed(KEY_W))selected=(selected+5)%6;
+            if(IsKeyPressed(KEY_DOWN)||IsKeyPressed(KEY_S))selected=(selected+1)%6;
+            for(int i=0;i<6;i++)if(ui.hovered(55,316+off+i*52,270,50)){
                 if(moved||click)selected=i;
                 if(click)enter=true;
             }
@@ -224,10 +276,26 @@ struct App {
                 draw.prime=true;game.events.emit(Cue::Reset);
             }
             if(enter){
-                if(selected==4){quit=true;return;}
-                Screen choices[]={Screen::Play,Screen::Help,Screen::Settings,Screen::Credits};
+                if(selected==5){quit=true;return;}
+                Screen choices[]={Screen::Play,Screen::Starts,Screen::Help,Screen::Settings,Screen::Credits};
                 change(choices[selected]);
             }
+        }else if(screen==Screen::Starts){
+            if(esc||(click&&ui.hovered(45,ui.h-104,174,62))){
+                change(active?Screen::Pause:Screen::Title);selected=1;return;
+            }
+            int last=selected;
+            float wheel=GetMouseWheelMove();
+            if(IsKeyPressed(KEY_UP)||IsKeyPressedRepeat(KEY_UP)||IsKeyPressed(KEY_W)||wheel>0)
+                selected=(selected+stopCount-1)%stopCount;
+            if(IsKeyPressed(KEY_DOWN)||IsKeyPressedRepeat(KEY_DOWN)||IsKeyPressed(KEY_S)||wheel<0)
+                selected=(selected+1)%stopCount;
+            if(click)for(int i=0;i<stopCount;i++)
+                if(ui.stopRow(i)){selected=i;break;}
+            if(last!=selected)selectionTime=time+(click?0.f:.059f);
+            if(!enter&&!(click&&ui.startButton()))return;
+            game.depart(selected);
+            change(Screen::Play);
         }else{
             if(esc||(click&&ui.hovered(45,626+off,205,78))||((click||enter)&&screen!=Screen::Settings)){
                 change(active?Screen::Pause:Screen::Title);return;
@@ -276,6 +344,11 @@ struct App {
         ui.layout();
         time+=dt;
         if(!cap.test)inputs();
+        if(screen==Screen::Starts){
+            if(cap.test)selected=int(time*2.f)%stopCount;
+            if(shown<0||(selected!=shown&&time>=selectionTime))showStart();
+            if(active)previewTime+=dt;
+        }
         if(photo){
             double prev=game.haulTime;
             game.haulTime=time;game.clock=time;
@@ -295,6 +368,16 @@ struct App {
                     else if(cap.take=="draft")in=mill.air(game);
                     else if(cap.take=="hoist")in=mill.ride(game);
                     else if(cap.take=="loom")in=hall.follow(game,CZ,ArcadeRun::rotary,2.41f);
+                    else if(cap.take=="noria")in=hall.waterwheel(game);
+                    else if(cap.take=="shades")in=hall.follow(game,market,ArcadeRun::canopies,2.87f);
+                    else if(cap.take=="citrus")in=hall.follow(game,ArcadeRun::citrus,ArcadeRun::bazaar,2.86f);
+                    else if(cap.take=="porter"){
+                        for(const auto& cart:game.city.porters)if(cart.floor.y>0&&len2(cart.pose.p)<1.f){
+                            auto state=cart.at(game.haulTime+.17);
+                            V to=cart.load(state)-game.r.p-Y*1.99f;
+                            in=steer(game.r,Z,to,0.f);break;
+                        }
+                    }
                     else if(cap.take=="salt")in=hall.follow(game,ArcadeRun::cutting,ArcadeRun::salt,2.41f);
                     else if(cap.take=="print")in=hall.follow(game,{},ArcadeRun::printWorks,2.41f);
                     else if(cap.take=="garden")in=gardens.input(game);
@@ -334,6 +417,7 @@ struct App {
     }
     Lens vista(){
         if(photo)return view;
+        if(screen==Screen::Starts)return lookout;
         if(!active&&screen!=Screen::Play){
             float a=.097f*time;
             return {{-3.85f+2.1f*sinf(a),9.8f+1.42f*sinf(a*.72f),4.9f+cosf(a)*2.5f},
@@ -345,19 +429,24 @@ struct App {
         auto &r=pose;
         bool live=screen==Screen::Play;
         Lens camera=vista();
-        draw.pal.update(game.ward,dt);
+        bool preview=screen==Screen::Starts;
+        if(!preview)draw.pal.update(game.ward,dt);
         draw.ink=opts.ink;draw.scale=opts.quality==0?.69f:opts.quality==1?.86f:1.f;
         draw.detail=opts.quality==0?.71f:opts.quality==1?.86f:1.f;
         draw.cast=opts.quality>0;draw.shadowSize=opts.quality==1?1024:2048;
         draw.begin(GetScreenWidth(),GetScreenHeight());
         draw.travel=photo||!live?game.haulTime:std::max(0.,game.haulTime+accumulator-tick);
-        if(!photo&&(active||live))Anatomy{draw.dynamic}.draw(r,game.city.near,game.clock,opts.motion);
-        draw.render(game.city,camera,time,ease(11,23,r.speed())*opts.motion,r.landing*opts.motion,
+        if(!photo&&!preview&&(active||live))Anatomy{draw.dynamic}.draw(r,game.city.near,game.clock,opts.motion);
+        if(preview){
+            draw.travel+=previewTime;
+            draw.render(prospect,camera,time,0,0,0);
+        }else draw.render(game.city,camera,time,ease(11,23,r.speed())*opts.motion,r.landing*opts.motion,
             sat(r.boost*2+r.gravity.mix*.48f+(r.floating?.28f:0.f)),live?0:screen==Screen::Title?.1f:.4f);
         if(photo)return;
         switch(screen){
             case Screen::Play:if(opts.hud||opts.debug)ui.hud(game,opts,camera,dt);break;
             case Screen::Pause:case Screen::Title:ui.menu(screen,selected,active,game.city.seed);break;
+            case Screen::Starts:ui.starts(selected,shown,active,game.city.seed);break;
             case Screen::Settings:ui.controlsPanel(opts,setting);break;
             case Screen::Help:ui.controls(opts);break;
             case Screen::Credits:ui.credits();break;

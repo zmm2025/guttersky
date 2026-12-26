@@ -6,7 +6,7 @@
 #include <string_view>
 
 namespace gs {
-enum class Screen { Title, Play, Pause, Settings, Help, Credits };
+enum class Screen { Title, Play, Pause, Starts, Settings, Help, Credits };
 struct Ui {
     Font display{},plain{},mono{};
     float w=1280,h=720,s=1;
@@ -142,13 +142,13 @@ struct Ui {
             text(display,"GUTTERSKY",x-6,base+103,154,hot,0,-1.4f);
             text(display,"GUTTERSKY",x-10,base+97,154,paper,0,-1.4f);
             slash(x+1,base+260,78,5,2,hot);
-            digits("HEAT EXCHANGE   /   03",x+95,base+252,15.4f,paper,0,1.f);
+            digits("HEAT EXCHANGE   /   06",x+95,base+252,15.4f,paper,0,1.f);
         }else{
             marker(x,base+83,25,paper);digits("GUTTERSKY",x+42,base+85,16,paper,0,1.5f);
             text(display,"PAUSED",x-5,base+108,110,paper);
         }
-        const char* items[]={started?"Resume":"Start running","Controls","Settings","Credits","Exit"};
-        for(int i=0;i<5;i++){
+        const char* items[]={started?"Resume":"Start running","Starting points","Controls","Settings","Credits","Exit"};
+        for(int i=0;i<6;i++){
             float y=base+316+i*52;
             bool focus=i==selected;
             if(focus){
@@ -160,6 +160,46 @@ struct Ui {
         digits(TextFormat("WORLD SEED    %llu",seed),x,h-67,15.5f,fog,0,.9f);
         digits("F2    CHANGE SEED",x,h-44,14,paper,0,.7f);
         digits("F11    FULLSCREEN",w-54,h-44,14,paper,1,.7f);
+    }
+    bool startButton(){
+        return hovered(w-292,h-105,236,62);
+    }
+    static constexpr int stopSpace=47;
+    float stopTop(int i)const{return (h-720)*.5f+174+i*stopSpace;}
+    bool stopRow(int i){return hovered(59,stopTop(i),335,stopSpace);}
+    void starts(int selected,int shown,bool active,u64 seed){
+        float top=(h-720)*.5f;
+        float left=70,edge=left+298;
+        box(0,0,edge,h,alpha(dark,.85f));
+        DrawRectangleGradientH(int(edge*s),0,int(375*s),int(h*s),alpha(dark,.85f),alpha(dark,0));
+        DrawRectangleGradientV(0,int((h-226)*s),int(w*s),int(227*s),alpha(dark,0),alpha(dark,.9f));
+        marker(left,top+62,22,paper);
+        digits(TextFormat("GUTTERSKY   /   S%05llu",seed),left+33,top+62,14,paper,0,1.1f);
+        text(display,"Starting points",left-4,top+83,72,paper,0,-.6f);
+        box(left+9,stopTop(0)+21,3,stopSpace*(stopCount-1),alpha(fog,.55f));
+        for(int i=0;i<stopCount;i++){
+            float y=stopTop(i);
+            bool pick=i==selected;
+            if(!pick&&stopRow(i))slash(left+38,y+1,263,41,10,alpha(paper,.19f));
+            DrawCircleV({s*(left+10.5f),s*(y+21)},(pick?10.f:6.5f)*s,pick?hot:paper);
+            DrawCircleV({s*(left+10.5f),s*(y+21)},(pick?4.5f:3.f)*s,dark);
+            if(pick){
+                box(left+19,y+19,29,4,hot);
+                slash(left+38,y+1,263,41,10,hot);
+                slash(left+306,y+1,5,41,10,paper);
+            }
+            digits(TextFormat("%02d",i+1),left+61,y+13,15,pick?dark:fog);
+            text(plain,stops[i].title(seed),left+99,y+3,30,pick?dark:paper);
+        }
+        digits("ESC   BACK",left,h-82,16,hovered(45,h-104,174,62)?hot:paper,0,.8f);
+        const auto &place=stops[shown];
+        float right=w-62;
+        if(active)digits("STARTING HERE ENDS YOUR CURRENT RUN",right,h-187,14,paper,1,.5f);
+        text(plain,place.note,right,h-152,27,paper,1);
+        Color fill=startButton()?paper:hot;
+        slash(right-222,h-100,214,53,12,fill);
+        text(display,"Start here",right-196,h-94,34,dark);
+        digits("ENTER",right-26,h-80,15,dark,1,.6f);
     }
     void panel(const char* title){
         fadeSide();box(0,0,w,h,alpha(dark,.46f));

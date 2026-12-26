@@ -14,6 +14,7 @@ struct SaltCut:Stonework {
         bool primary=false;
         explicit operator bool()const{return roof!=0;}
     } seam;
+    int works()const{return seam.primary?0:1+int((seam.key>>31)%5);}
     static constexpr float gateLo=23.381f,gateHi=28.557f;
     static Seam measure(Cell id,u64 seed){
         int bank=imod(id.x,5);
@@ -24,8 +25,8 @@ struct SaltCut:Stonework {
         if(!first){
             // Leave air between seams. The river mouth, approach to the
             // baths and the long skyline turn are independent landmarks.
-            if(!imod(rail.z,4)||(rail.x==0&&rail.z>=-11&&rail.z<=2))return {};
-            if((key%11)>2||hashCell(rail-CZ,seed+349164)%11<3)return {};
+            if(!imod(rail.z,4)||(rail.x==0&&rail.z>=-11&&rail.z<=5))return {};
+            if((key%17)>1||hashCell(rail-CZ,seed+349164)%17<2)return {};
             for(Cell c:{rail,rail+CX}){
                 if(Catchment::cut(c,seed)||Weir::landing(c,seed)||Borough::yard(c,seed))return {};
             }
@@ -449,8 +450,8 @@ struct SaltCut:Stonework {
                 V normal=forward()*sign;
                 Basis face=Basis::along(normal);
                 V entry=p(0,14.78f,sign*outer);
-                b.prop(Monument::SaltSign,entry,face,3.435f,{16.818f,0,0});
-                b.prop(Monument::SaltSign,p(0,10.367f,sign*rim),Basis::along(-normal),2.251f,{10.852f,0,0});
+                b.prop(Monument::SaltSign,entry,face,3.435f,{16.818f,float(works()),0});
+                b.prop(Monument::SaltSign,p(0,10.367f,sign*rim),Basis::along(-normal),2.251f,{10.852f,float(works()),0});
             }
         }
     }
@@ -460,7 +461,8 @@ struct SaltCut:Stonework {
             b.ch.halls.push_back({p(0,seam.roof-depth,0),{68.81f,depth,rim+1.47f},
                                   {.134f,.205f,.314f},.937f,{},0,true});
         }
-        b.ch.name="Salt Cut";
+        static constexpr const char *places[]={"Salt Cut","White Vein","Brine Gap","Rose Pit","Lime Cut","Ash Seam"};
+        b.ch.name=places[works()];
         cavern();portals();platforms();incline();yard();lights();ridge();
         if(!gardenBank())cutter();
         if(seam.primary)join();
