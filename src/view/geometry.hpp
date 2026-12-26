@@ -108,6 +108,11 @@ class MeshBuffer {
     unsigned vao=0,vbo=0;
     int count=0,capacity=0;
 public:
+    static void attributes(){
+        rlSetVertexAttribute(0,3,RL_FLOAT,false,sizeof(Vertex),0);rlEnableVertexAttribute(0);
+        rlSetVertexAttribute(1,3,RL_FLOAT,false,sizeof(Vertex),12);rlEnableVertexAttribute(1);
+        rlSetVertexAttribute(2,4,RL_UNSIGNED_BYTE,true,sizeof(Vertex),24);rlEnableVertexAttribute(2);
+    }
     MeshBuffer()=default;
     MeshBuffer(const MeshBuffer&)=delete;
     MeshBuffer& operator=(const MeshBuffer&)=delete;
@@ -127,9 +132,7 @@ public:
             rlEnableVertexArray(vao);
             vbo=rlLoadVertexBuffer(dynamic?nullptr:src.data.data(),capacity,dynamic);
             rlEnableVertexBuffer(vbo);
-            rlSetVertexAttribute(0,3,RL_FLOAT,false,sizeof(Vertex),0);rlEnableVertexAttribute(0);
-            rlSetVertexAttribute(1,3,RL_FLOAT,false,sizeof(Vertex),12);rlEnableVertexAttribute(1);
-            rlSetVertexAttribute(2,4,RL_UNSIGNED_BYTE,true,sizeof(Vertex),24);rlEnableVertexAttribute(2);
+            attributes();
             rlDisableVertexArray();rlDisableVertexBuffer();
             if(dynamic)rlUpdateVertexBuffer(vbo,src.data.data(),total,0);
         }else rlUpdateVertexBuffer(vbo,src.data.data(),total,0);
