@@ -1,4 +1,4 @@
-#include "game/run.hpp"
+#include "game/practice.hpp"
 #include "platform/files.hpp"
 #include "platform/settings.hpp"
 #include "platform/mix.hpp"
@@ -65,9 +65,11 @@ struct App {
     int selected=0,setting=0;
     double accumulator=0;
     Input queued{};
+    Runner previous{},pose{};
     void init(Bundle& files,Capture &cap){
         game.restart(cap.seed);
         if(!cap.test)loadOptions(opts,game);else opts.quality=cap.quality;
+        previous=pose=game.r;
         ui.init(files);draw.init(files);
         mixer.init(files,!cap.test);
         if(cap.test){
@@ -83,7 +85,7 @@ struct App {
         if(next==Screen::Play){
             active=true;
             DisableCursor();skipMouse=true;
-            accumulator=0;queued={};
+            accumulator=0;queued={};previous=pose=game.r;
         }else{selected=0;setting=0;}
         game.events.emit(Cue::Select);
     }
@@ -145,6 +147,8 @@ struct App {
         queued.sideways=float(IsKeyDown(KEY_D))-float(IsKeyDown(KEY_A));
         queued.advance=float(IsKeyDown(KEY_W))-float(IsKeyDown(KEY_S));
         queued.jump|=IsKeyPressed(KEY_SPACE)||GetMouseWheelMove()!=0;
+        queued.flip|=IsKeyPressed(KEY_Q)||IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
+        queued.restore|=IsKeyPressed(KEY_E);
         queued.jumpDown=IsKeyDown(KEY_SPACE);
         queued.walk=IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT);
         queued.duck=IsKeyDown(KEY_LEFT_CONTROL)||IsKeyDown(KEY_C)||IsKeyDown(KEY_RIGHT_CONTROL);
@@ -156,13 +160,15 @@ struct App {
         if(screen==Screen::Play){
             accumulator+=dt;
             while(accumulator+1e-8>=tick){
-                auto in=cap.test?rehearsal(game):queued;
+                auto in=cap.test?(cap.take=="bind"?inversion(game):rehearsal(game)):queued;
+                previous=game.r;
                 game.step(in);
-                queued.jump=false;
+                queued.jump=queued.flip=queued.restore=false;
                 accumulator-=tick;
             }
         }
-        mixer.update(game.events,game.r,game.ward,screen!=Screen::Play,opts.volume,opts.music,opts.effects);
+        pose=tween(previous,game.r,sat(float(accumulator/tick)));
+        mixer.update(game.events,game.r,game.ward,screen!=Screen::Play,opts.volume,opts.music,opts.effects,game.chamber);
     }
     Lens vista(){
         if(!active&&screen!=Screen::Play){
@@ -170,10 +176,10 @@ struct App {
             return {{-3.3f+1.1f*sinf(a),9.5f+1.15f*sinf(a*.72f),-76.9f+cosf(a)*1.5f},
                 norm(V{.53f+.07f*sinf(a*.77f),-.24f+.045f*sinf(a),-1.f}),Y,65};
         }
-        return eyes(game.r,opts.fov,opts.motion);
+        return eyes(pose,opts.fov,opts.motion);
     }
     void paint(float dt){
-        auto &r=game.r;
+        auto &r=pose;
         bool live=screen==Screen::Play;
         Lens camera=vista();
         draw.pal.update(game.ward,dt);
@@ -191,7 +197,7 @@ struct App {
             }
         }
         draw.render(game.city,camera,time,ease(11,23,r.speed())*opts.motion,r.landing*opts.motion,
-            sat(r.boost*2),live?0:screen==Screen::Title?.1f:.4f);
+            sat(r.boost*2+r.gravity.left*2.f+(r.floating?.28f:0.f)),live?0:screen==Screen::Title?.1f:.4f);
         switch(screen){
             case Screen::Play:ui.hud(game,opts,camera,dt);break;
             case Screen::Pause:case Screen::Title:ui.menu(screen,selected,active,game.city.seed);break;

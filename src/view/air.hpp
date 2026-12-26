@@ -1,0 +1,68 @@
+#pragma once
+#include "geometry.hpp"
+namespace gs {
+struct Air {
+    Batch &m;
+    float t;
+    void fleck(V p,V axis,float length,float width,Ink ink,V eye){
+        V right=norm(cross(axis,eye-p),X)*width;
+        m.quad(p-right,p+right,p+right+axis*length,p-right+axis*length,ink);
+        m.quad(p-right+axis*length,p+right+axis*length,p+right,p-right,ink);
+    }
+    void zone(Field f,V eye){
+        const bool wind=!f.type;
+        const int count=wind?32:68;
+        Rng rnd{4712};
+        float span=std::min(f.height,wind?22.f:7.2f);
+        float rate=wind?6.9f:.43f;
+        for(int i=0;i<count;i++){
+            float d=f.radius*rnd.range(.64f,1.03f);
+            float a=i*tau/count+(wind?.32f:.046f)*t;
+            float h=fmodf(rnd.range(.05f,span)+t*rate*rnd.range(.62f,1.32f),span);
+            float w=rnd.range(1,2.8f)*ease(0,1,h)*ease(span,span-1,h);
+            V along=X*cosf(a)+Z*sinf(a);
+            V p=f.at+Y*h+along*d;
+            V dir=norm(Y+cross(along,Y)*(wind?.17f:.46f));
+            if(wind)fleck(p,dir,.26f*w,.011f*w,i%4?Ice:Light,eye);
+            else{
+                float angle=rnd.range(-1,1)+t*rnd.range(-.63f,.57f);
+                float s=.048f*w;
+                m.box(p,{s*.38f,s*.78f,s*.34f},i%5==0?Light:Ice,Basis::along(along).turn(along,angle));
+            }
+        }
+        if(!wind){
+            for(int i=0;i<18;i++){
+                float start=(i+.1f)*tau/18;
+                V q=f.at+Y*(.7f+.15f*sinf(start*3+t*.73f));
+                float a=i%2?.078f:.183f;
+                m.band(q,X,-Z,f.radius,.057f,Ice,4,start,a);
+                m.band(q,X,Z,f.radius,.057f,Ice,4,-start-a,a);
+            }
+        }
+    }
+    void air(V eye,Cell base,int ward,float scale){
+        bool wet=ward==3;
+        bool ember=ward==1||ward==4;
+        int n=int(scale*(wet?440:153));
+        float range=wet?23.f:35.f;
+        Rng rnd{8237};
+        V space=offset({base.x%91,base.y%91,base.z%91});
+        V c=eye+space;
+        auto cycle=[&](float p){
+            return p-floorf(p/(range*2)+.5f)*(range*2);
+        };
+        for(int i=0;i<n;i++){
+            float v=rnd.range(.74f,1.23f);
+            V dir=wet?V{.41f,-1,.16f}:V{1,ember?.7f:-.27f,.2f};
+            V q=V{rnd.range(-range,range),rnd.range(-range,range),rnd.range(-range,range)}+dir*(v*t*(wet?11.f:1.42f))-c;
+            V d=V{cycle(q.x),cycle(q.y),cycle(q.z)};
+            if(len2(d)<1.f||len2(d)>sq(range))continue;
+            float s=ease(range,range*.56f,len(d))*v;
+            float size=wet?.25f:.08f;
+            if(!wet)dir.y+=.47f*sinf(t*v+i);
+            Ink k=wet?Glass:ember?(i%2?Yellow:Coral):i%3?Light:Slate;
+            fleck(eye+d,dir,size*s,(wet?.006f:.012f)*s,k,eye);
+        }
+    }
+};
+} // namespace gs

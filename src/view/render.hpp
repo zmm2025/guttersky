@@ -1,5 +1,6 @@
 #pragma once
 #include "architecture.hpp"
+#include "air.hpp"
 #include "platform/files.hpp"
 #include "game/runner.hpp"
 #define RAYMATH_DISABLE_CPP_OPERATORS
@@ -39,12 +40,31 @@ struct Lens {
     }
     V right()const{return norm(cross(dir,up));}
 };
+inline Runner tween(const Runner& prev,const Runner& next,float f){
+    // Keep live mouse aim. Present translation and gait between the two fixed
+    // physics states without interpolating a respawn or a change of frame.
+    if(len2(prev.p-next.p)>4.f||dot(prev.up,next.up)<.999f)return next;
+    Runner r=next;
+    r.p=lerp(prev.p,next.p,f);
+    r.v=lerp(prev.v,next.v,f);
+    float delta=next.stride-prev.stride;
+    if(delta<-pi)delta+=tau;
+    r.stride=prev.stride+delta*f;
+    for(auto member:{&Runner::eye,&Runner::h,&Runner::bob,&Runner::twist,&Runner::turnLean,
+            &Runner::lean,&Runner::recoil,&Runner::landing,&Runner::reachArm,&Runner::compression,
+            &Runner::airPose,&Runner::fovSpeed,&Runner::runTime,&Runner::clearance})
+        r.*member=lerp(prev.*member,next.*member,f);
+    r.gravity.left=lerp(prev.gravity.left,next.gravity.left,f);
+    return r;
+}
 inline Lens eyes(const Runner& r,float fov,float motion){
     float sway=sinf(r.stride)*r.runTime*.019f;
     float bank=(-r.twist*.041f+r.lean*.182f+r.compression*.052f+sway*.62f+ease(0,.41f,r.roll)*.18f)*motion;
-    V p=r.p+r.up*std::min(r.reach.left>0?height-.055f:r.h-.055f,r.eye+(r.bob+r.recoil)*motion)+r.right()*(sway*motion-.052f*r.lean);
+    V p=r.p+r.up*std::min(r.clearance-.075f,r.eye+(r.bob+r.recoil)*motion)+r.right()*(sway*motion-.052f*r.lean);
     V dir=rotate(r.facing(),r.right(),(r.recoil*.135f-r.landing*.043f)*motion);
     V up=rotate(norm(reject(r.up,dir),r.up),dir,bank);
+    p+=r.gravity.eyeOffset*r.gravity.blend();
+    dir=r.gravity.view(dir);up=r.gravity.view(up);
     return {p,dir,up,fov+(r.fovSpeed*8.5f+1.8f*r.landing)*motion};
 }
 struct Frame {
@@ -95,12 +115,13 @@ struct Visible {Tile* tile;V shift;bool camera;bool cast;};
 struct Stream {
     std::unordered_map<Cell,Tile,Hasher> tiles;
     std::vector<Visible> draws;
+    std::vector<Site> fans;
     Batch scratch;
     u64 seed=0;
     unsigned pass=0;
     int made=0,vertices=0,pending=0,live=0;
     void update(City &city,Lens cam,float aspect,float range,bool prime){
-        pass++;draws.clear();
+        pass++;draws.clear();fans.clear();
         if(city.seed!=seed){seed=city.seed;tiles.clear();}
         struct Need {Cell id;V shift;float depth;int lod;bool visible,shadow;};
         std::vector<Need> order;
@@ -140,6 +161,13 @@ struct Stream {
                 }else pending++;
             }
             if(tile.lod>2)continue;
+            if(tile.lod<2&&n.visible){
+                const auto &ch=city.get(n.id);
+                for(Site site:ch.sites){
+                    if(site.type!=Monument::Turbine)continue;
+                    site.at+=n.shift;fans.push_back(site);
+                }
+            }
             draws.push_back({&tile,n.shift,n.visible,n.shadow});
             if(n.visible)vertices+=tile.mesh.vertices();
         }
@@ -176,6 +204,13 @@ struct Renderer {
         int w=color.t.texture.width,h=color.t.texture.height;
         float range=175.f*detail;
         stream.update(city,camera,float(w)/h,range,prime);prime=false;
+        for(auto &s:stream.fans){
+            float t=time*(.12f+float(s.key%200)*.001f);
+            Landmark(dynamic,s,len(s.at-camera.p)<55?0:1).fan(t,9+int(s.key%5),0);
+        }
+        Air drift{dynamic,time};
+        drift.air(camera.p,city.origin,district(city.origin+sector(camera.p),city.seed),detail);
+        for(const Field &f:city.fields)if(len2(f.at-camera.p)<sq(46.f))drift.zone(f,camera.p);
         live.upload(dynamic,true);
         V sun=norm(V{.58f,.79f,-.38f});
         V center=camera.p+camera.dir*19;

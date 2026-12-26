@@ -6,13 +6,16 @@
 
 namespace gs {
 constexpr u64 homeSeed=73031;
-enum Mark : unsigned { Plain=0, Lane=1, Climb=2, Under=4, Lip=8, Rail=16, Station=32, Side=64, Spine=128 };
+enum Mark : unsigned { Plain=0, Lane=1, Climb=2, Under=4, Lip=8, Rail=16, Station=32, Side=64, Spine=128, Reverse=256, Viaduct=512, Pylon=1024, Drum=2048, Block=4096, SpineTop=8192 };
 struct Field { V at; float radius, height; unsigned type; };
+enum class Monument:unsigned { Aerial,Turbine,Arcade,Spindle,Intake,Cooling,Shutter,Switch };
+struct Site {Monument type;V at;Basis frame;float size;u64 key;};
 struct Chunk {
     Cell id{};
     u64 key{};
     std::vector<Solid> shapes;
     std::vector<Field> fields;
+    std::vector<Site> sites;
     V hub{};
     int district{};
 };
@@ -21,6 +24,10 @@ inline int district(Cell c,u64 seed){
     auto q=[](i64 a,int n){return (a+(a<0?1-n:0))/n;};
     Cell ward{q(c.x+1,3),q(c.y,2),q(c.z+1,3)};
     if(ward==Cell{})return 0;
+    if(c== -CZ-CZ||c== -CZ-CZ-CZ)return 2;
+    if(c==CX+CX)return 4;
+    if(c== -CY)return 3;
+    if(c== CY+CY)return 5;
     return 1+int(hashCell(ward,seed)%5);
 }
 constexpr const char *wardName[]={"Intake Nine","Lacquer Works","Cold Exchange","Rain Archive","Kiln District","Night Ferry"};
@@ -67,9 +74,30 @@ struct Planner {
         plank({7.8f,2.15f,-19.f},{12,5.5f,-33},3.7f,.8f,Kind::Grate,Side);
         box({11.8f,4.7f,-36.2f},{6.8f,1.6f,8.2f},Kind::Plate,Side);
     }
+    void practice(){
+        // Walk straight to the first crossing or take the arch on the left.
+        // The arch is dimensioned for two 90-degree binds plus an upright exit.
+        plank({-5.6f,-.082f,.68f},{-15.f,-.06f,-.26f},5.5f,.78f,Kind::Plate,Side);
+        box({-13.7f,-.67f,-12.7f},{8.f,1.24f,26.3f},Kind::Concrete,Side|Reverse);
+        box({-17.8f,5.05f,-14.f},{1.f,10.6f,26.f},Kind::Wall,Reverse|Rail);
+        box({-12.9f,10.68f,-18.4f},{10.85f,1.55f,35.f},Kind::Plate,Reverse);
+        box({-10.f,5.1f,-30.85f},{.84f,9.76f,10.2f},Kind::Wall,Reverse|Climb);
+        box({-13.65f,.27f,-36.65f},{9.65f,1.3f,12.7f},Kind::Floor,Side);
+        plank({-13.65f,.92f,-41.5f},{-12.f,3,-50},3.6f,.63f,Kind::Grate,Side);
+        plank({-12.f,3,-50},{-5.6f,-.074f,-73.42f},4.85f,.92f,Kind::Plate,Side);
+        ch.fields.push_back({{-13.5f,.69f,-39.f},6.f,12.f,1});
+        ch.sites.push_back({Monument::Turbine,{18.f,13,-69.f},Basis::along({-.38f,0,.925f}),12.4f,ch.key});
+        ch.sites.push_back({Monument::Aerial,{-22.f,-7,-5.f},{},1.9f,ch.key+1});
+    }
     void link(Cell delta){
         V a=ch.hub,b=hubLocal(ch.id+delta,ch.id,seed);
         V inward=norm(reject(b-a,Y));
+        if(ch.id== -CX && delta==CX){
+            V bend={55.f,-.67f,5.85f};
+            plank(a+inward*5.82f,bend,5.1f,.92f,Kind::Concrete,Side);
+            plank(bend,{74.f,-.055f,3.83f},4.04f,.71f,Kind::Plate,Side);
+            return;
+        }
         a+=inward*5.82f-Y*.014f;
         b-=inward*5.82f+Y*.014f;
         Rng r{hashCell(ch.id,seed+(delta.x?997:1101))};
@@ -156,20 +184,93 @@ struct Planner {
             plank(pivot,at(length-6),r.range(1.5f,3.6f),.48f,Kind::Grate,Side);
         }
     }
+    void addWard(V focus,float sx,float sz,int profile){
+        Rng r{ch.key+266};
+        int ward=ch.district;
+        V h=ch.hub;
+        auto site=[&](Monument type,V p,V normal,float scale){
+            ch.sites.push_back({type,p,Basis::along(normal),scale,hash64(ch.key+ch.sites.size())});
+        };
+        V nearFace=focus-Z*(sz*.5f);
+        bool first=ch.id==Cell{}||ch.id== -CZ;
+        if(!first&&r.chance(.42f)){
+            float high=r.range(10,17);
+            V a=h+V{-r.range(8,13),high,-r.range(7,12)};
+            V b=a+V{r.range(-5,6),r.range(-2,4),-r.range(19,38)};
+            plank(a,b,r.range(5,11),r.range(.57f,2.6f),Kind::Concrete,Reverse);
+            V wall=a+V{-1,0,-3.5f};
+            box(wall-Y*(high*.5f),{1.35f,high,8.f},Kind::Wall,Reverse|Rail);
+        }
+        if(ward==0){
+            if(!first&&r.chance(.52f))
+                site(Monument::Turbine,nearFace+Y*r.range(12,25),-Z,std::min(sx*.5f,r.range(6,11)));
+            if(r.chance(.44f))site(Monument::Aerial,focus-X*(sx*.5f+2.f)+Y*18,X,r.range(1.5f,3));
+        }else if(ward==1){
+            float length=r.range(15,38),d=r.range(5,9);
+            V ledge=nearFace+Y*r.range(9,17)-Z*4;
+            box(ledge,{length,2.2f,d},Kind::Plate,Side);
+            site(Monument::Shutter,ledge+Y*1.13f-Z*d*.5f,-Z,length);
+            for(float k:{-1.f,1.f})box(ledge+X*k*(length*.48f)+Y*7,{.98f,16,d},Kind::Hull,Pylon);
+        }else if(ward==2){
+            // Condenser vaults form a line of open arches along the north road.
+            float along=r.range(9,15);
+            V start=h-Z*along;
+            float side=r.range(8,13);
+            float tall=r.range(12,22);
+            auto end=hubLocal(ch.id-CZ,ch.id,seed);
+            Basis b=Basis::along(reject(end-h,Y));
+            V roof=start+b.z*20+Y*tall;
+            box(roof,{2*side+2.1f,1.94f,44},Kind::Concrete,Reverse,b);
+            for(int j=0;j<5;j++){
+                V at=start+b.z*(j*10.f);
+                for(float k:{1.f,-1.f})box(at+b.x*k*side+Y*(tall*.5f),{1.55f,tall+1.7f,1.64f},Kind::Hull,Pylon,b);
+            }
+            site(Monument::Arcade,start+Y*tall,b.z,side);
+        }else if(ward==3){
+            site(Monument::Cooling,focus+X*(sx*.5f+1.1f)+Y*25,X,r.range(5,11));
+            V dock=nearFace+Y*1.5f-Z*5.4f;
+            box(dock,{sx*.78f,2.2f,9.4f},Kind::Plate,Side);
+            box(dock-Y*9.f,{sx*.56f,16.f,7},Kind::Hull,Drum);
+        }else if(ward==4){
+            V p=nearFace+V{0,18,-4.f};
+            site(Monument::Spindle,p,-Z,std::clamp(sx*.49f,5.5f,9.4f));
+            for(float u:{-1.f,1.f})
+                box(p+X*(u*(sx*.51f+1.25f)),{1.8f,37,2.8f},Kind::Hull,Pylon);
+        }else{
+            V pivot=nearFace+Y*20.f;
+            site(Monument::Switch,pivot,-Z,sx);
+            box(pivot-Z*6.5f,{sx+6.f,2.6f,14.f},Kind::Plate,Reverse|Side);
+            for(int i=0;i<3;i++){
+                V p=h+V{r.range(10,16),r.range(8,21),float(-14-13*i)};
+                box(p,{5.f,1.1f,9.f},Kind::Plate,Side|Lip);
+            }
+        }
+        V leftEdge=focus-X*(sx*.5f+2);
+        if(profile==0||profile==4)site(Monument::Intake,leftEdge+Y*11,-X,std::min(7.f,sz*.36f));
+        if(r.chance(.42f)){
+            V base=nearFace+Y*r.range(25,39);
+            float width=std::min(sx*.35f,6.f);
+            V end=base-Z*r.range(15,26);
+            plank(base,end,width,r.range(1,4),Kind::Plate,Side|Reverse);
+            box(end-Y*1.3f,{width+1.65f,2.6f,7.f},Kind::Hull,Block);
+        }
+    }
     Chunk make(){
         auto &c=ch.id;
         bool home=c==Cell{};
         float w=home?16.f:rng.range(12.f,22.f),d=home?16.f:rng.range(12.f,23.f);
+        if(c== -CZ){w=18.f;d=18.f;}
         float h=rng.range(2.5f,8.4f);
         box(ch.hub-Y*h*.5f,{w,h,d},Kind::Floor,Station);
-        if(home)start();else link(-CZ);
+        if(home){start();practice();}else link(-CZ);
         link(CX);
         // Paired shafts occupy the same horizontal address on neighbouring strata.
         V dock=ch.hub+V{w*.285f,0,d*.285f};
         if(home || c== -CZ || rng.chance(.54f)){
             ch.fields.push_back({dock,2.25f,49.f,0});
         }
-        if(!home && rng.chance(.3f))ch.fields.push_back({ch.hub+V{.5f,0,-1.3f},13.f,10.f,1});
+        bool lowGravity=rng.chance(.3f);
+        if(!home && (lowGravity||c== -CZ))ch.fields.push_back({ch.hub+V{.5f,-.5f,-1.3f},12.f,10.f,1});
         V mast=ch.hub+V{-w*.41f,0,d*.41f};
         box(mast+Y*3.6f,{1.1f,7.2f,1.1f},Kind::Signal,Station);
         // Large blocks sit inside the plazas, leaving runner corridors clear.
@@ -203,6 +304,7 @@ struct Planner {
             plank(balcony,sideDeck,4.f,.65f,Kind::Plate,Side);
             plank(sideDeck,sideDeck+V{0,4,sz+10},3.25f,.9f,Kind::Grate,Side);
         }
+        addWard(focus,sx,sz,profile);
         return std::move(ch);
     }
 };
@@ -214,7 +316,7 @@ public:
     u64 seed=homeSeed;
     Cell origin{};
     std::unordered_map<Cell,Chunk,Hasher> chunks;
-    std::vector<Solid> near;
+    std::vector<Solid> near,targets;
     std::vector<Field> fields;
     V sampled{1.e9f,0,0};
     Chunk& get(Cell p){
@@ -223,18 +325,21 @@ public:
         return it->second;
     }
     void reset(u64 k,Cell base={}){
-        seed=k;origin=base;chunks.clear();near.clear();fields.clear();sampled={1.e9f,0,0};
+        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();sampled={1.e9f,0,0};
     }
     void refresh(V pos,bool force=false){
         if(!force && len2(pos-sampled)<sq(4.f))return;
         sampled=pos;
-        near.clear();fields.clear();
+        near.clear();targets.clear();fields.clear();
         Cell main=sector(pos);
-        for(int x=-2;x<=1;x++)for(int z=-1;z<=2;z++)for(int y=-2;y<=1;y++){
+        for(int x=-2;x<=1;x++)for(int z=-1;z<=2;z++)for(int y=-2;y<=2;y++){
             Cell delta=main+Cell{x,y,z};
             auto &chunk=get(origin+delta);
             V shift=offset(delta);
             for(auto &s:chunk.shapes){
+                if(s.near(pos-shift,26.f)){
+                    targets.push_back(s);targets.back().c+=shift;
+                }
                 if(!s.near(pos-shift,17.f))continue;
                 near.push_back(s);near.back().c+=shift;
             }
@@ -243,7 +348,7 @@ public:
                 if(len2(reject(f.at-pos,Y))<sq(25.f)&&fabsf(f.at.y-pos.y)<70)fields.push_back(f);
             }
         }
-        if(chunks.size()>420){
+        if(chunks.size()>470){
             std::erase_if(chunks,[&](const auto& pair){
                 auto d=pair.first-origin-main;
                 return std::abs(d.x)>3||std::abs(d.z)>3||std::abs(d.y)>3;
