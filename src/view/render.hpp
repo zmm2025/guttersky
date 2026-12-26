@@ -209,7 +209,7 @@ struct Renderer {
         BeginShaderMode(post.program);
         post.begin();post.set("viewport",V2{float(w),float(h)});
         post.set("time",time);post.set("rush",rush);post.set("impact",impact);post.set("power",power);
-        post.set("active",dim);post.set("intensity",ink);
+        post.set("menuFade",dim);post.set("intensity",ink);
         SetShaderValueTexture(post.program,post.loc("depths"),color.t.depth);
         DrawTexturePro(color.t.texture,{0,0,float(w),float(-h)},{0,0,float(GetScreenWidth()),float(GetScreenHeight())},{},0,WHITE);
         EndShaderMode();
