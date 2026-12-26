@@ -1,88 +1,81 @@
 #pragma once
-#include "blocks.hpp"
+#include "urban.hpp"
 #include <unordered_map>
 #include <functional>
 #include <string>
 namespace gs {
-// Geometry is local to its address. Only the short-lived collision set uses the
-// runner's frame, keeping 32-bit vertex precision even after a very long run.
+template<class T>struct Placed : T {
+    Frame3 pose;
+    Placed(const T& item,Frame3 p):T(item),pose(p){}
+};
 class City {
 public:
     u64 seed=homeSeed;
     Cell origin{};
     std::unordered_map<Cell,Chunk,Hasher> chunks;
     std::vector<Solid> near,targets;
-    std::vector<Hauler> freight;
-    std::vector<Scout> scouts;
+    std::vector<Placed<Hauler>> freight;
+    std::vector<Placed<Scout>> scouts;
     size_t staticNear=0,staticTargets=0;
     std::vector<Field> fields;
-    std::vector<Braid> guides;
     V sampled{1.e9f,0,0};
     Chunk& get(Cell p){
         auto it=chunks.find(p);
-        if(it==chunks.end())it=chunks.emplace(p,Planner(p,seed).make()).first;
+        if(it==chunks.end())it=chunks.emplace(p,Borough(p,seed).generate()).first;
         return it->second;
     }
     void reset(u64 k,Cell base={}){
-        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();guides.clear();freight.clear();scouts.clear();staticNear=staticTargets=0;sampled={1.e9f,0,0};
+        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();freight.clear();scouts.clear();
+        staticNear=staticTargets=0;sampled={1.e9f,0,0};
     }
     void moving(V pos,double clock,double last){
         near.erase(near.begin()+staticNear,near.end());
         targets.erase(targets.begin()+staticTargets,targets.end());
-        auto add=[&](Solid piece){
-            if(piece.near(pos,24.f))targets.push_back(piece);
-            if(piece.near(pos,9.f))near.push_back(piece);
+        auto add=[&](Frame3 pose,Solid item){
+            auto s=item.placed(pose);
+            if(s.near(pos,25.f))targets.push_back(s);
+            if(s.near(pos,9.f))near.push_back(s);
         };
-        for(const auto &route:freight){
-            if(len2(route.at(clock)-pos)>sq(50.f))continue;
-            route.solidParts(clock,last,add);
-            route.joints(clock,last,add);
+        for(const auto& f:freight){
+            if(len2(f.pose.point(f.at(clock))-pos)>sq(50.f))continue;
+            auto emit=[&](Solid item){add(f.pose,item);};
+            f.solidParts(clock,last,emit);
+            f.joints(clock,last,emit);
         }
-        for(const auto &unit:scouts)unit.parts(clock,last,add);
+        for(const auto &unit:scouts)unit.parts(clock,last,[&](Solid s){add(unit.pose,s);});
     }
     void refresh(V pos,bool force=false){
         if(!force && len2(pos-sampled)<sq(4.f))return;
         sampled=pos;
-        near.clear();targets.clear();fields.clear();guides.clear();freight.clear();scouts.clear();
-        Cell main=sector(pos);
-        for(int x=-2;x<=1;x++)for(int z=-1;z<=2;z++)for(int y=-2;y<=2;y++){
-            Cell delta=main+Cell{x,y,z};
-            auto &chunk=get(origin+delta);
-            V shift=offset(delta);
-            if(inspected(chunk.id,seed)&&len2(chunk.hub+shift-pos)<sq(49.f))scouts.push_back(makeScout(chunk.hub+shift,chunk.id,seed));
-            if(chunk.activeFreight){
-                auto route=chunk.route;
-                route.shift=shift;
-                freight.push_back(route);
-            }
-            for(auto &s:chunk.shapes){
-                if(s.near(pos-shift,26.f)){
-                    targets.push_back(s);targets.back().c+=shift;
+        near.clear();targets.clear();fields.clear();freight.clear();scouts.clear();
+        Cell mid=Fold::nearest(origin,pos);
+        for(int x=-1;x<=1;x++)for(int z=-2;z<=2;z++){
+            Cell id={mid.x+x,0,mid.z+z};
+            Frame3 frame=Fold::frame(origin,id);
+            V q=frame.local(pos);
+            if(fabsf(q.x)>111||fabsf(q.z)>141)continue;
+            auto &ch=get(id);
+            if(ch.hasScout&&len2(ch.hub-q)<sq(48.f))scouts.emplace_back(makeScout(ch.hub,id,seed),frame);
+            if(ch.activeFreight)freight.emplace_back(ch.route,frame);
+            auto add=[&](const Solid& s){
+                if(!s.near(q,28.f))return;
+                auto t=s.placed(frame);
+                targets.push_back(t);
+                if(s.near(q,10.5f))near.push_back(t);
+            };
+            for(const auto &s:ch.shapes)add(s);
+            for(auto &road:ch.roads)road.pieces(q,27.f,add);
+            for(auto f:ch.fields){
+                if(len2(reject(f.at-q,f.axis))<sq(38.f)&&fabsf(dot(f.at-q,f.axis))<f.height+37.f){
+                    f.at=frame.point(f.at);f.axis=frame.b*f.axis;fields.push_back(f);
                 }
-                if(!s.near(pos-shift,17.f))continue;
-                near.push_back(s);near.back().c+=shift;
-            }
-            for(auto &road:chunk.roads){
-                road.pieces(pos-shift,21.f,[&](Solid s){
-                    s.c+=shift;
-                    if(s.near(pos,21.f))targets.push_back(s);
-                    if(s.near(pos,9.5f))near.push_back(s);
-                });
-            }
-            for(auto guide:chunk.guides){
-                guide.start+=shift;
-                if(guide.near(pos,8))guides.push_back(guide);
-            }
-            for(auto f:chunk.fields){
-                f.at+=shift;
-                if(len2(reject(f.at-pos,Y))<sq(25.f)&&fabsf(f.at.y-pos.y)<70)fields.push_back(f);
             }
         }
         staticNear=near.size();staticTargets=targets.size();
-        if(chunks.size()>470){
+        if(chunks.size()>185){
             std::erase_if(chunks,[&](const auto& pair){
-                auto d=pair.first-origin-main;
-                return std::abs(d.x)>3||std::abs(d.z)>3||std::abs(d.y)>3;
+                auto d=pair.first-mid;
+                return std::abs(d.x)>4||std::abs(d.z)>5;
             });
         }
     }

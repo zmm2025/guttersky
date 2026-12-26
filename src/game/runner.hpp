@@ -30,12 +30,7 @@ struct Reach {
     bool planted=false;
     float phase()const{return sat(1.f-left/duration);}
 };
-struct Gravity {
-    Basis frame{};
-    u64 id=0;
-    bool live=false;
-    float mix=0;
-};
+struct Gravity {float mix=0;};
 struct Footprint {
     V at{},normal=Y;
     u32 carrier=0;
@@ -84,9 +79,12 @@ struct Runner {
         pitch=std::clamp(pitch-tilt,-1.555f,1.485f);
         turnLean=std::clamp(turnLean+yaw,-.35f,.35f);
     }
-    void shift(V d){
-        for(auto &foot:soles)foot.at-=d;
-        p-=d;reach.from-=d;reach.to-=d;reach.hand-=d;wallPoint-=d;
+    void rebase(Frame3 f){
+        p=f.point(p);v=f.b*v;forward=f.b*forward;up=f.b*up;floorN=f.b*floorN;
+        wallN=f.b*wallN;lastWall=f.b*lastWall;wallPoint=f.point(wallPoint);
+        supportVelocity=f.b*supportVelocity;gait=f.b*gait;
+        for(auto &foot:soles){foot.at=f.point(foot.at);foot.normal=f.b*foot.normal;}
+        reach.from=f.point(reach.from);reach.to=f.point(reach.to);reach.hand=f.point(reach.hand);reach.dir=f.b*reach.dir;
     }
     void setVertical(float vertical){v=reject(v,up)+up*vertical;}
     void release(){grounded=false;coyote=0;buffer=0;slide=false;wall=false;wallGrace=0;}
@@ -101,11 +99,22 @@ struct Runner {
         float scan=std::clamp(speed()*(request?.25f:.132f)+.22f,.84f,request?3.65f:1.9f);
         RayHit face=ray(p+up*.46f,dir,scan,scene);
         if(!face)face=ray(p+up*1.2f,dir,scan,scene);
+        // An open balustrade has no surface at shin height. Catch its
+        // handrail even when the local gravity slopes across the terrace.
+        for(const auto &s:scene){
+            if(s.kind!=Kind::Rail||s.key&(Pylon|Under)||!s.near(p,scan+.4f))continue;
+            float h=dot(s.c-p,up);
+            if(h<.28f||h>1.34f)continue;
+            auto hit=ray(p+up*h,dir,scan,Scene(&s,1));
+            if(hit&&(!face||hit.t<=face.t+.014f))face=hit;
+        }
         if(!face || fabsf(dot(face.normal,up))>.28f || dot(face.normal,dir)>-.48f)return false;
         if(face.hit->kind==Kind::Gate)return false;
         float maxRise=(request?2.45f:1.31f);
-        V nose=p+dir*(face.t+.12f);
+        bool bar=face.hit->kind==Kind::Rail;
+        V nose=p+dir*(face.t+(bar?.046f:.12f));
         auto top=ray(nose+up*(maxRise+.12f),-up,maxRise+.05f,scene);
+        if(bar&&(!top||top.hit->kind!=Kind::Rail))return false;
         if(!top||dot(top.normal,up)<.77f)return false;
         float rise=dot(top.point-p,up);
         if(rise<.298f||rise>maxRise)return false;
@@ -216,51 +225,16 @@ struct Runner {
         }
         v+=inherited-supportVelocity;
     }
-    void transport(std::span<const Braid> guides,float dt,Events& ev){
-        // Parallel-transport the player's own heading and momentum with the
-        // winding conduit, including during a short hop above the track.
-        const Braid* active=nullptr;
-        Section next{};
-        float score=1.e6f;
-        for(const auto &rail:guides){
-            float m=rail.closest(p);
-            if(m<0||m>rail.extent)continue;
-            auto f=rail.section(m);
-            V q=f.b.local(p-f.p);
-            bool follow=gravity.live&&gravity.id==rail.id;
-            if(fabsf(q.x)>rail.half+(follow?.32f:.04f)||q.y<-.49f||
-                    q.y>(follow?3.75f:1.15f)||fabsf(q.z)>2.7f)continue;
-            if(!follow&&dot(up,f.b.y)<.975f)continue;
-            float rank=fabsf(q.y)+(follow?0:1.f);
-            if(rank<score){active=&rail;next=f;score=rank;}
-        }
-        if(active){
-            bool entered=!gravity.live||gravity.id!=active->id;
-            if(entered){
-                gravity.frame=Basis::along(reject(next.b.z,up),up);
-                gravity.id=active->id;
-                ev.emit(Cue::Flip,.55f);
-            }
-            auto carry=[&](V value){return next.b*gravity.frame.local(value);};
-            forward=norm(carry(forward),next.b.z);
-            v=carry(v);floorN=carry(floorN);up=next.b.y;
-            gravity.frame=next.b;
-            gravity.live=true;
-        }else{
-            gravity.live=false;
-            // Stepping off the edge turns the body gradually in free fall.
-            // The centre of mass keeps its world-space velocity.
-            if(up.y<.9999995f){
-                V axis=norm(cross(up,Y),forward);
-                float turn=std::min(acosf(std::clamp(up.y,-1.f,1.f)),dt*5.1f);
-                V newUp=norm(rotate(up,axis,turn),Y);
-                if(!grounded)p+=(up-newUp)*(.5f*h);
-                up=newUp;forward=norm(reject(rotate(forward,axis,turn),up),-Z);
-            }else if(up.y<1.f){
-                up=Y;forward=norm(reject(forward,up),-Z);
-            }
-        }
-        gravity.mix=damp(gravity.mix,active?.36f+.64f*sat(1.f-up.y):0.f,6.5f,dt);
+    void align(V target){
+        // Rotate the runner's frame along the field. Airborne momentum and
+        // planted contacts remain in physical space, even over a district seam.
+        V w=cross(up,target);
+        float d=dot(up,target);
+        if(d<-.999f)forward=-forward;
+        else forward=forward+cross(w,forward)+cross(w,cross(w,forward))/(1.f+d);
+        if(!grounded)p+=(up-target)*(.5f*h);
+        up=target;
+        forward=norm(reject(forward,up),-Z);
     }
     void tickMotion(Scene scene,const std::vector<Field>& fields,Input input,float dt,Events& ev){
         auto decay=[dt](float &f){f=std::max(0.f,f-dt);};
@@ -288,14 +262,14 @@ struct Runner {
         bool wasFloating=floating;
         floating=false;
         for(auto &f:fields){
-            float y=dot(p-f.at,Y);
-            if(y<-.5f||y>f.height||len2(reject(p-f.at,Y))>sq(f.radius))continue;
+            float y=dot(p-f.at,f.axis);
+            if(y<-.5f||y>f.height||len2(reject(p-f.at,f.axis))>sq(f.radius))continue;
             if(!f.type){
-                float t=len(reject(p-f.at,Y))/f.radius;
+                float t=len(reject(p-f.at,f.axis))/f.radius;
                 float strength=ease(1.f,.72f,t)*ease(f.height,f.height-3.8f,y);
                 if(strength>wind){
                     wind=strength;
-                    eddy=reject(f.at-p,Y)*ease(f.height-1.5f,f.height-7.6f,y);
+                    eddy=reject(f.at-p,f.axis)*ease(f.height-1.5f,f.height-7.6f,y);
                 }
             }
             if(f.type==1)floating=true;
@@ -428,7 +402,7 @@ struct Runner {
         }
         V planar=limit(reject(v,up),23.f);
         float pullDown=wall?0.f:grounded?24.f:floating?10.8f:24.8f;
-        if(wind>0&&!grounded&&!wall&&dot(up,Y)>.95f){
+        if(wind>0&&!grounded&&!wall){
             float velocity=dot(v,up);
             float lift=std::clamp(24.8f+(18.5f-velocity)*2.3f,0.f,58.f)*wind;
             pullDown-=lift;
@@ -491,7 +465,7 @@ struct Runner {
                 V base=p+gait*((1.f-phase/.085f)*plantReach())+right()*(side*.109f);
                 auto floor=ray(base+up*.42f,-up,.82f,scene);
                 if(floor&&dot(floor.normal,up)>.65f){
-                    foot.at=floor.hit->treadAt(floor.point);foot.normal=floor.hit->stairs()?Y:floor.normal;
+                    foot.at=floor.hit->treadAt(floor.point);foot.normal=floor.hit->stairs()?floor.hit->localUp:floor.normal;
                     foot.carrier=carrier;foot.fixed=true;
                 }
             }
@@ -536,7 +510,7 @@ struct Runner {
             floating?Action::Float:dot(v,up)>0?Action::Jump:Action::Fall;
     }
     float downRate() const{return h<1.55f?21.f:15.f;}
-    void tick(Scene scene,const std::vector<Field> &fields,Input in,Events& ev,float dt=tickPeriod(),std::span<const Braid> guides={}){
+    void tick(Scene scene,const std::vector<Field> &fields,Input in,Events& ev,float dt=tickPeriod(),V pull=Y){
         if(carrier){
             bool present=false;
             for(const Solid& s:scene)if(s.kind==Kind::Carrier&&s.key==carrier){
@@ -547,7 +521,7 @@ struct Runner {
             }
             if(!present){carrier=0;supportVelocity=zero;}
         }
-        look(in.lookX,in.lookY);transport(guides,dt,ev);V prev=p;
+        look(in.lookX,in.lookY);align(pull);V prev=p;
         tickMotion(scene,fields,in,dt,ev);
         path+=len(p-prev);
         tickState(dt,ev,in);

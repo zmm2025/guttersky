@@ -38,7 +38,8 @@ inline void loadOptions(Options &opts,Game& game){
         bool automatic,hud;
         if(in>>automatic>>hud){o.autoRun=automatic;o.hud=hud;}
         opts=o;game.restart(seed);
-        game.best=std::clamp(pb,0.,86400.);
+        int course=0;
+        if(in>>course&&course==3)game.best=std::clamp(pb,0.,86400.);
     }
 }
 inline void saveOptions(Options o,const Game& g){
@@ -46,6 +47,6 @@ inline void saveOptions(Options o,const Game& g){
     std::error_code e;fs::create_directories(path.parent_path(),e);if(e)return;
     std::ofstream file(path);
     if(file)file<<std::setprecision(9)<<o.sensitivity<<" "<<o.fov<<" "<<o.motion<<" "<<o.volume<<" "<<o.music
-        <<" "<<o.effects<<" "<<o.ink<<" "<<o.quality<<" "<<o.invert<<" "<<true<<" "<<g.city.seed<<" "<<g.best<<" "<<o.autoRun<<" "<<o.hud<<"\n";
+        <<" "<<o.effects<<" "<<o.ink<<" "<<o.quality<<" "<<o.invert<<" "<<true<<" "<<g.city.seed<<" "<<g.best<<" "<<o.autoRun<<" "<<o.hud<<" 3\n";
 }
 } // namespace gs

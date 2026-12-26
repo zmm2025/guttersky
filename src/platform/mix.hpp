@@ -155,7 +155,7 @@ struct Mixer {
                 e.surface==Kind::Wall||e.surface==Kind::Vent||e.surface==Kind::Hatch||
                 e.surface==Kind::Rail||e.surface==Kind::Stair||e.surface==Kind::Duct;
             bool hollow=e.surface==Kind::Tank||e.surface==Kind::Pipe||e.surface==Kind::Power;
-            bool ceramic=e.surface==Kind::Coil||e.surface==Kind::Housing;
+            bool ceramic=e.surface==Kind::Store||e.surface==Kind::Housing;
             int index=ceramic?Sole+variant(6,9):hollow?Sole+9+variant(7,8):
                 (steel?Grid:Foot)+variant(steel?1:0,10);
             switch(e.type){

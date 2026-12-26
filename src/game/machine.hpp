@@ -2,17 +2,6 @@
 #include "collision.hpp"
 
 namespace gs {
-// Dry docks reserve the same cut in the city on every floor. Some shafts
-// still carry their original ore-haulers, some have long since emptied.
-inline bool trench(Cell c,u64 seed){
-    if(c.z==0&&c.x==0)return true;
-    if(c.z==0&&std::abs(c.x)<=1)return false;
-    // Continuous bands of empty space between adjacent rail cuts.
-    return !(c.z&1)&&!(c.x&1)&&hashCell({c.x,0,c.z},seed+6101)%2==0;
-}
-inline bool hasFreight(Cell c,u64 seed){
-    return c==Cell{}||(trench(c,seed)&&hashCell(c,seed+7267)%5<=1);
-}
 struct Hauler {
     V shift{};
     u64 key=0;

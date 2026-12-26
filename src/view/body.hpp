@@ -259,7 +259,7 @@ struct Anatomy {
             V ground=y;
             if(r.grounded&&!r.slide){
                 auto floor=ray(flat+y*.42f,-y,.74f,scene);
-                if(floor&&dot(floor.normal,y)>.68f){flat=floor.hit->treadAt(floor.point);ground=floor.hit->stairs()?Y:floor.normal;}
+                if(floor&&dot(floor.normal,y)>.68f){flat=floor.hit->treadAt(floor.point);ground=floor.hit->stairs()?floor.hit->localUp:floor.normal;}
                 auto step=r.soles[i];
                 if(step.weight>.001f){
                     flat=lerp(flat,step.at,step.weight);

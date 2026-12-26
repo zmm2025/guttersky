@@ -2,12 +2,14 @@
 in vec3 p;
 in vec3 local;
 in vec3 norm;
+in vec3 surfaceNormal;
 in vec4 sunPos;
 flat in int ink;
 flat in float tone;
 out vec4 finalColor;
 uniform sampler2D shadowMap;
 uniform vec3 eye;
+uniform vec3 gravityUp;
 uniform vec3 sun;
 uniform vec3 haze;
 uniform vec3 shade;
@@ -45,17 +47,18 @@ float lighting(vec3 n){
     return mix(.25*value,1.,smoothstep(.40,.49,max(d.x,d.y)));
 }
 vec3 mist(vec3 dir){
-    float key=pow(max(0.,dot(dir,normalize(vec3(sun.x,.18,sun.z)))),6.);
+    float key=pow(max(0.,dot(dir,normalize(sun-.55*gravityUp))),6.);
     vec3 pal=mix(haze,warm,key*.64);
-    return mix(pal,shade,smoothstep(.12,1.,abs(dir.y-.035))*.42);
+    return mix(pal,shade,smoothstep(.12,1.,abs(dot(dir,gravityUp)-.035))*.42);
 }
 void main(){
     vec3 n=normalize(norm);
     vec3 view=p-eye;
     float dist=length(view);
     vec3 ray=view/max(.001,dist);
-    float up=max(0.,n.y);
-    vec3 plate=abs(n);
+    float ny=dot(n,gravityUp);
+    float up=max(0.,ny);
+    vec3 plate=abs(normalize(surfaceNormal));
     vec2 uv=plate.y>.56?local.xz:vec2(plate.x>plate.z?local.z:local.x,local.y);
     vec2 aa=max(fwidth(uv),vec2(.0001));
     float pixel=max(aa.x,aa.y);
@@ -68,7 +71,7 @@ void main(){
     if(ink==5)a=.96;
     if(ink==6)a=.012;
     if(ink==14)a=.245;
-    if(ink==15)a=.88;
+    if(ink==15)a=.765;
     if(ink==16)a=.68;
     if(ink==17)a=.43;
     if(ink==18)a=.49;
@@ -149,7 +152,7 @@ void main(){
             float crossbar=line(v.y-.09,.014,w.y);
             float blind=step(.58,variation)*smoothstep(-.19,.12,v.y-variation+.82);
             float curtains=step(.76,hash(cell+4.62))*smoothstep(.08,.19,abs(v.x));
-            float reflection=.23+.16*variation+.13*cos(ray.y*6.+7.84)+.043*bay;
+            float reflection=.23+.16*variation+.13*cos(dot(ray,gravityUp)*6.+7.84)+.043*bay;
             if(!office&&!flats&&bay<.17){
                 opening=0.;pane=0.;sill=0.;shadow=0.;
                 a-=.076*line(uv.y*3.15,.22,aa.y*3.15)*detail;
@@ -198,10 +201,10 @@ void main(){
     if(ink==31)a=.25;
     float key=dot(sun,n);
     float vis=lighting(n);
-    float face=clamp(.47+.40*key+.21*n.y+.06*n.x,0.,1.);
+    float face=clamp(.47+.40*key+.21*ny+.06*n.x,0.,1.);
     float lit=max(0.,key)*vis;
     float value=clamp(.06+face*.58+lit*.62,.0,1.);
-    float sky=max(0.,.45+n.y*.52);
+    float sky=max(0.,.45+ny*.52);
     float horizon=abs(dot(-ray,n));
     float rim=pow(clamp(1.-horizon,0.,1.),3.);
     float metal=ink==14||ink==16||ink==17||ink==3?1.:.22;
@@ -210,7 +213,7 @@ void main(){
     vec3 black=vec3(.014,.024,.053);
     vec3 cool=shade*.83+vec3(.1,.155,.21);
     vec3 paper=mix(cool,warm*.88+vec3(.24,.208,.18),value*value*.77+.23*value);
-    vec3 base=mix(black,paper,a*(.58+.58*value));
+    vec3 base=mix(black,paper,a*(.60+.47*value));
     base+=mix(shade*.16,warm*.09,lit)*a;
     base+=haze*(.045*sky+.06*up)*(.18+a*.82);
     base=mix(base,base*vec3(1.21,.85,.66),weathered);
@@ -254,9 +257,9 @@ void main(){
     }
     float glow=pow(max(0.,dot(ray,sun)),12.);
     vec3 air=mist(ray);
-    float fog=1.-exp(-max(0.,dist-6.)*(.0076+.0034*max(0.,-ray.y))*(175./focusRange));
-    fog*=.91+.09*smoothstep(21.,96.,dist);
-    fog=mix(fog,1.,smoothstep(focusRange*.83,focusRange*1.5,dist));
+    float fog=1.-exp(-max(0.,dist-5.)*(.00171+.0022*max(0.,-dot(ray,gravityUp)))*(850./focusRange));
+    fog*=.88+.12*smoothstep(21.,237.,dist);
+    fog=mix(fog,1.,smoothstep(focusRange*.78,focusRange,dist));
     vec3 color=mix(base,air,fog);
     color+=warm*glow*min(.27,dist*.0017);
     float high=1.-smoothstep(0.,1.,abs(n.y));

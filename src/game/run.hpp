@@ -23,7 +23,13 @@ struct Game {
     float machinery=0,enginePan=0,ventilation=0,fanPan=0;
     int ward=0,visits=0;
     float chamber=0,sense=0;
-    bool running=false,finished=false,valid=true;
+    bool running=false,finished=false,valid=true,trial=false;
+    Frame3 reference()const{return Fold::frame({},city.origin);}
+    V finish()const{return Fold::frame(city.origin,Cell{0,0,-9}).point({36,-14.f,0});}
+    void race(){
+        trial=!trial;
+        reset(true);
+    }
     void restart(u64 seed){
         double pb=city.seed==seed?best:0;
         city.reset(seed);
@@ -52,30 +58,31 @@ struct Game {
         double last=haulTime;haulTime+=tick;
         city.moving(before,haulTime,last);
         listenToFreight(last);
-        r.tick(city.near,city.fields,input,events,tick,city.guides);
-        if(len2(r.p)>sq(245.f)){
-            Cell shift=sector(r.p);r.shift(offset(shift));city.origin=city.origin+shift;
+        r.tick(city.near,city.fields,input,events,tick,Fold::normal(city.origin,r.p));
+        Cell cell=Fold::nearest(city.origin,r.p);
+        if(cell!=city.origin){
+            Frame3 convert=Fold::frame(cell,city.origin);
+            r.rebase(convert);
+            city.origin=cell;
             city.refresh(r.p,true);
             city.moving(r.p,haulTime,last);
         }
-        Cell cell=city.origin+sector(r.p);
+        V worldUp=Fold::normal(cell,r.p);
         ward=district(cell,city.seed);
-        V loc=hubLocal(cell,city.origin,city.seed);
-        V away=r.p-loc;
-        if(!finished&&cell== -CZ&&fabsf(away.x)<8.f&&fabsf(away.y)<4.f&&fabsf(away.z)<7.25f){
+        r.gravity.mix=damp(r.gravity.mix,sat(.5f-.5f*dot(reference().b*worldUp,Y)),2.1f,tick);
+        if(trial&&!finished&&cell==Cell{0,0,-9}&&fabsf(r.p.z)<2.5f&&r.p.x>23.f&&r.p.x<50.f&&r.p.y>-21.f&&r.p.y<5.f){
             finished=true;firstTime=time;delta=best>0?float(time-best):0.f;
             if(valid&&(best<=0||time<best))best=time;
             events.emit(Cue::Finish);signal=4.5f;
         }
-        if(r.grounded&&dot(r.up,Y)>.99f&&cell!=checkpoint&&len2(away)<sq(6.3f)&&fabsf(away.y)<1.6f){
-            checkpoint=cell;visits++;safe={cell,hubOffset(cell,city.seed)+Y*.1f,r.forward};
-            if(signal<=0){signal=1.84f;events.emit(Cue::Check);}
-        }else if(r.grounded&&r.speed()>=1.f&&r.h>1.55f&&r.reach.left<=0&&!r.slide && r.roll<=0){
-            if(r.groundKind!=Kind::Coil&&r.up.y>.999f&&r.groundKind!=Kind::Gate&&r.groundKind!=Kind::Carrier&&r.groundKind!=Kind::Vault){
+        if(r.grounded&&r.speed()>=1.f&&r.h>1.55f&&r.reach.left<=0&&!r.slide&&r.roll<=0){
+            if(r.groundKind!=Kind::Rail&&r.groundKind!=Kind::Gate&&r.groundKind!=Kind::Carrier&&r.groundKind!=Kind::Vault){
                 V test=r.p+r.forward*1.3f;
                 auto solid=ray(test+r.up*.51f,-r.up,1.04f,city.near);
-                if(solid&&dot(solid.normal,r.up)>.8f&&clear(r.p+r.up*.056f,r.up,height,radius,city.near))
-                    safe={city.origin,r.p+r.up*.045f,r.forward,r.up};
+                if(solid&&dot(solid.normal,r.up)>.8f&&clear(r.p+r.up*.056f,r.up,height,radius,city.near)){
+                    if(checkpoint!=cell){visits++;checkpoint=cell;}
+                    safe={cell,r.p+r.up*.045f,r.forward,r.up};
+                }
             }
         }
         sense-=tick;
@@ -101,13 +108,13 @@ struct Game {
         }
         for(auto &drone:city.scouts){
             if(!drone.activeAt(last)&&drone.activeAt(haulTime)){
-                V source=drone.at(haulTime).p-r.p;
+                V source=drone.pose.point(drone.at(haulTime).p)-r.p;
                 float gain=ease(28.f,2.f,len(source));
                 if(gain>.02f)events.emit(Cue::Pass,gain*.55f,dot(r.right(),norm(source)));
             }
         }
-        for(const Hauler& path:city.freight){
-            V source=path.at(haulTime)-r.p-Y*6;
+        for(const auto& path:city.freight){
+            V source=path.pose.point(path.at(haulTime)-Y*6)-r.p;
             float distance=len(source);
             if(distance>72.f)continue;
             float near=ease(72.f,3.f,distance);
@@ -115,7 +122,7 @@ struct Game {
             if(near>machinery){machinery=near;enginePan=pan;}
             bool wasCoupled=path.working(last)>.86f,nowCoupled=path.working(haulTime)>.86f;
             if(wasCoupled!=nowCoupled){
-                V connection=source+X*8.f+Y*2.1f;
+                V connection=source+path.pose.b*V{8.f,2.1f,0};
                 events.emit(nowCoupled?Cue::Couple:Cue::Vent,ease(64.f,3.f,len(connection)),dot(r.right(),norm(connection)));
             }
             // Opposing tripods touch down together. Sound the far pair once.
@@ -123,7 +130,7 @@ struct Game {
                 auto foot=path.foot(haulTime,0,side);
                 bool down=path.foot(last,0,side).planted;
                 if(foot.planted!=down){
-                    V impact=foot.p-r.p;
+                    V impact=path.pose.point(foot.p)-r.p;
                     events.emit(foot.planted?Cue::Stride:Cue::Servo,near*.89f,dot(r.right(),norm(impact))*.91f);
                 }
             }
@@ -131,16 +138,20 @@ struct Game {
     }
 };
 inline Input rehearsal(const Game &g){
-    Input input{};
-    float z=-g.r.p.z;
-    input.advance=z<76.3f?1.f:0.f;
-    input.jump=(z>12.3f&&z<13&&g.r.grounded)||(z>38&&z<39&&g.r.grounded)||
-               (g.r.wall&&z>49&&z<51);
-    input.jumpDown=input.jump;
-    input.duck=z>29&&z<35.5f;
-    input.sideways=z>35.7f&&z<42?-.25f:z>49&&z<55?-.27f:0;
-    float aim= z<34?-.154f:z<53?-.091f:z<65?-.21f:-.055f;
-    input.lookY=(g.r.pitch-aim)*.06f;
-    return input;
+    // Leave the roof across the parapet into the municipal baths.
+    Input in;
+    auto &r=g.r;
+    in.advance=1;
+    if(g.city.origin==Cell{}){
+        float z=-r.p.z;
+        in.jump=z>8.84f&&z<10.9f&&r.grounded;
+        in.jumpDown=z>6.55f&&z<13.f;
+        float x=2.f*ease(13.f,29.f,z);
+        in.sideways=std::clamp(.34f*(x-r.p.x),-.26f,.26f);
+    }
+    float pitch=lerp(.19f,-.28f,ease(0,10,-r.p.z));
+    if(g.city.origin.z<0)pitch=.05f;
+    in.lookY=(r.pitch-pitch)*.063f;
+    return in;
 }
 } // namespace gs

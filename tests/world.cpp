@@ -26,12 +26,12 @@ int main(){
     std::set<u64> unique;
     int count=0;
     for(int i=1;i<=4096;i++){
-        Cell a{17*i-50,(i*7)%9-5,i%77-49};
-        if(i>3800)a.y+=3000000000LL;
-        Chunk c=Planner(a,homeSeed).make();
+        Cell a{17*i-50,0,i%77-49};
+        if(i>3800)a.z+=3000000000LL;
+        Chunk c=Borough(a,homeSeed).generate();
         auto fp=fingerprint(c);
-        stable&=fp==fingerprint(Planner(a,homeSeed).make());
-        seeded&=fp!=fingerprint(Planner(a,homeSeed+1).make());
+        stable&=fp==fingerprint(Borough(a,homeSeed).generate());
+        seeded&=fp!=fingerprint(Borough(a,homeSeed+1).generate());
         unique.insert(fp);
         for(auto &v:c.shapes){
             axes&=fabsf(dot(cross(v.b.x,v.b.y),v.b.z)-1)<.0001f;
@@ -48,7 +48,7 @@ int main(){
     bool okay=true;
     size_t peak=0;
     for(int i=0;i<500;i++){
-        city.origin={17*i,5*i,-60*i};
+        city.origin={17*i,0,-60*i};
         city.refresh({12.f,0,1.f},true);
         peak=std::max(peak,city.near.size());
         okay&=city.chunks.size()<500&&city.near.size()<1024;
@@ -94,8 +94,8 @@ int main(){
     int crossings=0;
     for(int test=0;test<150;test++){
         Game game;game.restart(homeSeed+test);
-        for(int i=0;i<865;i++)game.step(rehearsal(game));
-        if(game.finished&&game.valid&&game.firstTime<7.f)crossings++;
+        for(int i=0;i<556;i++)game.step(rehearsal(game));
+        if(game.city.origin==-CZ&&game.valid&&game.r.p.y> -1.12f&&game.r.p.z<32.f&&game.r.speed()>10.f)crossings++;
         else if(test<30)printf("miss %d  result %g valid %d  %.2f %.2f %.2f   %s\n",test,game.firstTime,game.valid,game.r.p.x,game.r.p.y,game.r.p.z,label(game.r.action));
     }
     printf("%d/150 opening runs\n",crossings);

@@ -176,7 +176,9 @@ struct Foundry {
             }
             m.box(booth+Y*.9f+X*k*1.27f,{.14f,.14f,5.56f},Yellow);
             V x=deck+Z*(k*(b-1.28f))-X*1.63f;
-            arrow(m,x,X*k,-Z*k,.72f,Route);
+            m.rect(x,X*1.64f,-Z*.49f,Deep);
+            for(int j=-7;j<=7;j++)
+                m.rect(x+X*(j*.21f)+Y*.008f,X*.038f,-Z*.44f,Steel);
         }
         m.rect(deck+V{-1.74f,0,0},X*1.27f,-Z*2.28f,Slate);
         V gauge=booth-X*1.27f+Y*.335f;

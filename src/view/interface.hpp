@@ -67,25 +67,22 @@ struct Ui {
         DrawRectangleGradientV(0,int((h-106)*s),int(w*s),int(108*s),alpha(dark,0),alpha(dark,.54f));
         marker(32,35,21,paper);
         text(plain,wardName[g.ward],63,25,31,paper);
-        digits(TextFormat("S%05llu    /    %+.3lld",g.city.seed,(long long)(g.city.origin+sector(r.p)).y),64,58,13.8f,fog);
+        digits(TextFormat("S%05llu    /    %+.2lld  %+.2lld",g.city.seed,(long long)g.city.origin.x,(long long)-g.city.origin.z),64,58,13.8f,fog);
         digits("M/S",103,h-54,14.5f,paper);
         text(display,TextFormat("%02.0f",r.speed()),31,h-92,66,paper);
         for(int i=0;i<20;i++)slash(33+6.4f*i,h-32,4.4f,7,2,i<r.speed()?(r.focus>.02f?mix(i<13?paper:hot,mint,sat(r.focus*1.6f)):i<13?paper:hot):alpha(paper,.21f));
         if((!r.grounded||r.slide||r.reach.left>0)&&r.action!=Action::Float)text(plain,label(r.action),103,h-78,22,r.wall?mint:paper);
-        if(r.floating||r.gravity.live||dot(r.up,Y)<.995f){
-              const char *tag=r.floating?"LOW G":r.up.y<-.98f?"CEILING":"INDUCTION";
-              digits(tag,65,79,14.5f,mint,0,1.1f);
-          }
-          if(!g.finished||g.signal>0){
+        if(r.floating)digits("LOW G",65,79,14.5f,mint,0,1.1f);
+        if(g.trial&&(!g.finished||g.signal>0)){
             bool finish=g.finished;
-            const char* prefix=finish?g.valid?"FIRST CROSSING":"PRACTICE":g.running?"CROSSING  /  01":"FIRST CROSSING";
+            const char* prefix=finish?g.valid?"WATER TOWER":"PRACTICE":g.running?"WATER TOWER":"WATER TOWER";
             digits(prefix,w-32,30,14.5f,finish?mint:paper,1,.8f);
             auto tm=stamp(finish?g.firstTime:g.time);
             text(display,tm.c_str(),w-32,42,42,paper,1);
             if(g.best>0)digits(("PB  "+stamp(g.best)).c_str(),w-33,91,15,fog,1);
-        }else digits(TextFormat("%05.0f M",r.path),w-32,34,17,paper,1);
-        if(!g.finished){
-            V target=offset(-CZ-g.city.origin)+Y*2.82f+Z*7;
+        }
+        if(g.trial&&!g.finished){
+            V target=g.finish();
             V rel=target-lens.p;
             if(dot(rel,lens.dir)>3.f&&len2(rel)<sq(180.f)){
                 auto screen=GetWorldToScreen(target,lens.camera());
@@ -142,7 +139,7 @@ struct Ui {
             text(display,"GUTTERSKY",x-6,base+103,154,hot,0,-1.4f);
             text(display,"GUTTERSKY",x-10,base+97,154,paper,0,-1.4f);
             slash(x+1,base+260,78,5,2,hot);
-            digits("FREIGHT LINE     /     03",x+95,base+252,15.4f,paper,0,1.f);
+            digits("HEAT EXCHANGE   /   03",x+95,base+252,15.4f,paper,0,1.f);
         }else{
             marker(x,base+83,25,paper);digits("GUTTERSKY",x+42,base+85,16,paper,0,1.5f);
             text(display,"PAUSED",x-5,base+108,110,paper);
@@ -170,15 +167,15 @@ struct Ui {
     }
     void controls(const Options& opts){
         panel("Controls");
-        float y=(h-720)*.5f+177;
-        const char* tags[]={"W A S D","MOUSE","SPACE","C  /  CTRL",opts.autoRun?"PACE":"SHIFT","GRAVITY","DRAFT","R","T","F1  /  F3","F11","ESC"};
+        float y=(h-720)*.5f+166;
+        const char* tags[]={"W A S D","MOUSE","SPACE","C  /  CTRL",opts.autoRun?"PACE":"SHIFT","GRAVITY","DRAFT","R","T","F1  /  F3","F4","F11","ESC"};
         const char* desc[]={"Move at a run. Steer in the air.","Look around. Face along a wall to run across it.",
             "Jump or kick off a wall. Hold to reach for a ledge.","Slide, duck, roll on impact or keep falling to a lower deck.",
-            opts.autoRun?"Automatic sprint. Shift is unbound.":"Hold to sprint.","Follow the curve of a gravity rail.","Jump into a running fan current to rise.","Recover on the last safe surface.","Restart the first crossing.","Toggle the display or performance details.","Toggle borderless fullscreen.","Pause and release the mouse."};
-        for(int i=0;i<12;i++){
+            opts.autoRun?"Automatic sprint. Shift is unbound.":"Hold to sprint.","Follows the shape of the district, even in the air.","Jump into a running fan current to rise.","Recover on the last safe surface.","Return to the starting roof.","Toggle the display or performance details.","Start or leave the water tower time trial.","Toggle borderless fullscreen.","Pause and release the mouse."};
+        for(int i=0;i<13;i++){
             digits(tags[i],72,y+4,18,i==2||i==3?mint:fog);
             text(plain,desc[i],253,y-3,26,paper);
-            y+=37;
+            y+=35;
         }
     }
     void credits(){

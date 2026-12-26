@@ -19,7 +19,7 @@ uniform vec3 frameZ;
 uniform vec3 sky;
 uniform vec3 keyLight;
 uniform float viewTan;
-float sampleZ(vec2 p){return .052/(1.000104-texture(depths,p).r);}
+float sampleZ(vec2 p){return .052/(1.0000371-texture(depths,p).r);}
 float horizon(float dz,float size){
     return clamp(dz/(size+abs(dz)),-1.,1.)*(1.-smoothstep(size*2.5,size*12.,abs(dz)));
 }
@@ -40,7 +40,7 @@ void main(){
     vec2 drift=(n-.5)*vec2(dx.x,dy.y)*.52;
     vec3 base=texture(texture0,p).rgb;
     float d=texture(depths,p).r;
-    float z=.052/(1.000104-d);
+    float z=.052/(1.0000371-d);
     vec4 other=vec4(texture(depths,p+dx+drift).r,texture(depths,p-dx+drift).r,
                    texture(depths,p+dy+drift).r,texture(depths,p-dy+drift).r);
     vec4 gap=clamp((vec4(d)-other)/max(.000002,1.-d),vec4(-1.),vec4(1.));
@@ -55,12 +55,12 @@ void main(){
         shade+=occlusion(p,z,stepVec*.38,size*.53)+occlusion(p,z,vec2(-1.,1.)*stepVec*.38,size*.53);
         base*=1.-min(.46,shade*.162)*(1.-smoothstep(24.,60.,z));
     }
-    if(z>200.){
+    if(z>780.){
         vec3 eyeRay=normalize(frameZ+viewTan*(frameX*q.x*viewport.x/viewport.y+frameY*q.y));
         vec3 star=normalize(vec3(.58,.175,-.38));
         vec3 skyTone=mix(sky,keyLight,.46*pow(max(.0,dot(eyeRay,star)),6.));
         skyTone*=1.-.35*smoothstep(.06,.98,abs(eyeRay.y));
-        base=mix(base,skyTone,smoothstep(200.,440.,z));
+        base=mix(base,skyTone,smoothstep(780.,1210.,z));
     }
     float l=dot(base,vec3(.26,.65,.09));
     if(intensity>.1){

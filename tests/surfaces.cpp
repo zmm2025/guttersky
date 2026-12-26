@@ -49,9 +49,9 @@ int main(){
     City city;
     int clearRays=0,miss=0;
     for(int i=0;i<256;i++){
-        Cell c=i<4?Cell{}:Cell{i/32,(i%5)-2,i/16-6};
+        Cell c=i<4?Cell{}:Cell{i/24,0,i%53-29};
         city.origin=c;
-        auto &h=city.get(c);
+
         // Drop onto a sampled upper surface, then repeat from a new address.
         for(int n=0;n<13;n++){
             V p={rng.range(-18,48),rng.range(-6,21),rng.range(-67,3)};
@@ -68,27 +68,20 @@ int main(){
                 miss++;
             }
         }
-        (void)h;
+
     }
     printf("City drop tests %d, missed %d\n",clearRays,miss);
     test(clearRays>70&&miss==0,"No tunnelling on clear drops onto actual generated city roofs");
-    // A runner who leaves the upper part of the coil needs to right themself
-    // without a velocity impulse or a discontinuous camera rotation.
-    Braid guide{{},-Z,58.f,0,4.65f,2.8f,tau,121};
-    auto track=Road::helix(guide);
-    auto f=guide.section(29);
-    std::vector<Solid> segment;
-    track.pieces(f.p,8.2f,[&](Solid item){segment.push_back(item);});
-    Runner r;r.p=f.p+f.b.y*.027f;r.up=f.b.y;r.floorN=r.up;r.forward=f.b.z;
-    float worst=1;
-    bool attached=false;
-    for(int i=0;i<215;i++){
-        V old=r.up;
-        r.tick(segment,{},Input{.sideways=1},ev,tick,std::span(&guide,1));
-        attached|=r.gravity.live;
-        worst=std::min(worst,dot(old,r.up));
+    // Overhead streets still attract a runner who walks off a ledge.
+    // Their frame has the opposite orientation to the starting district.
+    Cell overhead{0,0,-22};
+    city.reset(homeSeed,overhead);
+    Runner r;r.p={38,-6,0};r.grounded=false;
+    V worldDown=Fold::frame({},overhead).b*(-Fold::normal(overhead,r.p));
+    for(int j=0;j<168&&!r.grounded;j++){
+        city.refresh(r.p);
+        r.tick(city.near,city.fields,{},ev,tick,Fold::normal(overhead,r.p));
     }
-    printf("Exit %.5f, maximum change %.2f degrees per step\n",r.up.y,acosf(worst)/rad);
-    test(attached&&!r.gravity.live&&r.up.y>.999f&&worst>.998f,"Recover to vertical after stepping off a ceiling");
+    test(worldDown.y>.999f&&r.grounded&&fabsf(r.p.y+16.f)<.01f,"A runner who falls over an inverted street lands on its pavement");
     return failures;
 }

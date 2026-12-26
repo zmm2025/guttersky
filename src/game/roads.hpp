@@ -9,36 +9,6 @@ struct Section {
     Basis b{};
     V point(float dx,float dy)const{return p+b.x*dx+b.y*dy;}
 };
-struct Braid {
-    V start,dir;
-    float extent,rise,radius,half,turn;
-    u64 id;
-    Section section(float m)const{
-        float x=sat(m/extent);
-        float theta=turn*smooth(x);
-        float rate=turn*6*x*(1.f-x)/extent;
-        V u=rotate(Y,dir,theta);
-        V c=start+dir*m+(Y-u)*radius+Y*(rise*smooth(x));
-        V tangent=dir+cross(u,dir)*(radius*rate)+Y*(rise*6*x*(1-x)/extent);
-        return {c,Basis::along(tangent,u)};
-    }
-    float closest(V p)const{
-        float s=dot(p-start,dir);
-        if(s<-6||s>extent+6)return s;
-        for(int i=0;i<4;i++){
-            auto f=section(s);
-            float next=dot(p-f.p,f.b.z)*dot(f.b.z,dir);
-            s+=next;
-            if(fabsf(next)<.0006f)break;
-        }
-        return s;
-    }
-    bool near(V p,float margin)const{
-        V d=p-start;
-        return len2(reject(d,dir))<sq(2*radius+half+fabsf(rise)+margin)
-            &&dot(d,dir)>-margin&&dot(d,dir)<extent+margin;
-    }
-};
 struct Road {
     std::vector<Section> points;
     float half=2,thick=1;
@@ -65,13 +35,6 @@ struct Road {
         }
         path.finish();return path;
     }
-    static Road helix(const Braid& drum){
-        Road path;
-        path.half=drum.half;path.thick=.83f;path.kind=Kind::Coil;
-        int count=std::max(56,int(drum.extent*1.25f));
-        for(int k=0;k<=count;k++)path.points.push_back(drum.section(k*drum.extent/count));
-        path.finish();return path;
-    }
     template<class T>void walls(int i,T output)const{
         auto &a=points[i],&b=points[i+1];
         V am=a.point(-half,0),ap=a.point(half,0),bm=b.point(-half,0),bp=b.point(half,0);
@@ -79,7 +42,7 @@ struct Road {
         V e=b.point(-half,-thick),f=b.point(half,-thick);
         // A twisted quad divided down a single diagonal forms a ridge.
         // Narrow strips keep the foot contact close to the ruled surface.
-        int lanes=kind==Kind::Coil?5:1;
+        int lanes=dot(a.b.x,b.b.x)<.998f&&half>1.5f?3:1;
         for(int j=0;j<lanes;j++){
             float u=float(j)/lanes,v=float(j+1)/lanes;
             output(lerp(am,ap,u),lerp(bm,bp,u),lerp(bm,bp,v),lerp(am,ap,v),0);
@@ -99,6 +62,8 @@ struct Road {
         for(int i=0;i+1<int(points.size());i++){
             V a=points[i].p,b=points[i+1].p;
             if(len2((a+b)*.5f-p)>sq(margin+half+thick+len(a-b)*.5f))continue;
+            if(fabsf(dot(p-.5f*(a+b),points[i].b.z))>margin+len(a-b)+thick+
+                       half*fabsf(dot(points[i+1].b.x,points[i].b.z)))continue;
             walls(i,[&](V a,V b,V c,V d,int){
                 emit(Solid::face(a,b,c,kind,marks));emit(Solid::face(c,d,a,kind,marks));
             });

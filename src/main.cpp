@@ -91,6 +91,11 @@ struct App {
             if(cap.take=="help")screen=Screen::Help;
             if(cap.take=="settings")screen=Screen::Settings;
             if(cap.take=="pause"){screen=Screen::Pause;active=true;cursorTest=true;}
+            if(cap.take=="avenue"||cap.take=="overpass"){
+                game.r.p={38.f,-16.f,0};
+                game.r.pitch=.32f;game.city.refresh(game.r.p,true);
+                pose=previous=game.r;
+            }
             if(cap.take=="down"||cap.take=="legs")game.r.pitch=previous.pitch=pose.pitch=-1.465f;
             if(cap.photo){
                 photo=true;view={cap.camera,norm(cap.target-cap.camera,-Z),Y,66};
@@ -165,6 +170,7 @@ struct App {
         if(!IsWindowFocused()||IsKeyPressed(KEY_ESCAPE)){change(Screen::Pause);return;}
         if(IsKeyPressed(KEY_F3))opts.debug=!opts.debug;
         if(IsKeyPressed(KEY_F1))opts.hud=!opts.hud;
+        if(IsKeyPressed(KEY_F4))game.race();
         if(IsKeyPressed(KEY_T))game.reset(true);
         if(IsKeyPressed(KEY_R))game.reset();
         if(IsKeyPressed(KEY_F2)){game.restart(10000+hash64(game.city.seed)%90000);draw.prime=true;}
@@ -193,15 +199,18 @@ struct App {
             while(accumulator+1e-8>=tick){
                 Input in=queued;
                 if(cap.test){
-                    if(cap.take=="pump")in=pumpRun(game);
-                    else if(cap.take=="shaft")in=shaftRun(game);
-                    else if(cap.take=="coil")in=inversion(game);
+                    if(cap.take=="avenue"||cap.take=="overpass"){
+                        in.advance=1;
+                        in.lookY=(game.r.pitch-(.31f+.235f*sinf(float(game.time)*.278f)))*.027f;
+                    }
                     else if(cap.take=="freight")in=freightRun(game);
                     else if(cap.take=="down")in={};
                     else {in=rehearsal(game);if(cap.take=="legs")in.lookY=0;}
                 }
                 previous=game.r;
+                Cell old=game.city.origin;
                 game.step(in);
+                if(old!=game.city.origin)previous.rebase(Fold::frame(game.city.origin,old));
                 queued.jump=false;
                 accumulator-=tick;
             }
@@ -214,8 +223,8 @@ struct App {
         if(photo)return view;
         if(!active&&screen!=Screen::Play){
             float a=.097f*time;
-            return {{-3.3f+1.1f*sinf(a),9.5f+1.15f*sinf(a*.72f),-76.9f+cosf(a)*1.5f},
-                norm(V{.53f+.07f*sinf(a*.77f),-.24f+.045f*sinf(a),-1.f}),Y,65};
+            return {{-3.85f+2.1f*sinf(a),9.8f+1.42f*sinf(a*.72f),4.9f+cosf(a)*2.5f},
+                norm(V{-.016f+.05f*sinf(a*.77f),.392f+.07f*sinf(a),-1.f}),Y,67};
         }
         return eyes(pose,opts.fov,opts.motion);
     }
@@ -273,7 +282,7 @@ inline int run(Capture &cap,Bundle& files){
             std::printf("CPU+present p50 %.3f p95 %.3f p99 %.3f ms\n",timings[timings.size()/2],
                 timings[timings.size()*95/100],timings[timings.size()*99/100]);
         }
-        if(!cap.photo&&cap.take=="run"&&cap.frames>=cap.fps*7&&!g.finished)return 7;
+        if(!cap.photo&&cap.take=="run"&&cap.frames>=cap.fps*5&&g.r.path<40)return 7;
     }else{
         EnableCursor();saveOptions(app.opts,app.game);
     }
@@ -288,9 +297,9 @@ int main(int argc,char** argv){
     if(!files.open(executablePath(argv[0]))){std::fprintf(stderr,"Missing embedded game data.\n");return 2;}
     if(cap.check){
         Game g;g.restart(cap.seed);
-        for(int i=0;i<840;i++)g.step(rehearsal(g));
-        printf("Files %i, crossing %.3f, position %.1f, %.1f, %.1f\n",files.count(),g.firstTime,g.r.p.x,g.r.p.y,g.r.p.z);
-        return g.finished&&files.count()>37?0:4;
+        for(int i=0;i<556;i++)g.step(rehearsal(g));
+        printf("Files %i, distance %.3f, position %.1f, %.1f, %.1f\n",files.count(),g.r.path,g.r.p.x,g.r.p.y,g.r.p.z);
+        return g.r.path>43&&g.city.origin.z==-1&&files.count()>37?0:4;
     }
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(cap.test?(FLAG_WINDOW_HIDDEN|FLAG_WINDOW_UNFOCUSED|FLAG_WINDOW_ALWAYS_RUN):

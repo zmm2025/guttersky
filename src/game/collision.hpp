@@ -1,12 +1,12 @@
 #pragma once
-#include "math.hpp"
+#include "fold.hpp"
 #include <span>
 
 namespace gs {
 
 enum class Kind : u8 {
     Concrete, Plate, Grate, Wall, Gate, Vault, Hull, Pipe, Carrier, Signal, Floor,
-    Road, Bend, Coil, Tank, Housing, Workshop, Parapet, Vent, Curb, Rail, Hatch, Stair, Duct, Support, Load, Counter, Lamp, Store, Awning, Cabin, Power
+    Road, Bend, Tank, Housing, Workshop, Parapet, Vent, Curb, Rail, Hatch, Stair, Duct, Support, Load, Counter, Lamp, Store, Awning, Cabin, Power, Shopfront, Poster, Girder, Masonry, Glazing, Cornice, Atrium
 };
 struct Solid {
     V c, r; // Oriented box centre and half extents.
@@ -36,14 +36,25 @@ struct Solid {
         return s;
     }
     V point(V q) const{return c+b*q;}
+    Solid placed(Frame3 frame)const{
+        Solid t=*this;
+        t.c=frame.point(c);
+        t.b=frame.b*b;
+        t.bound=abs3(frame.b.x)*bound.x+abs3(frame.b.y)*bound.y+abs3(frame.b.z)*bound.z;
+        t.speed=frame.b*speed;
+        t.angular=frame.b*angular;
+        if(stairs())t.localUp=frame.b*localUp;
+        return t;
+    }
+    V localUp=Y;
     V velocityAt(V q)const{return speed+cross(angular,q-c);}
     bool stairs()const{return kind==Kind::Stair&&(key&(1u<<25));}
     int risers()const{return std::max(1,int(key&255u));}
     V treadAt(V p)const{
         if(!stairs())return p;
         float t=sat((dot(p-c,b.z)+r.z)/(2*r.z));
-        float unit=b.z.y*2*r.z/risers();
-        return p+Y*(unit*(std::min(risers()-1,int(t*risers()))+.5f-t*risers()));
+        float unit=dot(b.z,localUp)*2*r.z/risers();
+        return p+localUp*(unit*(std::min(risers()-1,int(t*risers()))+.5f-t*risers()));
     }
     bool near(V p,float margin) const{
         V d=abs3(p-c)-bound;

@@ -7,52 +7,49 @@ void expect(bool ok,const char* msg){
     failed+=!ok;
 }
 int main(){
-    int turns=0,done=0,ceiling=0,drop=0;
-    float minAxis=1.f,peakPace=0,miss=0;
     Events ev;
-    for(float length:{52.f,60.f,68.f})for(float spin:{-tau,tau}){
-        Braid guide{{0,0,0},-Z,length,0,4.75f,2.95f,spin,121};
-        auto track=Road::helix(guide);
-        std::vector<Solid> surface;
-        surface.emplace_back(V{0,-1,6.f},V{12,2,12});
-        surface.emplace_back(V{0,-1,-length-6.f},V{12,2,12});
-        track.pieces({},110.f,[&](Solid s){surface.push_back(s);});
-        for(int d:{1,-1})for(bool slow:{false,true})for(bool hop:{false,true})for(float lane:{-1.8f,0.f,1.8f}){
-            ++turns;
-            Runner r;
-            r.p={lane,.002f,d>0?4.f:-length-4.f};
-            r.forward=-Z*float(d);
-            bool inverted=false,airborne=false,unexpected=false,jumped=false;
-            V sample{1.e5f,0,0};
-            std::vector<Solid> local;
-            for(int step=0;step<1680;step++){
-                if(len2(sample-r.p)>sq(1.5f)){
-                    sample=r.p;local.clear();
-                    for(auto &s:surface)if(s.near(sample,5.5f))local.push_back(s);
-                }
-                V u=r.up;
-                float m=guide.closest(r.p);
-                bool jump=hop&&!jumped&&r.up.y<-.92f;
-                Input in{.advance=1,.jump=jump,.walk=slow};
-                jumped|=jump;
-                r.tick(local,{},in,ev,tick,std::span(&guide,1));
-                if(r.up.y<-.985f)inverted=true;
-                if(r.up.y<-.7f&&!r.grounded&&jumped)airborne=true;
-                if(!r.grounded&&!jumped)unexpected=true;
-                minAxis=std::min(minAxis,dot(u,r.up));
-                peakPace=std::max(peakPace,r.speed());
-                if(r.gravity.live&&!hop)miss=std::max(miss,fabsf(dot(r.p-guide.section(m).p,r.up)));
-                if(d>0?r.p.z<-length-1:r.p.z>1)break;
-                if(r.p.y< -2.f)break;
-            }
-            bool ok=(d>0?r.p.z<-length-1:r.p.z>1)&&r.up.y>.999f&&inverted&&r.grounded;
-            if(!ok&&turns-done<7)printf("len %.0f d%d slow%d hop%d x%.1f p%.2f %.2f %.2f up%.2f g%d v%.2f\n",length,d,slow,hop,lane,r.p.x,r.p.y,r.p.z,r.up.y,r.grounded,r.speed());
-            done+=ok;ceiling+=inverted&&(!hop||airborne);drop+=unexpected;
+    int total=0,ok=0;
+    float largest=0,minCos=1,peak=0;
+    for(int id=0;id<Fold::repeat;id++)for(float side:{-1.f,1.f})for(int sign:{1,-1})for(bool walk:{true,false}){
+        Game g;g.restart(homeSeed);
+        Cell origin={0,0,-id};
+        g.city.reset(homeSeed,origin);
+        Runner &r=g.r;
+        int front=sign;
+        float z=sign*(Fold::side(origin,sign,-16.f)-4.87f);
+        r.p={40+side*2.f,-13,z};
+        g.city.refresh(r.p,true);
+        r.up=Fold::normal(origin,r.p);
+        auto under=ray(r.p,-Y,6,g.city.near);
+        if(!under){total++;continue;}
+        r.p=under.point+Y*.001f;
+        r.floorN=under.normal;
+        r.forward=norm(reject(Z*sign,r.up));
+        r.v=norm(reject(Z*sign,r.floorN))*(walk?6.21f:11.9f);
+        bool flight=false,landed=false,midair=false;
+        V external=g.reference().b*r.up;
+        for(int i=0;i<262;i++){
+            Input control;
+            control.walk=walk;control.advance=1;
+            control.jump=i==(walk?53:22);
+            Cell c=g.city.origin;
+            V was=r.p;
+            g.step(control);
+            V up=g.reference().b*r.up;
+            flight|=!r.grounded;
+            if(c.z!=g.city.origin.z&&flight&&!r.grounded)midair=true;
+            if(flight&&r.grounded)landed=true;
+            minCos=std::min(minCos,dot(external,up));external=up;
+            peak=std::max(peak,r.speed());
+            largest=std::max(largest,len(Fold::frame(c,g.city.origin).point(r.p)-was));
         }
+        bool match=g.city.origin==origin+Cell{side>0?1:0,0,front}&&g.valid&&flight&&midair&&landed&&r.grounded;
+        if(!match&&total-ok<4)printf("miss %d dir%d walk%d flight%d mid%d landed%d pos %.2f %.2f %.2f\n",id,sign,walk,flight,midair,landed,r.p.x,r.p.y,r.p.z);
+        ok+=match;total++;
     }
-    printf("exits %d/%d  inverted %d  drop %d  worst step %.3f deg  top %.3f  normal error %.3f\n",done,turns,ceiling,drop,acosf(minAxis)/rad,peakPace,miss);
-    expect(done==turns&&ceiling==turns,"Full turns in both directions including inverted jumps");
-    expect(drop==0&&minAxis>.999f&&peakPace<13,"Continuous support, orientation and speed");
+    printf("Jumps through street seams %d/%d, largest step %.5f, tilt %.4f degrees, top %.3f\n",ok,total,largest,acosf(minCos)/rad,peak);
+    expect(ok==total,"Both directions, walking and sprinting through a full folded district");
+    expect(minCos>.9999f&&largest<.17f&&peak<13.f,"No placement discontinuity or unearned velocity at a boundary");
     Runner r;r.p={0,.001f,0};
     std::vector<Solid> pad{{{0,-.4f,0},{8,.8f,8}}};
     std::vector<Field> air{{{},2.6f,44,0}};
