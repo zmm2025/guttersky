@@ -82,6 +82,7 @@ struct Anatomy {
         m.bar(p+x*.06f*side+up*.038f-dir*.064f,p+x*.06f*side+up*.053f+dir*.081f,.012f,.012f,Route);
     }
     void draw(const Runner& r,Scene scene,float clock,float motion){
+        const auto first=m.data.size();
         V x=r.right(),y=r.up,f=r.forward;
         float run=r.runTime,fly=r.airPose,duck=r.compression;
         float sliding=r.slide||r.roll>0?duck:duck*.38f;
@@ -166,7 +167,16 @@ struct Anatomy {
             sleeve(shoulder,elbow,wrist,side);
             hand(wrist,palmDir,palmBack,side,open);
         }
-        (void)motion;
+        if(r.gravity.left>0){
+            // Transform limbs around the same moving eye pivot as the camera.
+            V eye=r.p+y*(r.eye+r.recoil*motion);
+            V turn=eye+r.gravity.eyeOffset*r.gravity.blend();
+            for(size_t i=first;i<m.data.size();i++){
+                auto &v=m.data[i];
+                v.pos=turn+r.gravity.view(v.pos-eye);
+                v.normal=r.gravity.view(v.normal);
+            }
+        }
     }
 };
 } // namespace gs

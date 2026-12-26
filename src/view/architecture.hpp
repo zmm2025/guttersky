@@ -1,5 +1,5 @@
 #pragma once
-#include "geometry.hpp"
+#include "landmarks.hpp"
 namespace gs {
 // Stencils are built in the plane of each surface, including skewed ramps.
 inline void numeral(Batch &m,V p,V u,V v,float h,int digit,Ink ink){
@@ -30,6 +30,19 @@ struct Architecture {
         Ink surface=s.kind==Kind::Grate?Grating:s.kind==Kind::Concrete?Stone:Metal;
         m.box(s.c,s.r*2,surface,s.b,rng.range(.91f,1.06f));
         if(lod>1)return;
+        if(s.key&Reverse){
+            V p=s.c-v*(b+.015f);
+            for(float sign:{1.f,-1.f}){
+                m.rect(p+u*(sign*(a-.45f)),u*.21f,w*c,Ice);
+                m.rect(p+u*(sign*(a-.98f)),u*.091f,w*c,Carbon);
+            }
+            int n=std::max(1,int(c/2.7f));
+            for(int j=0;j<n;j++){
+                V q=p+w*(2*c*(j+.5f)/n-c);
+                m.band(q,u,w,1.05f,.08f,Carbon,24);
+                m.band(q-v*.006f,u,w,.86f,.13f,Ice,26,1.f,4.4f);
+            }
+        }
         bool width=a>1.5f;
         for(float k:{-1.f,1.f}){
             V p=top+u*(k*(a-.145f));
@@ -66,7 +79,11 @@ struct Architecture {
                 }
             }
             if(i%2==1){
-                m.box(top+w*t-v*(2*b+.15f),{2*a+.15f,.39f,.47f},Deep,s.b);
+                if(s.key&Reverse){
+                    m.rect(top+w*t-v*(2*b+.008f),u*(a-.12f),w*.076f,Slate);
+                }else{
+                    m.box(top+w*t-v*(2*b+.061f),{2*a+.15f,.15f,.47f},Deep,s.b);
+                }
             }
         }
         if(c>4.5f && a>2.f&&!(s.key&Station)){
@@ -83,6 +100,16 @@ struct Architecture {
     }
     void tower(const Solid &s){
         float a=s.r.x,b=s.r.y,c=s.r.z;
+        if(s.key&Pylon){
+            m.box(s.c,s.r*2,Stone,s.b);
+            if(lod<2)for(float k:{-1.f,1.f}){
+                m.box(s.c+s.b.y*(b-.86f)*k,{2*a+.55f,1.7f,2*c+.55f},Deep,s.b);
+                m.box(s.c+s.b.y*(b-1.52f)*k,{2*a+.62f,.16f,2*c+.62f},Yellow,s.b);
+                for(float j:{-1.f,1.f})
+                    m.box(s.c+s.b.z*(k*c)+s.b.x*(j*a*.76f),{.18f,b*2,.16f},Slate,s.b);
+            }
+            return;
+        }
         if(std::min(a,c)<.36f){
             m.box(s.c,s.r*2,Deep,s.b);
             m.box(s.c+s.b.y*(b*.12f),{2*a+.025f,.18f,2*c+.035f},Route,s.b);
@@ -170,10 +197,11 @@ struct Architecture {
             for(float k:{-1.f,1.f}){
                 V plane=s.c+u*((a+.01f)*k);
                 V dir=-k*w;
-                m.rect(plane+v*(b*.02f),dir*c,v*(b*.14f),Route);
+                m.rect(plane+v*(b*.02f),dir*c,v*(b*.14f),s.key&Reverse?Ice:Route);
                 for(int j=-2;j<=2;j++){
                     V q=plane+w*(c*j*.34f)+u*(k*.006f);
-                    arrow(m,q,-v,dir,.36f,China);
+                    if(s.key&Reverse)arrow(m,q,dir,v,.67f,Carbon);
+                    else arrow(m,q,-v,dir,.36f,China);
                 }
                 m.box(s.c+v*(b*k),{2*a+.25f,.18f,2*c},Deep,s.b);
             }
@@ -250,6 +278,8 @@ struct Architecture {
             }
         }
         for(auto f:ch.fields)lift(f);
+        for(const Site& s:ch.sites)if(lod<2||(s.type==Monument::Turbine&&s.size>10))
+            Landmark(m,s,lod).bake();
         rig(ch);
         if(ch.id==Cell{} && lod<2){
             // A painted apron at the first gap. It stays readable without the HUD.
@@ -259,6 +289,7 @@ struct Architecture {
                 V p={-6.484f,4.18f,-9.f-1.68f*j};
                 numeral(m,p,-Z,Y,2.07f,j?9:0,China);
             }
+            for(int i=0;i<3;i++)arrow(m,V{-3.88f-1.21f*i,.084f,.63f},Z,-X,.71f,Ice);
             m.rect({-6.481f,5.55f,-10},-Z*2.9f,Y*.07f,Yellow);
             for(float side:{1.f,-1.f}){
                 V p={3.42f*side,.006f,-14.84f};

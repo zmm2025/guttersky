@@ -10,7 +10,7 @@ struct Options {
 };
 struct Anchor {
     Cell cell{};
-    V at{0,.015f,3.5f},dir=-Z;
+    V at{0,.015f,3.5f},dir=-Z,up=Y;
 };
 struct Game {
     City city;
@@ -21,12 +21,13 @@ struct Game {
     float clock=0,resetFlash=0,signal=0,delta=0;
     double time=0,firstTime=0,best=0;
     int ward=0,visits=0;
+    float chamber=0,sense=0;
     bool running=false,finished=false,valid=true;
     void restart(u64 seed){
         double pb=city.seed==seed?best:0;
         city.reset(seed);
         safe=Anchor{};r=Runner{};r.p=safe.at;checkpoint={};clock=0;signal=0;
-        time=0;firstTime=0;visits=0;ward=0;running=false;finished=false;valid=true;best=pb;
+        time=0;firstTime=0;chamber=0;sense=0;visits=0;ward=0;running=false;finished=false;valid=true;best=pb;
         city.refresh(r.p,true);
     }
     void reset(bool full=false){
@@ -34,18 +35,18 @@ struct Game {
         else{
             if(!finished)valid=false;
             city.origin=safe.cell;double path=r.path;float peak=r.best;
-            r=Runner{};r.p=safe.at;r.forward=safe.dir;r.path=path;r.best=peak;
+            r=Runner{};r.p=safe.at;r.forward=safe.dir;r.up=safe.up;r.floorN=safe.up;r.path=path;r.best=peak;
             city.refresh(r.p,true);
         }
         resetFlash=1;events.emit(Cue::Reset);
     }
     void step(Input input){
         V before=r.p;
-        if(!running&&(input.jump||input.advance!=0||input.sideways!=0))running=true;
+        if(!running&&(input.flip||input.jump||input.advance!=0||input.sideways!=0))running=true;
         clock+=tick;resetFlash=std::max(0.f,resetFlash-tick*3.4f);signal=std::max(0.f,signal-tick);
         if(running)time+=tick;
         city.refresh(before);
-        r.tick(city.near,city.fields,input,events);
+        r.tick(city.near,city.fields,input,events,tick,city.targets);
         if(len2(r.p)>sq(245.f)){
             Cell shift=sector(r.p);r.shift(offset(shift));city.origin=city.origin+shift;
             city.refresh(r.p,true);
@@ -59,16 +60,26 @@ struct Game {
             if(valid&&(best<=0||time<best))best=time;
             events.emit(Cue::Finish);signal=4.5f;
         }
-        if(r.grounded&&cell!=checkpoint&&len2(away)<sq(6.3f)&&fabsf(away.y)<1.6f){
+        if(r.grounded&&dot(r.up,Y)>.99f&&cell!=checkpoint&&len2(away)<sq(6.3f)&&fabsf(away.y)<1.6f){
             checkpoint=cell;visits++;safe={cell,hubOffset(cell,city.seed)+Y*.1f,r.forward};
             if(signal<=0){signal=1.84f;events.emit(Cue::Check);}
         }else if(r.grounded&&r.speed()>=1.f&&r.h>1.55f&&r.reach.left<=0&&!r.slide && r.roll<=0){
-            if(r.groundKind==Kind::Concrete||r.groundKind==Kind::Plate||r.groundKind==Kind::Floor){
+            if(r.groundKind!=Kind::Gate&&r.groundKind!=Kind::Carrier&&r.groundKind!=Kind::Vault){
                 V test=r.p+r.forward*1.3f;
-                auto solid=ray(test+Y*.51f,-Y,1.04f,city.near);
-                if(solid&&dot(solid.normal,Y)>.8f&&clear(r.p+Y*.056f,Y,height,radius,city.near))
-                    safe={city.origin,r.p+Y*.045f,r.forward};
+                auto solid=ray(test+r.up*.51f,-r.up,1.04f,city.near);
+                if(solid&&dot(solid.normal,r.up)>.8f&&clear(r.p+r.up*.056f,r.up,height,radius,city.near))
+                    safe={city.origin,r.p+r.up*.045f,r.forward,r.up};
             }
+        }
+        sense-=tick;
+        if(sense<=0){
+            sense=.104f;chamber=0;
+            V head=r.p+r.up*std::min(1.5f,r.h-.12f);
+            for(V axis:{Y,-Y,X,-X,Z,-Z}){
+                auto ear=ray(head,axis,16,city.targets);
+                if(ear)chamber+=ease(16,1,ear.t)*.29f;
+            }
+            chamber=sat(chamber-.16f);
         }
         if(r.dropMeter>31.f&&!input.duck)reset();
         if(r.dropMeter>180.f)reset();
@@ -76,16 +87,26 @@ struct Game {
     const char *hint()const{
         Cell here=city.origin+sector(r.p);
         V at=r.p+offset(city.origin);
-        if(r.wall)return "SPACE    Kick off the wall";
+        if(r.gravity.left>0)return "";
+        if(r.gravity.denied>0)return "Aim at a wall or ceiling within 19 m";
+        if(r.wall)return "SPACE    Kick off      Q    Bind";
+        if(dot(r.up,Y)<.99f){
+            if(r.gravity.range>0&&dot(r.gravity.surface,Y)<.5f)return "Q    Bind again       E    Return upright";
+            return "E    Return upright";
+        }
+        if(r.floating&&dot(r.v,r.up)<-10)return "Hold C or CTRL    Roll on landing";
+        if(r.floating)return r.grounded?"SPACE    Long jump":"Glide through the field";
+        if(!finished&&at.x<-7.f&&at.x>-17.5f&&at.z>-14&&at.z<4)
+            return r.gravity.range>0?"Q or RMB    Bind to wall":"Aim at the cyan band";
+        if(r.gravity.range>0&&r.gravity.range<17.f&&(finished||fabsf(at.x)>3.6f||r.pitch>.36f))return "Q    Bind to surface";
         if(r.dropMeter>6)return "R    Recover      Hold C    Drop a level";
-        if(r.floating&&!r.grounded)return "Low gravity    /    Extend your jump";
         for(auto &f:city.fields){
             float y=r.p.y-f.at.y;
             if(f.type==0&&len2(reject(r.p-f.at,Y))<sq(f.radius)&&fabsf(y)<1.6f)return "SPACE    Ride the updraft";
         }
         if(!finished&&here.y==0&&here.x==0&&fabsf(at.x)<5&&at.z<9.f){
             float pos=-at.z;
-            if(pos<4.f)return "W A S D    Run      MOUSE    Look";
+            if(pos<4.f)return "W A S D    Run     /     Left for gravity practice";
             if(pos<18.8f)return r.grounded?"SPACE    Jump the gap":"SPACE    Air step";
             if(pos<23.2f)return "Keep running to vault";
             if(pos<34.5f)return "Hold C or CTRL    Slide under";

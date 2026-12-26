@@ -71,8 +71,12 @@ struct Ui {
         digits("M/S",103,h-54,14.5f,paper);
         text(display,TextFormat("%02.0f",r.speed()),31,h-92,66,paper);
         for(int i=0;i<20;i++)slash(33+6.4f*i,h-32,4.4f,7,2,i<r.speed()?(i<13?paper:hot):alpha(paper,.21f));
-        if(!r.grounded||r.slide||r.reach.left>0)text(plain,label(r.action),103,h-78,22,r.wall?mint:paper);
-        if(!g.finished||g.signal>0){
+        if((!r.grounded||r.slide||r.reach.left>0)&&r.action!=Action::Float)text(plain,label(r.action),103,h-78,22,r.wall?mint:paper);
+        if(r.floating||r.gravity.left>0||dot(r.up,Y)<.995f){
+              const char *tag=r.gravity.left>0?"TRANSFER":r.floating?"LOW G":r.up.y<-.98f?"CEILING":"BOUND";
+              digits(tag,65,79,14.5f,mint,0,1.1f);
+          }
+          if(!g.finished||g.signal>0){
             bool finish=g.finished;
             const char* prefix=finish?g.valid?"FIRST CROSSING":"PRACTICE":g.running?"CROSSING  /  01":"FIRST CROSSING";
             digits(prefix,w-32,30,14.5f,finish?mint:paper,1,.8f);
@@ -98,6 +102,13 @@ struct Ui {
         }
         DrawCircleV({c*s,mid*s},3.f*s,alpha(dark,.61f));DrawCircleV({c*s,mid*s},1.7f*s,paper);
         if(!r.grounded&&r.airStep)box(c-5,mid+7,10,1.5f,mint);
+        if(r.gravity.range>0&&r.gravity.left<=0){
+            for(float k:{-1.f,1.f}){
+                box(c+10*k-1,mid-5,2,10,mint);
+                box(c+(k<0?-11:7),mid-6,4,1.5f,mint);
+                box(c+(k<0?-11:7),mid+5,4,1.5f,mint);
+            }
+        }
         if(settings.hints){
             const char* hint=g.hint();
             if(*hint){
@@ -134,7 +145,7 @@ struct Ui {
             text(display,"GUTTERSKY",x-6,base+103,154,hot,0,-1.4f);
             text(display,"GUTTERSKY",x-10,base+97,154,paper,0,-1.4f);
             slash(x+1,base+260,78,5,2,hot);
-            digits("MOVEMENT STUDY     01",x+95,base+252,15.4f,paper,0,1.f);
+            digits("INVERSION     /     02",x+95,base+252,15.4f,paper,0,1.f);
         }else{
             marker(x,base+83,25,paper);digits("GUTTERSKY",x+42,base+85,16,paper,0,1.5f);
             text(display,"PAUSED",x-5,base+108,110,paper);
@@ -163,21 +174,21 @@ struct Ui {
     void controls(){
         panel("Controls");
         float y=(h-720)*.5f+177;
-        const char* tags[]={"W A S D","MOUSE","SPACE","C  /  CTRL","SHIFT","R","T","F1  /  F3","F11" ,"ESC"};
+        const char* tags[]={"W A S D","MOUSE","SPACE","C  /  CTRL","SHIFT","Q  /  RMB","E","R","T","F1  /  F3","F11","ESC"};
         const char* desc[]={"Move at a run. Steer in the air.","Look around. Face along a wall to run across it.",
             "Jump, kick off a wall or air step. Hold to catch a ledge.","Slide, duck, roll on impact or keep falling to a lower deck.",
-            "Walk for fine adjustments.","Recover on the last safe surface.","Restart the first crossing.","Toggle prompts or performance display.","Toggle borderless fullscreen.","Pause and release the mouse."};
-        for(int i=0;i<10;i++){
+            "Walk for fine adjustments.","Bind gravity to the surface in your sights within 19 m.","Return to the original gravity.","Recover on the last safe surface.","Restart the first crossing.","Toggle prompts or performance display.","Toggle borderless fullscreen.","Pause and release the mouse."};
+        for(int i=0;i<12;i++){
             digits(tags[i],72,y+4,18,i==2||i==3?mint:fog);
             text(plain,desc[i],253,y-3,26,paper);
-            y+=43;
+            y+=37;
         }
     }
     void credits(){
         panel("Credits");
         float y=(h-720)*.5f+189;
         const char* row[]={"ORIGINAL CONCEPT","DIRECTION","ENGINE","TYPE","MUSIC"};
-        const char* val[]={"Armaan","Zain","Custom C++  /  raylib","Barlow Condensed  /  IBM Plex Mono","Wakes  /  Windcut"};
+        const char* val[]={"Armaan","Zain","Custom C++  /  raylib","Barlow Condensed  /  IBM Plex Mono","Wakes  /  Windcut  /  Undertow  /  Press  /  Turbine"};
         for(int i=0;i<5;i++){
             digits(row[i],72,y+6,16.5f,mint,0,.5f);
             text(plain,val[i],302,y-5,32,paper);y+=62;
