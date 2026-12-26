@@ -9,7 +9,7 @@ uniform float time;
 uniform float rush;
 uniform float impact;
 uniform float power;
-uniform float active;
+uniform float menuFade;
 uniform float intensity;
 float grain(vec2 p){
     return fract(52.982*fract(.06711056*p.x+.00583715*p.y));
@@ -56,6 +56,6 @@ void main(){
     }
     base+=vec3(.97,.235,.08)*impact*t*.18;
     base+=vec3(.12,.7,.82)*power*t*.32;
-    base=mix(base,vec3(.025,.045,.093),active);
+    base=mix(base,vec3(.025,.045,.093),menuFade);
     finalColor=vec4(base,1.);
 }

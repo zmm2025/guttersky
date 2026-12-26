@@ -55,7 +55,8 @@ struct Planner {
             box({1.94f*s,.85f,-33.4f},{.34f,2.1f,1.8f},Kind::Hull);
         box({-1.33f,.65f,-46.2f},{.76f,6.3f,19.8f},Kind::Wall,Climb|Rail);
         plank({0,-.55f,-53.2f},{0,-.55f,-64.f},6.7f,1.1f,Kind::Grate,Lane|Lip);
-        plank({0,-.55f,-64},{0,0,-75.f},6.7f,.9f);
+        plank({0,-.55f,-64},{0,.013f,-70.f},6.7f,.9f);
+        plank({0,.013f,-70.f},{0,.018f,-75.f},6.7f,.9f);
         plank({2.1f,-.15f,-36.f},{6.7f,-1.9f,-44.8f},2.6f,.5f,Kind::Grate,Side);
         plank({6.7f,-1.9f,-44.7f},{5.4f,-1.9f,-52.4f},2.6f,.42f,Kind::Grate,Side);
         plank({5.4f,-1.9f,-52.3f},{1.7f,-.55f,-57.2f},2.6f,.5f,Kind::Grate,Side);
