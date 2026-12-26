@@ -5,6 +5,7 @@
 #include "air.hpp"
 #include "depth.hpp"
 #include "tile.hpp"
+#include "tile_storage.hpp"
 #include "platform/files.hpp"
 #include "game/runner.hpp"
 #define RAYMATH_DISABLE_CPP_OPERATORS
@@ -151,15 +152,18 @@ struct Program {
     ~Program(){if(program.id)UnloadShader(program);}
 };
 struct Tile {
-    MeshBuffer mesh;
+    TileStorage::Mesh mesh;
     std::vector<Site> rotors;
     int lod=4;
     V center{},half{};
-    void upload(const TileGeometry& geometry,int detail){
+    void publish(const TileGeometry& geometry,int detail){
         lod=detail;
         center=geometry.center;half=geometry.half;
         rotors=geometry.rotors;
-        mesh.upload(geometry.mesh);
+    }
+    void upload(const TileGeometry& geometry,int detail,TileStorage& store){
+        store.upload(mesh,geometry.mesh);
+        publish(geometry,detail);
     }
     bool visible(Frame3 pose,V eye,const std::array<V,5>& planes)const{
         if(!mesh.vertices())return false;
@@ -174,6 +178,30 @@ struct Tile {
 struct Visible {Tile* tile;Frame3 pose;bool camera;bool cast;float nearZ,farZ;};
 struct Stream {
     struct Need {Cell id;Frame3 pose;float depth;int lod;bool visible,shadow;};
+    // Declared first so the pages outlive every mesh that uses them.
+    TileStorage store;
+    // Transfer detail over several frames. The old geometry and all its
+    // metadata stay together until the last vertex is in place. The
+    // worker can keep preparing the skyline throughout the transfer.
+    struct Stage {
+        TileGeometry shape;
+        TileStorage::Mesh mesh;
+        Cell id{};
+        int lod=4;
+        bool active()const{return lod!=4;}
+        void cancel(){lod=4;mesh.reset();}
+        void begin(Cell cell,int level,TileGeometry& prepared){
+            id=cell;lod=level;
+            std::swap(shape,prepared);
+        }
+        bool advance(TileStorage& store,Tile& tile){
+            if(!store.append(mesh,shape.mesh))return false;
+            mesh.swap(tile.mesh);
+            tile.publish(shape,lod);
+            cancel();
+            return true;
+        }
+    } stage;
     std::unordered_map<Cell,Tile,Hasher> tiles;
     std::vector<Need> order;
     struct Candidate {Cell id;float score;};
@@ -203,7 +231,7 @@ struct Stream {
     Cell atGap{};
     void update(City &city,Lens cam,float aspect,float range,bool prime){
         draws.clear();clocks.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();order.clear();
-        if(city.seed!=seed){seed=city.seed;tiles.clear();}
+        if(city.seed!=seed){seed=city.seed;stage.cancel();tiles.clear();}
         Cell mid=Fold::nearest(city.origin,cam.p);
         V x=cam.right(),y=norm(cross(x,cam.dir));
         float v=tanf(cam.fov*rad*.5f),u=v*aspect;
@@ -264,23 +292,31 @@ struct Stream {
         std::sort(order.begin(),order.end(),[](auto &a,auto &b){return a.depth<b.depth;});
         int work=0;
         made=vertices=pending=upgrades=0;nearestGap=range+500;
-        prep.collect([&](Cell id,u64 key,int lod,const TileGeometry& prepared,Chunk& chunk){
+        auto wants=[&](Cell id,int lod){
+            auto want=std::find_if(order.begin(),order.end(),[&](const Need& n){return n.id==id;});
+            return want!=order.end()&&want->lod==lod;
+        };
+        if(stage.active()&&(prime||!tiles.contains(stage.id)||!wants(stage.id,stage.lod)))stage.cancel();
+        prep.collect([&](Cell id,u64 key,int lod,TileGeometry& prepared,Chunk& chunk){
             auto entry=tiles.find(id);
             if(key!=seed)return;
             if(entry==tiles.end()){
                 if(lod!=3)return;
                 Frame3 pose=placement(city.origin,id,key);
                 if(len2(pose.p-cam.p)>sq(range+242.f))return;
-                tiles[id].upload(prepared,lod);made++;
+                tiles[id].upload(prepared,lod,store);made++;
                 return;
             }
-            if(entry->second.lod==lod)return;
-            auto want=std::find_if(order.begin(),order.end(),[&](const Need& n){return n.id==id;});
-            if(want==order.end()||want->lod!=lod)return;
+            if(entry->second.lod==lod||!wants(id,lod))return;
             if(lod<2)city.chunks.try_emplace(id,std::move(chunk));
-            entry->second.upload(prepared,lod);
+            if(!prime&&!stage.active()&&lod<3&&prepared.mesh.data.size()>TileStorage::step){
+                stage.begin(id,lod,prepared);
+                return;
+            }
+            entry->second.upload(prepared,lod,store);
             made++;
         });
+        if(stage.active()&&stage.advance(store,tiles.at(stage.id)))made++;
         for(auto &n:order){
             auto &tile=tiles[n.id];
             float limit=tile.lod==0?nearDetail:tile.lod==1?midDetail:range*.31f;
@@ -289,14 +325,15 @@ struct Stream {
                 bool urgent=n.depth<nearDetail-16.f&&tile.lod>1;
                 if(background&&tile.lod<4&&!prime&&!urgent){
                     if(tile.lod>n.lod)upgrades++;
-                    if(!prep.occupied())prep.submit(n.id,seed,n.lod);
+                    if(!prep.occupied()&&!stage.active())prep.submit(n.id,seed,n.lod);
                 }else if(prime||work<45||urgent){
+                    if(stage.active()&&n.id==stage.id)stage.cancel();
                     // A new view always gets a silhouette. Promote its
                     // existing geometry incrementally as the runner nears.
                     int lod=background&&!prime&&!urgent&&tile.lod==4?std::max(n.lod,2):n.lod;
                     if(lod<2)scratch.bake(city.get(n.id),seed,lod,panels);
                     else scratch.bake(City::build(n.id,seed,lod),seed,lod,panels);
-                    tile.upload(scratch,lod);
+                    tile.upload(scratch,lod,store);
                     work+=lod==0?14:lod==1?5:1;made++;
                 }else{
                     pending++;
@@ -343,6 +380,7 @@ struct Stream {
             for(int i=0;i<count;i++)if(!tiles.contains(fringe[i].id))ids[needed++]=fringe[i].id;
             prep.skyline({ids,size_t(needed)},seed);
         }
+        store.trim();
         live=int(tiles.size());
     }
     void draw(Program& prog,bool shadow=false,float begin=0,float end=1660) const{

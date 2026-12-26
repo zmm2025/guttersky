@@ -1,10 +1,53 @@
 #include "view/tile.hpp"
+#include "view/tile_storage.hpp"
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 using namespace gs;
 
+// Keep a second, literal occupancy map to catch overlap or a lost span
+// when levels of detail arrive out of order and two gaps meet.
+static bool reuse(){
+    constexpr int size=9600;
+    VertexRanges page(size);
+    std::array<bool,size> busy{};
+    std::vector<VertexRanges::Span> live;
+    Rng rng{90131};
+    auto release=[&](int index){
+        auto [first,n]=live[index];
+        page.give(first,n);
+        for(int i=first;i<first+n;i++)busy[i]=false;
+        live[index]=live.back();
+        live.pop_back();
+    };
+    for(int k=0;k<30000;k++){
+        if(!live.empty()&&rng.uniform()<.454f){
+            release(rng.integer(0,int(live.size())-1));
+            continue;
+        }
+        int n=3*rng.integer(1,182);
+        int at=page.take(n);
+        if(at<0){
+            int run=0;
+            for(bool b:busy){
+                run=b?0:run+1;
+                if(run>=n)return false;
+            }
+            continue;
+        }
+        if(at%3||at+n>size)return false;
+        for(int i=at;i<at+n;i++){
+            if(busy[i])return false;
+            busy[i]=true;
+        }
+        live.push_back({at,n});
+    }
+    while(!live.empty())release(int(live.size()/2));
+    return page.empty()&&page.take(size)==0&&page.take(3)==-1;
+}
+
 int main(){
+    if(!reuse()){std::puts("Overlapping or unrecoverable vertex range");return 3;}
     TileWorker worker;
     TileGeometry expected;
     PanelCuts cuts;
