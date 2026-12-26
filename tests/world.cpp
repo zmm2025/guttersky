@@ -17,6 +17,10 @@ u64 fingerprint(const Chunk &c){
         for(auto v:{p.c,p.r,p.b.x,p.b.y,p.b.z}){put(v.x);put(v.y);put(v.z);}
         put(float(p.key));put(float(p.kind));
     }
+    for(auto &r:c.roads){
+        put(r.half);put(r.thick);
+        for(auto &q:r.points){put(q.p.x);put(q.p.y);put(q.p.z);put(q.b.y.z);}
+    }
     for(auto &f:c.fields){put(f.at.x);put(f.at.z);put(f.radius);}
     return code;
 }
@@ -24,15 +28,20 @@ u64 fingerprint(const Chunk &c){
 int main(){
     bool stable=true,axes=true,valid=true,seeded=true;
     std::set<u64> unique;
-    int count=0;
+    int count=0,built=0;
     for(int i=1;i<=4096;i++){
         Cell a{17*i-50,0,i%77-49};
         if(i>3800)a.z+=3000000000LL;
         Chunk c=Fabric(a,homeSeed).make();
         auto fp=fingerprint(c);
         stable&=fp==fingerprint(Fabric(a,homeSeed).make());
-        seeded&=fp!=fingerprint(Fabric(a,homeSeed+1).make());
-        unique.insert(fp);
+        // Open water and shared bridge sections can legitimately repeat.
+        // Test the structures themselves, without including the address in the fingerprint.
+        if(!Catchment::cut(a,homeSeed)){
+            seeded&=fp!=fingerprint(Fabric(a,homeSeed+1).make());
+            unique.insert(fp);
+            built++;
+        }
         for(auto &v:c.shapes){
             axes&=fabsf(dot(cross(v.b.x,v.b.y),v.b.z)-1)<.0001f;
             valid&=v.r.x>.001f&&v.r.y>.001f&&v.r.z>.001f&&len(v.c)<335;
@@ -41,7 +50,9 @@ int main(){
     }
     expect(stable,"The same address reconstructs identically");
     expect(seeded,"A seed change varies the block");
-    expect(unique.size()==4096,"No identical blocks in a 4096-address sweep");
+    printf("%d built lots and %d open spans\n",built,4096-built);
+    expect(built>3100&&built<4020,"The river cuts through inhabited districts");
+    expect(int(unique.size())==built,"All occupied lots in a 4096-address sweep are distinct");
     expect(axes&&valid,"Orthonormal frames, positive volume and finite coordinates");
     printf("Examined %d colliders\n",count);
     City city;

@@ -48,7 +48,7 @@ int main(){
 
     City city;
     int clearRays=0,miss=0;
-    for(int i=0;i<256;i++){
+    for(int i=0;i<1024;i++){
         Cell c=i<4?Cell{}:Cell{i/24,0,i%53-29};
         city.origin=c;
 
@@ -71,7 +71,7 @@ int main(){
 
     }
     printf("City drop tests %d, missed %d\n",clearRays,miss);
-    test(clearRays>70&&miss==0,"No tunnelling on clear drops onto actual generated city roofs");
+    test(clearRays>200&&miss==0,"No tunnelling on clear drops onto actual generated city roofs");
     // Overhead streets still attract a runner who walks off a ledge.
     // Their frame has the opposite orientation to the starting district.
     Cell overhead{0,0,-22};

@@ -346,16 +346,18 @@ struct Anatomy {
             float pump=-cosf(cycle)*side;
             float lift=std::max(0.f,pump);
             float breath=breathing+.006f*sinf(2.31f*clock+side*.7f);
-            V shoulder=high+x*(side*.194f)+f*(pump*run*.064f)+y*(breath+.025f*run*lift);
+            V shoulder=high+x*(side*.194f)+f*(pump*run*.043f)+y*(breath+.025f*run*lift);
             // At rest the palm faces the thigh. Let the elbow and fingertips
             // dangle in a slightly asymmetrical, relaxed posture.
             V still=shoulder+f*(.161f+.017f*side+breath)+x*side*(.081f+breath)-y*(.565f-.009f*side);
-            V sprint=shoulder+x*side*(.103f-.077f*lift)+f*(.224f+.317f*pump)
-                     +y*(-.363f+.205f*lift-.083f*std::max(-pump,0.f));
+            // The elbow drives back while the forearm folds towards the
+            // ribs. Keep the leading wrist inside the outline of the shoulder.
+            V sprint=shoulder+x*side*(.077f-.107f*lift)+f*(.122f+.288f*pump)
+                     +y*(-.337f+.238f*lift-.059f*std::max(-pump,0.f));
             V wrist=lerp(still,sprint,run);
-            V palm=norm(lerp(-y+f*.273f-x*side*.086f,f*.73f+y*(.13f+.33f*lift)-x*side*.29f,run),-y);
+            V palm=norm(lerp(-y+f*.273f-x*side*.086f,f*.65f+y*(.077f+.448f*lift)-x*side*.207f,run),-y);
             V back=norm(x*side+y*(.27f*run)+f*(.109f-.29f*run),x*side);
-            float open=.59f-.24f*run;
+            float open=.59f-.125f*run;
             if(fly>.001f){
                 float apex=sat(.55f+dot(r.v,y)*.047f);
                 float lead=apex*(side>0?1.f:.54f);

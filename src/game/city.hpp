@@ -1,5 +1,5 @@
 #pragma once
-#include "neighborhood.hpp"
+#include "transit.hpp"
 #include <unordered_map>
 #include <functional>
 #include <string>
@@ -16,6 +16,8 @@ public:
     std::vector<Solid> near,targets;
     std::vector<Placed<Hauler>> freight;
     std::vector<Placed<Scout>> scouts;
+    std::vector<Placed<LiftCar>> lifts;
+    std::vector<Tramway::Car> cars;
     size_t staticNear=0,staticTargets=0;
     std::vector<Field> fields;
     V sampled{1.e9f,0,0};
@@ -25,8 +27,8 @@ public:
         return it->second;
     }
     void reset(u64 k,Cell base={}){
-        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();freight.clear();scouts.clear();
-        staticNear=staticTargets=0;sampled={1.e9f,0,0};
+        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();freight.clear();scouts.clear();lifts.clear();
+        cars.clear();staticNear=staticTargets=0;sampled={1.e9f,0,0};
     }
     void moving(V pos,double clock,double last){
         near.erase(near.begin()+staticNear,near.end());
@@ -42,12 +44,18 @@ public:
             f.solidParts(clock,last,emit);
             f.joints(clock,last,emit);
         }
+        cars.clear();
+        Tramway::traffic(origin,pos,clock,last,seed,84.f,[&](Tramway::Car car){
+            cars.push_back(car);
+            add({},car.hull());
+        });
+        for(const auto& car:lifts)car.parts(clock,last,[&](Solid s){add(car.pose,s);});
         for(const auto &unit:scouts)unit.parts(clock,last,[&](Solid s){add(unit.pose,s);});
     }
     void refresh(V pos,bool force=false){
         if(!force && len2(pos-sampled)<sq(4.f))return;
         sampled=pos;
-        near.clear();targets.clear();fields.clear();freight.clear();scouts.clear();
+        near.clear();targets.clear();fields.clear();freight.clear();scouts.clear();lifts.clear();
         Cell mid=Fold::nearest(origin,pos);
         for(int x=-1;x<=1;x++)for(int z=-2;z<=2;z++){
             Cell id={mid.x+x,0,mid.z+z};
@@ -56,6 +64,7 @@ public:
             if(fabsf(q.x)>111||fabsf(q.z)>141)continue;
             auto &ch=get(id);
             if(ch.hasScout&&len2(ch.hub-q)<sq(48.f))scouts.emplace_back(makeScout(ch.hub,id,seed),frame);
+            for(const auto &lift:ch.lifts)lifts.emplace_back(lift,frame);
             if(ch.activeFreight)freight.emplace_back(ch.route,frame);
             auto add=[&](const Solid& s){
                 if(!s.near(q,28.f))return;

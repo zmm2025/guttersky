@@ -23,9 +23,15 @@ struct Game {
     float machinery=0,enginePan=0,ventilation=0,fanPan=0;
     int ward=0,visits=0;
     float chamber=0,sense=0;
+    TransitSound transit{};
     bool running=false,finished=false,valid=true,trial=false;
     Frame3 reference()const{return Fold::frame({},city.origin);}
-    V finish()const{return Fold::frame(city.origin,Cell{0,0,-9}).point({36,-14.f,0});}
+    V finish()const{return Fold::frame(city.origin,Cell{0,0,-9}).point({40,-12.6f,0});}
+    static bool crossesMeter(Cell cell,V p){
+        if(cell.z!=-9||cell.x<0||cell.x>1)return false;
+        V local=Fold::frame({0,0,-9},cell).point(p);
+        return fabsf(local.z)<1.36f&&fabsf(local.x-40.f)<5.13f&&local.y>-17.f&&local.y< -7.f;
+    }
     void race(){
         trial=!trial;
         reset(true);
@@ -70,7 +76,7 @@ struct Game {
         V worldUp=Fold::normal(cell,r.p);
         ward=district(cell,city.seed);
         r.gravity.mix=damp(r.gravity.mix,sat(.5f-.5f*dot(reference().b*worldUp,Y)),2.1f,tick);
-        if(trial&&!finished&&cell==Cell{0,0,-9}&&fabsf(r.p.z)<2.5f&&r.p.x>23.f&&r.p.x<50.f&&r.p.y>-21.f&&r.p.y<5.f){
+        if(trial&&!finished&&crossesMeter(cell,r.p)){
             finished=true;firstTime=time;delta=best>0?float(time-best):0.f;
             if(valid&&(best<=0||time<best))best=time;
             events.emit(Cue::Finish);signal=4.5f;
@@ -100,10 +106,38 @@ struct Game {
     }
     void listenToFreight(double last){
         machinery=0;ventilation=0;fanPan=0;
-        for(const Field& fan:city.fields)if(!fan.type){
+        transit={};
+        for(const auto &car:city.cars){
+            V source=car.frame.point({0,1.4f,0})-r.p-r.up*1.3f;
+            float dist=len(source),gain=ease(78.f,4.6f,dist);
+            float pan=dot(r.right(),norm(source));
+            bool was=Tramway::trip(last,car.line,city.seed).stopped;
+            if(was!=car.stopped&&gain>.02f&&car.n==1)
+                events.emit(car.stopped?Cue::Brake:Cue::Depart,gain,pan);
+            float motion=std::min(1.f,car.velocity*.063f);
+            float level=gain*(.051f+.949f*motion);
+            if(level>transit.train){
+                float approach=dot(car.delta-r.supportVelocity,norm(source));
+                transit.train=level;
+                transit.trainPan=pan;
+                transit.pitch=std::clamp(.66f+motion*.41f-approach*.0032f,.61f,1.15f);
+            }
+        }
+        for(auto &car:city.lifts){
+            V pos=car.pose.point(car.at(haulTime))-r.p;
+            float dist=len(pos);
+            float gain=ease(37.f,1.54f,dist);
+            float pan=dot(r.right(),norm(pos-r.up*1.4f));
+            bool rest=car.still(haulTime);
+            if(gain>.015f&&rest!=car.still(last))events.emit(rest?Cue::Arrival:Cue::Departure,gain,pan);
+            if(!rest&&gain>transit.lift){
+                transit.lift=gain;transit.liftPan=pan;
+            }
+        }
+        for(const Field& fan:city.fields){
             V source=fan.at-r.p;
             float dist=len(source);
-            float gain=ease(24.f,2.6f,dist);
+            float gain=ease(24.f,2.6f,dist)*(fan.type?.62f:1.f);
             if(gain>ventilation){ventilation=gain;fanPan=dot(r.right(),norm(source));}
         }
         for(auto &drone:city.scouts){

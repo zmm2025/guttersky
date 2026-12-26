@@ -3,31 +3,6 @@
 
 namespace gs {
 
-struct Catchment {
-    static float field(i64 col,i64 row,int width,int height,u64 seed){
-        auto sample=[&](int i,int j){
-            return Rng{hashCell({floorDiv(col,width)+i,0,floorDiv(row,height)+j},seed)}.uniform();
-        };
-        float u=smooth(float(imod(col,width))/width),v=smooth(float(imod(row,height))/height);
-        return lerp(lerp(sample(0,0),sample(1,0),u),lerp(sample(0,1),sample(1,1),u),v);
-    }
-    static float activity(Cell id,u64 seed){
-        // Broad catchments cut out the inhabited islands. A narrower
-        // tributary leaves irregular notches along each waterfront.
-        i64 x=2*id.x-1,z=2*id.z+7;
-        float n=field(x,z,9,7,seed+81)*.64f+field(x+z/3,z,4,5,seed+192)*.36f;
-        if(id.z>-18&&id.z<0){
-            float d=float(id.x)+1.84f*sinf(float(id.z)*.502f);
-            float side=ease(.15f,2.63f,fabsf(d));
-            n=lerp(n,.154f+.66f*side,.72f*ease(-1.f,-6.f,float(id.z))*ease(-18.f,-13.f,float(id.z)));
-        }
-        return n;
-    }
-    static float datum(Cell id,u64 seed){
-        float t=field(id.x*2+1,id.z*2-1,4,7,seed+128);
-        return -33.21f-25.92f*t;
-    }
-};
 
 inline void Fabric::undercity(){
     Cell id=ch.id;
@@ -121,6 +96,55 @@ inline void Fabric::undercity(){
                     tube(p-Y*3.f,p+Y*(top-apron+.46f),.16f,Kind::Pipe,Steam);
                 }
             }
+        }
+    }
+}
+
+
+inline void Fabric::bank(){
+    // The riverbanks collect workshops under the high streets. Their
+    // fronts face along the quay rather than the survey axes.
+    Cell id=ch.id;
+    if(land.place==Place::Street||land.place==Place::Causeway)return;
+    bool housing=land.place==Place::Habitats;
+    bool low=land.place==Place::Purifier;
+    float density=Catchment::activity(id,seed);
+    if(density<.404f||(!housing&&!low&&density<.507f))return;
+    Rng pick{ch.key+372};
+    float apron=Catchment::datum(id,seed);
+    for(int edge:{-1,1}){
+        bool nearWall=Catchment::cut(id+(edge>0?CX:-CX),seed);
+        if(!nearWall&&!housing&&pick.chance(.42f))continue;
+        // Each wing opens towards a cross street. Offset and turn the wing
+        // to follow the lot, so the remaining spaces are courts and alleys.
+        float x=float(edge)*pick.range(22.f,24.22f);
+        float side=(at.z*edge>0.f?-1.f:1.f)*edge;
+        float z=side*pick.range(17.6f,24.72f);
+        float size=std::min(std::abs(x-at.x),std::abs(z-at.z));
+        if(size<17.7f)continue;
+        if(stackService(id,land)&&len2(reject(cage(land)-V{x,0,z},Y))<sq(17.f))continue;
+        float angle=-land.angle*.48f+pick.range(-.21f,.24f);
+        Basis b=Basis{}.turn(Y,angle);
+        float w=pick.range(7.73f,11.54f);
+        float depth=pick.range(12.6f,19.45f);
+        float grade=heightCap({x,0,z},.5f*depth+.51f);
+        float crest=std::min(grade,at.y+(housing?pick.range(3.f,27.f):pick.range(-7.f,9.f)));
+        float crown=std::max(-18.3f,crest);
+        float y=std::max(apron-18.f,-74.f);
+        V foot={x,y,z};
+        block(foot,{w,crown-y,depth},housing?Kind::Housing:Kind::Store,Bay,b);
+        if(housing&&nearWall&&grade-crown>16.f){
+            float upper=(grade-crown)*.86f;
+            block({x,crown,z},{w*.8f,upper,depth*.68f},Kind::Housing,Relief,b);
+            crown+=upper;
+        }
+        if(far())continue;
+        block({x,crown-.61f,z},{w+.74f,.53f,depth+.72f},Kind::Cornice,Steam,b);
+        if(!broad()){
+            V rim={x,crown,z};
+            block(rim+b.z*(depth*.19f),{w*.47f,3.28f,depth*.345f},Kind::Cabin,Shop,b);
+            V fan=rim-b.z*(depth*.28f);
+            tube(fan,fan+Y*1.04f,1.48f,Kind::Tank,Reverse);
         }
     }
 }

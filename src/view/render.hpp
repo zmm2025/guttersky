@@ -1,5 +1,6 @@
 #pragma once
 #include "works.hpp"
+#include "transit.hpp"
 #include "air.hpp"
 #include "platform/files.hpp"
 #include "game/runner.hpp"
@@ -132,12 +133,13 @@ struct Stream {
     std::vector<Placed<Site>> fans;
     std::vector<Placed<Hauler>> freight;
     std::vector<Placed<Scout>> scouts;
+    std::vector<Placed<LiftCar>> lifts;
     Batch scratch;
     u64 seed=0;
     unsigned pass=0;
     int made=0,vertices=0,pending=0,live=0;
     void update(City &city,Lens cam,float aspect,float range,bool prime){
-        pass++;draws.clear();fans.clear();freight.clear();scouts.clear();
+        pass++;draws.clear();fans.clear();freight.clear();scouts.clear();lifts.clear();
         if(city.seed!=seed){seed=city.seed;tiles.clear();}
         struct Need {Cell id;Frame3 pose;float depth;int lod;bool visible,shadow;};
         std::vector<Need> order;
@@ -180,6 +182,7 @@ struct Stream {
                         scratch.clear();
                         Architecture arch{scratch,Rng{ch.key},n.lod,ch.district};
                         arch.build(ch);
+                        TransitArt{scratch}.tracks(ch.id,city.seed,n.lod);
                         tile.mesh.upload(scratch);tile.lod=n.lod;
                     };
                     if(n.lod<2)bake(city.get(n.id));
@@ -190,6 +193,7 @@ struct Stream {
             if(tile.lod>3)continue;
             if(tile.lod<2){
                 const auto &ch=city.get(n.id);
+                for(auto& car:ch.lifts)lifts.emplace_back(car,n.pose);
                 if(ch.hasScout)scouts.emplace_back(makeScout(ch.hub,n.id,city.seed),n.pose);
                 if(ch.activeFreight)freight.emplace_back(ch.route,n.pose);
                 for(Site site:ch.sites){
@@ -307,6 +311,14 @@ struct Renderer {
         for(auto &s:stream.freight)place(s.pose,[&]{
             float distance=len(s.pose.point(s.at(travel))-camera.p);
             Foundry(dynamic,s,travel,distance/detail).bake();
+        });
+        Tramway::traffic(city.origin,camera.p,travel,travel,city.seed,375.f,[&](const Tramway::Car &car){
+            place(car.frame,[&]{
+                TransitArt{dynamic}.coach(car,len(camera.p-car.frame.p)/detail);
+            });
+        });
+        for(auto &s:stream.lifts)place(s.pose,[&]{
+            TransitArt{dynamic}.winch(s,travel,s.pose.local(camera.p));
         });
         for(auto &s:stream.scouts)place(s.pose,[&]{
             Survey{dynamic}.draw(s,travel,s.pose.local(camera.p));

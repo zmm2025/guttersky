@@ -75,6 +75,8 @@ struct App {
     Input queued{};
     Runner previous{},pose{};
     Lens view{};
+    DeliveryRun delivery;
+    StopRun stop;
     bool photo=false,cursorTest=false;
     void init(Bundle& files,Capture &cap){
         if(!cap.test){
@@ -91,6 +93,21 @@ struct App {
             if(cap.take=="help")screen=Screen::Help;
             if(cap.take=="settings")screen=Screen::Settings;
             if(cap.take=="pause"){screen=Screen::Pause;active=true;cursorTest=true;}
+            if(cap.take=="fireescape"){
+                atFactory(game);
+                pose=previous=game.r;
+            }
+            if(cap.take=="commute"){
+                game.r.p=Tramway::pose({},0,Tramway::pitch*.5f,game.city.seed).point({0,Tramway::apron+.004f,0});
+                game.r.pitch=.17f;
+                game.haulTime=Tramway::dwell-.81;
+                game.city.refresh(game.r.p,true);
+                pose=previous=game.r;
+            }
+            if(cap.take=="delivery"){
+                atPost(game);
+                pose=previous=game.r;
+            }
             if(cap.take=="avenue"||cap.take=="overpass"){
                 game.r.p={38.f,-16.f,0};
                 game.r.pitch=.32f;game.city.refresh(game.r.p,true);
@@ -105,7 +122,8 @@ struct App {
                 game.r.p=cap.camera;
                 game.r.forward=norm(reject(view.dir,Y),-Z);
             }
-            time=cap.elapsed;game.haulTime=time;
+            time=cap.elapsed;
+            if(cap.take!="delivery"&&cap.take!="commute")game.haulTime=time;
         }
     }
     void change(Screen next){
@@ -203,6 +221,13 @@ struct App {
                         in.advance=1;
                         in.lookY=(game.r.pitch-(.31f+.235f*sinf(float(game.time)*.278f)))*.027f;
                     }
+                    else if(cap.take=="fireescape")in=stop.input(game);
+                    else if(cap.take=="commute"){
+                        float t=game.clock;
+                        V dir=norm(V{.53f*sinf(t*.37f),.12f+.27f*sinf(t*.6f),-1.f});
+                        in=steer(game.r,dir,dir,0);
+                    }
+                    else if(cap.take=="delivery")in=delivery.input(game);
                     else if(cap.take=="freight")in=freightRun(game);
                     else if(cap.take=="down")in={};
                     else {in=rehearsal(game);if(cap.take=="legs")in.lookY=0;}
@@ -217,7 +242,7 @@ struct App {
         }
         if(!photo&&!active&&screen!=Screen::Play)game.haulTime+=dt;
         pose=tween(previous,game.r,sat(float(accumulator/tick)));
-        mixer.update(game.events,game.r,game.ward,screen!=Screen::Play,opts.volume,opts.music,opts.effects,game.chamber,game.machinery,game.enginePan,game.ventilation,game.fanPan);
+        mixer.update(game.events,game.r,game.ward,screen!=Screen::Play,opts.volume,opts.music,opts.effects,game.chamber,game.machinery,game.enginePan,game.ventilation,game.fanPan,game.transit);
     }
     Lens vista(){
         if(photo)return view;

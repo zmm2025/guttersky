@@ -269,8 +269,8 @@ struct Borough : Planner {
         // street through the mechanical floors.
         for(auto side:{-1,1}){
             V q=side<0?V{-25.95f,3.45f,17.82f}:V{22.f,3.42f,14.86f};
-            unit(q,{11.6f,28.4f,17.1f},Kind::Housing,Shop,-X*side);
-            unit(q+Y*28.4f,{9.6f,9.7f,11.68f},Kind::Housing,Steam,-X*side);
+            unit(q,{17.1f,28.4f,11.6f},Kind::Housing,Shop,-X*side);
+            unit(q+Y*28.4f,{11.68f,9.7f,9.6f},Kind::Housing,Steam,-X*side);
             tube(q+Y*38.1f,q+Y*45.3f,2.15f,Kind::Tank);
         }
         unit({-25.34f,-2.21f,-13.26f},{10.7f,16.43f,17.12f},Kind::Housing,Shop,X);
@@ -309,7 +309,7 @@ struct Borough : Planner {
         ch.hub={0,0,3.5f};
     }
     static bool yard(Cell c,u64 seed){
-        return c==-CZ||(c.x!=0&&hashCell(c,seed+805)%17==0);
+        return c==-CZ||c==Cell{2,0,-9}||(c.x!=0&&c!=CX&&c!=-CX&&c!=Cell{1,0,-9}&&hashCell(c,seed+805)%17==0);
     }
     static Hauler worker(Cell c,u64 seed){
         bool main=c==-CZ;

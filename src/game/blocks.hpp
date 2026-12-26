@@ -1,5 +1,6 @@
 #pragma once
 #include "machine.hpp"
+#include "lift.hpp"
 #include "fold.hpp"
 #include "roads.hpp"
 
@@ -22,6 +23,7 @@ struct Chunk {
     u64 key{};
     std::vector<Solid> shapes;
     std::vector<Field> fields;
+    std::vector<LiftCar> lifts;
     std::vector<Site> sites;
     std::vector<Road> roads;
     std::vector<Line> cables;
@@ -143,14 +145,6 @@ struct Planner {
     void blower(V p,float radius,float h){
         ch.fields.push_back({p,radius,h,0});
         tube(p-Y*2.2f,p,radius,Kind::Vent,Lift);
-    }
-    void resonator(V p,float radius){
-        ch.fields.push_back({p,radius,9.5f,1});
-        for(float side:{-1.f,1.f}){
-            V q=p+X*(side*radius);
-            unit(q,{.66f,4.65f,1.17f},Kind::Power,Reverse);
-            unit(q+Y*4.52f-X*(side*.44f),{1.62f,.43f,1.21f},Kind::Power,Reverse);
-        }
     }
 };
 } // namespace gs

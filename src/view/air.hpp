@@ -14,10 +14,10 @@ struct Air {
         V across=cross(X,vertical);
         const bool wind=!f.type;
         const int count=wind?67:68;
-        if(wind){
+        {
             V center=f.at-vertical*.121f;
             for(int j=0;j<10;j++){
-                float angle=t*5.33f+j*tau/10;
+                float angle=t*(wind?5.33f:1.81f)+j*tau/10;
                 V a=X*cosf(angle)-across*sinf(angle),b=cross(vertical,a);
                 m.quad(center+a*.29f-b*.11f,center+a*(f.radius*.78f)-b*.13f,
                     center+a*(f.radius*.77f)+b*.57f,center+a*.38f+b*.09f,j%3?Steel:Yellow);
@@ -46,7 +46,7 @@ struct Air {
         if(!wind){
             for(int i=0;i<18;i++){
                 float start=(i+.1f)*tau/18;
-                V q=f.at+vertical*(.7f+.15f*sinf(start*3+t*.73f));
+                V q=f.at+vertical*.054f;
                 float a=i%2?.078f:.183f;
                 m.band(q,X,-across,f.radius,.057f,Ice,4,start,a);
                 m.band(q,X,across,f.radius,.057f,Ice,4,-start-a,a);

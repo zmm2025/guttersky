@@ -1,5 +1,5 @@
 #pragma once
-#include "urban.hpp"
+#include "catchment.hpp"
 namespace gs {
 
 enum class Place {Street, Habitats, Purifier, Substation, Causeway, Switchworks, Kilns};
@@ -10,6 +10,7 @@ struct Land {
     float skyline=16.f;
     float footing=-150.f;
     int model=0;
+    bool empty=false;
     static bool thoroughfare(i64 x){return imod(x,5)==0;}
     static Land at(Cell c,u64 seed){
         using enum Place;
@@ -22,6 +23,8 @@ struct Land {
             if(c==Cell{}||c==-CZ)return Street;
             if(c.x==0&&c.z==-2)return Switchworks;
             if(c.x==0&&c.z==-3)return Causeway;
+            if(c==Cell{0,0,-9})return Causeway;
+            if(c==Cell{1,0,-9})return Switchworks;
             if(c==CX)return Habitats;
             if(c==-CX)return Substation;
             if(c==CZ)return Habitats;
@@ -39,7 +42,10 @@ struct Land {
             if(c.x==-1&&c.z==-4)return Kilns;
             auto q=hashCell({floorDiv(c.x+imod(c.z,3)/2,3),0,floorDiv(c.z+1,4)},seed+381);
             unsigned v=k%20;
-            if(row>=5&&row<=14)return v<9?Causeway:v<13?Switchworks:v<16?Purifier:v<19?Kilns:Habitats;
+            if(row>=5&&row<=14){
+                if(Catchment::activity(c,seed)>.46f)return v<10?Habitats:v<13?Substation:v<17?Purifier:Kilns;
+                return v<5?Causeway:v<10?Switchworks:v<12?Purifier:v<17?Kilns:Habitats;
+            }
             if(row>17&&row<27)return v<7?Street:v<16?Habitats:v<18?Substation:Kilns;
             if(row>=35&&row<40)return v<13?Kilns:v<16?Causeway:Switchworks;
             switch(q%7){
@@ -51,6 +57,7 @@ struct Land {
             }
         };
         Land out;
+        out.empty=Catchment::cut(c,seed);
         out.place=pick();out.model=r.pick(13);
         float x=r.range(-9.3f,9.3f);
         float z=r.range(-8.7f,7.2f);
@@ -60,12 +67,15 @@ struct Land {
         else if(c.x==0&&c.z==-2){x=-3.22f;z=3.11f;level=-5.6f;}
         else if(c.x==0&&c.z==-3){x=-8.51f;level=-18.f;}
         else if(c.x==0&&c.z==-4){x=-7.3f;level=-8.f;}
+        else if(c==Cell{0,0,-9}){x=-9.8f;z=0;level=-3.55f;}
+        else if(c==Cell{1,0,-9}){x=-1.95f;z=0;level=-3.55f;}
         else if(c==CX){x=6.2f;level=5.3f;z=-5.1f;}
         else if(c==-CX){x=5.f;level=-5.7f;z=4.82f;}
         else if(out.place==Street)level=-15.86f;
         if(c!=Cell{}&&c!=-CZ&&Borough::yard(c,seed))out.place=Street;
         out.front={x,level,z};
         out.angle=r.range(-.69f,.69f);
+        if(c.z==-9&&(c.x==0||c.x==1))out.angle=0.f;
         bool flat=Fold::turn(c,1)==0&&Fold::turn(c,-1)==0;
         float max=flat?193.f:93.f;
         out.skyline=r.range(.29f,1.f)*max;
@@ -142,6 +152,82 @@ struct Fabric : Borough {
     // The stacks are occupied at every scale. A pair of inhabited lifts
     // bracket an outside court; setbacks at the wash floors carry streets
     // high above and underneath the court.
+    void elevator(V floor,float height,Basis face,float delay,float guideBase);
+    void postLift();
+
+    static constexpr float skywalk=31.82f;
+    static V cage(const Land& l){
+        V along=rotate(Z,Y,l.angle),axis=rotate(X,Y,l.angle);
+        return l.front-axis*20.32f+along*4.43f;
+    }
+    static bool stackService(Cell id,const Land& l){
+        V p=cage(l);
+        return l.place==Place::Habitats&&!Fold::turn(id,1)&&!Fold::turn(id,-1)&&
+            l.skyline-l.front.y>=27.f&&std::abs(p.x)<=27.6f&&std::abs(p.z)<=26.f;
+    }
+    void stackLift(float breadth,float length){
+        if(!stackService(ch.id,land))return;
+        V car=cage(land);
+        float level=std::min(at.y+40.56f,land.skyline-7.f);
+        if(ch.id==CX)level=skywalk;
+        float up=level-at.y;
+        V upper=car+Y*up;
+        elevator(car,up,faces,float(ch.key%134)*.251f,-34.f);
+        V center=car+axis*1.97f;
+        V corner=at+along*4.43f-axis*(breadth-.23f);
+        plank(center,corner,7.22f,.42f,Kind::Grate,Side);
+        V end=corner+Y*up+axis*2.65f;
+        plank(center+Y*up,end,7.64f,.48f,Kind::Grate,Side);
+        for(float side:{-1.f,1.f}){
+            V a=upper+along*(3.29f*side)+axis*2.07f;
+            brace(a-Y*.28f,end+along*(3.29f*side)-Y*4.42f,.37f);
+        }
+        // The outside balcony connects the unloading level to the open
+        // stairwell around the shorter end of the building.
+        V start=at-axis*16.25f+Y*up+along*7.34f;
+        V far=start+along*(length*.49f-5.83f);
+        plank(start,far,4.12f,.37f,Kind::Grate,Side);
+        plank(far-axis*2.06f,far+axis*29.f,4.92f,.37f,Kind::Grate,Side);
+        for(int j=0;j<5;j++){
+            V post=far+axis*(5.91f*j);
+            brace(post-Y*.25f,post-along*8.f-Y*5.12f,.482f,Kind::Girder,Steam);
+        }
+        if(!broad()){
+            railing(far+along*2.26f,far+axis*23.6f+along*2.26f,.91f);
+            railing(start-axis*1.81f,far-axis*1.81f,.93f);
+        }
+    }
+    void highStreet(){
+        Land east=Land::at(CX,seed);
+        V balcony=cage(east)+X*80.f;
+        V stop=balcony-rotate(X,Y,east.angle)*2.11f;
+        stop.y=skywalk;
+        V a={30.22f,skywalk,14.67f};
+        float width=4.29f;
+        V c=stop-rotate(X,Y,east.angle)*11.5f;
+        sweep(a,a+X*11.56f,c,stop,width,.76f,Bay|Side,0,far()?5:16);
+        const auto& street=ch.roads.back();
+        for(float sign:{-1.f,1.f}){
+            int n=int(street.points.size())-1;
+            V previous{};
+            for(int j=0;j<=n;j++){
+                V curb=street.points[j].point(sign*2.18f,-.48f);
+                V bow=curb-Y*(3.74f*sinf(pi*j/n));
+                if(j)brace(previous,bow,.38f,Kind::Girder,Steam);
+                if(j%2&&j<n-1)tube(curb,bow,.11f,Kind::Pipe);
+                previous=bow;
+            }
+            if(!broad()){
+                for(int k=1;k<16;k+=2){
+                    auto a=street.points[k],b=street.points[std::min(16,k+2)];
+                    V x=a.point(sign*1.97f,0),y=b.point(sign*1.97f,0);
+                    if(sign>0&&k>=7&&k<=9)continue;
+                    railing(x,y,.98f);
+                }
+            }
+        }
+    }
+
     void stacks(){
         float breadth=rng2.range(13.4f,17.7f);
         float width=breadth*2;
@@ -185,6 +271,7 @@ struct Fabric : Borough {
                 }
             }
         }
+        stackLift(breadth,length);
         int floors=std::min(4,int((land.skyline-at.y)/26.f));
         for(int k=0;k<floors;k++){
             V p=at+Y*(10.14f+16.9f*k)+along*(k%2?6.71f:-4.37f);
@@ -364,6 +451,18 @@ struct Fabric : Borough {
             }
         }
         if(depot){
+            // The relief plenum bleeds air through a broad grille. The
+            // flow offsets weight, without firing a standing person upwards.
+            if(!broad()&&(station||land.model%3==1)){
+                V bleed=at+Y*.087f;
+                tube(bleed-Y*.3f,bleed,4.17f,Kind::Vent,Lift);
+                ch.fields.push_back({bleed,4.12f,7.41f,1});
+                for(float k:{-1.f,1.f}){
+                    V p=at+axis*(k*4.38f);
+                    block(p,{.46f,2.59f,1.02f},Kind::Power,Drum|Spine,faces);
+                    tube(p-Y*11,p,.78f,Kind::Pipe,Steam);
+                }
+            }
             // A barrel canopy carries daylight through the station hall.
             float r=width*.423f;
             int count=far()?7:16;
@@ -424,6 +523,16 @@ struct Fabric : Borough {
                     ch.roads.push_back(std::move(strip));
                 }
             }
+            if(land.empty){
+                float keel=edge*(40.f-.58f*w);
+                volume(keel-.61f,keel+.61f,lo,hi,underside-2.87f,underside,Kind::Girder,Bay);
+                if(!far())for(int i=0;i<6;i++){
+                    float z=lerp(lo,hi,float(i)/6);
+                    float z2=lerp(lo,hi,(i+1)/6.f);
+                    brace({keel,underside-2.46f,z},{edge*(40.f-.882f*w),underside,z2},.76f,Kind::Girder,Steam);
+                }
+                continue;
+            }
             for(float side:{-1.f,1.f}){
                 float z=side*24.f;
                 pier(x,z,land.footing,underside,w*.48f,3.52f);
@@ -455,6 +564,7 @@ struct Fabric : Borough {
             float edge=dir.x>0?40.f-avenueWidth(c):-40.f+avenueWidth(c-CX);
             return {{dir.x?edge:0.f,street+.13f,dir.z*31.f},0};
         }
+        if(stackService(c,plot)&&dir==-CX)return {cage(plot)-rotate(X,Y,plot.angle)*2.23f,0};
         if(c==Cell{0,0,-2}&&dir==CZ)return {plot.front+Z*12.48f,0};
         float spread=plot.place==Place::Purifier?14.03f:plot.place==Place::Causeway?6.72f:11.36f;
         return {plot.front,spread};
@@ -481,7 +591,7 @@ struct Fabric : Borough {
     void link(Cell dest){
         Cell id=ch.id,d=dest-id;
         Land other=Land::at(dest,seed);
-        if(id==Cell{}&&dest==-CZ)return;
+        if(other.empty||(id==Cell{}&&dest==-CZ))return;
         if(land.place==Place::Street&&other.place==Place::Street&&!yard(id,seed)&&!yard(dest,seed))return;
         auto start=anchor(id,land,d,seed),finish=anchor(dest,other,-d,seed);
         Rng layout{ch.key+(d.x?204:179)};
@@ -501,6 +611,12 @@ struct Fabric : Borough {
         float crown=std::min(3.f,.034f*dist);
         V c=a+u*(.33f*dist)+lateral*bend+Y*crown;
         V e=b-v*(.33f*dist)+lateral*(bend*.49f)+out.b.y*crown;
+        if(d==CX&&stackService(dest,other)){
+            // Meet the cage squarely so even the outer edge of a wide,
+            // banked street stops short of the sliding guides.
+            v=out.b*rotate(X,Y,other.angle);
+            e=b-v*std::min(.38f*dist,13.86f);
+        }
         bool trunk=d.x&&Land::thoroughfare(id.x);
         if(trunk&&std::min(a.y,b.y)<street+7.78f){
             float widthRoad=avenueWidth(id);
@@ -544,12 +660,55 @@ struct Fabric : Borough {
         }
     }
 
+
+    void tramStop(){
+        if(!Land::thoroughfare(ch.id.x)||imod(ch.id.z,4)||land.empty)return;
+        float w=avenueWidth(ch.id);
+        float z=home?7.16f:17.8f;
+        float start=home?31.31f:40-w+.08f;
+        constexpr float edge=37.186f;
+        float top=street+3.21f;
+        // Cast steel stop with a ticket kiosk, shelter and open loading edge.
+        if(!home&&w<6)return;
+        float trackZ=z-4.23f;
+        for(float k:{1.f,-1.f}){
+            V slot={start+.316f,street,trackZ+5.12f*k};
+            block(slot,{.224f,3.18f,.37f},Kind::Girder,Steam);
+            brace(slot+Y*1.9f,slot+X*3.96f+Y*3.014f,.212f,Kind::Girder,Bay);
+        }
+        volume(start,edge,trackZ-5.76f,trackZ+5.76f,top-.24f,top,Kind::Glazing,Main);
+        volume(start,start+.23f,trackZ-4.4f,trackZ+2.6f,street,street+2.96f,Kind::Glazing,Bay);
+        if(!broad()){
+            V bench={start+.77f,street,trackZ-1.48f};
+            block(bench,{.62f,.542f,3.17f},Kind::Counter);
+            unit({start+.55f,street,trackZ+3.45f},{1.47f,2.3f,1.17f},Kind::Hatch,Station,X);
+            unit({edge-.4f,street,trackZ+5.34f},{.13f,4.37f,.148f},Kind::Lamp,Overlook);
+            box({edge-.4f,street+3.72f,trackZ+5.34f},{.19f,.775f,1.78f},Kind::Signal,Station);
+            if(home){
+                steps({34.14f,street,-9.4f},{34.14f,top,-3.65f},2.34f);
+                railing({35.24f,street,-9.4f},{35.24f,top,-3.65f},.8f);
+                volume(31.92f,35.4f,-3.72f,-2.73f,top-.24f,top,Kind::Grate,Side);
+                // The plant's outside escape stair joins the shelter.
+                steps({31.27f,top,-2.8f},{31.27f,.4f,-23.45f},2.12f);
+                railing({30.27f,top,-2.8f},{30.27f,.4f,-23.45f},.82f);
+                volume(28.91f,32.48f,-25.22f,-23.39f,-.03f,.4f,Kind::Grate,Side);
+                for(float k:{.17f,.5f,.823f}){
+                    float h=lerp(top,.4f,k),q=lerp(-2.8f,-23.45f,k);
+                    brace({31.41f,h-.58f,q},{28.92f,h-2.34f,q},.31f);
+                }
+            }
+        }
+    }
+
+    void waterTower();
     void undercity();
+    void bank();
     Chunk make(){
+        if(land.empty){serviceStreet();return std::move(ch);}
         bool town=home||yard(ch.id,seed)||land.place==Place::Street;
         if(town){
             carriageway();
-            if(home){centre();headworks();}
+            if(home){centre();headworks();postLift();highStreet();}
             else if(yard(ch.id,seed))refinery();
             else blocks();
             if(!broad())access();
@@ -566,10 +725,13 @@ struct Fabric : Borough {
                 default:break;
             }
         }
+        tramStop();
+        bank();
         // Links belong to the lower survey address and are only built once.
         // The map can stream either side first.
-        link(ch.id-CZ);
-        if((ch.key%5)!=1||ch.id.z==0||ch.id==-CZ)link(ch.id+CX);
+        if((ch.key%7)!=3||std::abs(ch.id.x)<2)link(ch.id-CZ);
+        if(ch.id==Cell{0,0,-9})waterTower();
+        else if((ch.key%5)>1||std::abs(ch.id.z)<=2||ch.id.z==-9)link(ch.id+CX);
         if(!broad())facades();
         undercity();
         return std::move(ch);
@@ -578,3 +740,4 @@ struct Fabric : Borough {
 } // namespace gs
 
 #include "basins.hpp"
+#include "loading.hpp"

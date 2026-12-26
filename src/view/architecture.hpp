@@ -320,7 +320,7 @@ struct Architecture {
                     for(int i=-1;i<=1;i++)m.rect(tap+x*(.16f*i)+n*.017f,x*.052f,v*.045f,i?Yellow:Ice);
                     m.rect(tap-v*.32f+n*.013f,x*.25f,v*.11f,Black);
                 }
-            }else if(b>4.4f&&half>3.1f&&b<18.f&&(!flats||int(fabsf(s.c.x+2*s.c.z))%3==1)){
+            }else if(b>4.4f&&half>3.1f&&b<18.f&&(!flats||int(fabsf(s.c.x+2*s.c.z+s.c.y))%11==1)){
                 float h=std::min(half*.45f,2.34f);
                 const char* names[]={"HOUSE","CANTEEN","CHILL","ARCHIVE","KILN","FERRY"};
                 const char* yards[]={"WATER","LACQUER","PUMPS","STACKS","ORE","NORTH"};
@@ -337,7 +337,7 @@ struct Architecture {
     }
     void road(const Road& path){
         bool highway=path.marks&Viaduct;
-        Ink surface=(highway||(path.marks&Avenue))?Tarmac:(path.marks&Side)?Grating:Stone;
+        Ink surface=(path.marks&Block)?DarkPlate:(highway||(path.marks&Avenue))?Tarmac:(path.marks&Side)?Grating:Stone;
         for(size_t i=0;i+1<path.points.size();i++){
             auto &a=path.points[i],&b=path.points[i+1];
             float h=path.half;
@@ -604,6 +604,15 @@ struct Architecture {
             if(!lod){
                 m.box(p+v*(r.y*.32f),V{2*r.x+.014f,r.y,2*r.z+.014f},Route,s.b);
                 m.box(top-v*.054f,{2*r.x+.026f,.108f,2*r.z+.024f},Light,s.b);
+            }
+        }else if(s.kind==Kind::Power&&(s.key&Station)){
+            m.box(p,r*2,Deep,s.b);
+            if(lod<2)for(float k:{-1.f,1.f}){
+                V face=p+w*((r.z+.016f)*k);
+                m.rect(face,u*(k*(r.x-.03f)),v*(r.y-.047f),Oxide);
+                lettering(m,face+w*k*.011f,u*k,v,.671f,"RESERVOIR",Chalk);
+                for(float end:{-1.f,1.f})
+                    m.rect(face+u*(end*(r.x-.67f))+w*k*.013f,u*(k*.34f),v*.19f,Ice);
             }
         }else if(s.kind==Kind::Power){
             m.box(p,r*2,s.key&Spine?Oxide:DarkPlate,s.b);

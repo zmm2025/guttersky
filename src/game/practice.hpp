@@ -48,4 +48,97 @@ inline Input freightRun(const Game& game){
     in.jump=r.carrier&&p.z<-17.65f;
     return in;
 }
+
+// A reproducible run for testing the transfer off a scheduled post car.
+// Positions here are sight lines and input goals only. The runner has no
+// privileged movement or placement after the initial spawn.
+inline void atPost(Game &g){
+    g.haulTime=1.77;
+    g.r.p={1.04f,1.804f,22.36f};
+    g.r.forward=X;g.r.pitch=-.105f;
+    g.city.refresh(g.r.p,true);
+    g.city.moving(g.r.p,g.haulTime,g.haulTime);
+}
+struct DeliveryRun {
+    int stage=0;
+    Input input(Game& g){
+        auto& r=g.r;
+        V p=Fold::frame({},g.city.origin).point(r.p);
+        V goal={13.04f,1.8f,22.38f},aim=X;
+        float run=1.f;
+        float t=g.clock;
+        if(stage==0){
+            // Coast the last metre as the doors close.
+            if(p.x>11.24f||t>1.67f)stage++;
+            aim={1,-.247f,-.033f};
+        }
+        if(stage==1){
+            run=0;
+            float turn=ease(1.6f,5.55f,t);
+            float out=ease(7.f,8.88f,t);
+            float yaw=lerp(-2.49f*turn,.615f,out);
+            V chest={cosf(yaw),-.18f+.36f*sinf((t-2.1f)*1.05f),sinf(yaw)};
+            aim=chest;
+            if(p.y>=31.76f&&t>8.73f)stage=2;
+        }
+        if(stage>=2&&stage<=5){
+            V goals[]={{16.05f,31.82f,22.3f},{16.21f,31.82f,24.84f},
+                {29.04f,31.82f,24.92f},{29.15f,31.82f,14.52f}};
+            if(len2(reject(goals[stage-2]-p,Y))<sq(stage==2?.52f:1.05f))stage++;
+            if(stage<6){
+                goal=goals[stage-2];
+                aim=norm(reject(goal-p,Y))+V{0,-.235f,0};
+                run=stage==2?.49f:stage==3?.53f:.76f;
+            }
+        }
+        if(stage>=6){
+            auto& ch=g.city.get({});
+            auto& bridge=*std::find_if(ch.roads.begin(),ch.roads.end(),[](auto& a){
+                return a.points.front().p.y>31.f&&a.points.front().p.x>29.f;
+            });
+            int n=int(bridge.points.size());
+            int k=0;
+            while(k<n-1&&bridge.points[k].p.x<p.x+2.f)k++;
+            goal=bridge.points[k].p;
+            aim=norm(reject(bridge.points[std::min(k+2,n-1)].p-p,Y),X)-Y*.09f;
+            if(p.x>=bridge.points[n-1].p.x-2.f){run=0;stage=7;aim={.21f,.47f,-1.f};}
+        }
+        return steer(r,goal-p,aim,run);
+    }
+};
+
+
+inline void atFactory(Game& g){
+    g.haulTime=0;
+    g.r.p={31.23f,.404f,-24.72f};
+    g.r.forward=Z;g.r.pitch=-.38f;
+    g.city.refresh(g.r.p,true);g.city.moving(g.r.p,0,0);
+}
+struct StopRun {
+    int phase=0;
+    bool jumped=false;
+    float departure=34.33f;
+    Input input(Game& g){
+        Runner& r=g.r;
+        if(phase==0&&r.p.z>-3.04f)phase++;
+        if(phase==1&&r.p.x>departure)phase++;
+        if(phase==2&&(r.p.x>37.69f||r.p.x<0))phase++;
+        if(phase==3&&r.carrier)phase++;
+        if(phase==0){
+            float turn=ease(-8.f,-2.73f,r.p.z);
+            return steer(r,V{31.31f,r.p.y,-1.72f}-r.p,{.84f*turn,-.52f+.42f*turn,1.f-.59f*turn},1.f);
+        }
+        if(phase==1||phase==2){
+            V goal={40.22f,-12.62f,10.86f};
+            V look=lerp(V{.94f,-.22f,.59f},V{.88f,-.35f,-.45f},ease(31.f,37.f,r.p.x));
+            auto in=steer(r,goal-r.p,look,.96f);
+            if(phase==2&&r.grounded&&!jumped)jumped=in.jump=true;
+            return in;
+        }
+        float t=g.clock;
+        V aim=norm(V{.51f*sinf(t*.44f)+ease(5.5f,3.01f,t)*.48f,.015f+.29f*sinf(t*.559f),-1.f});
+        return steer(r,-Z,aim,0);
+    }
+};
+
 } // namespace gs

@@ -68,9 +68,10 @@ struct Ui {
         marker(32,35,21,paper);
         text(plain,wardName[g.ward],63,25,31,paper);
         digits(TextFormat("S%05llu    /    %+.2lld  %+.2lld",g.city.seed,(long long)g.city.origin.x,(long long)-g.city.origin.z),64,58,13.8f,fog);
+        float travel=r.carrier?len(r.v+r.supportVelocity):r.speed();
         digits("M/S",103,h-54,14.5f,paper);
-        text(display,TextFormat("%02.0f",r.speed()),31,h-92,66,paper);
-        for(int i=0;i<20;i++)slash(33+6.4f*i,h-32,4.4f,7,2,i<r.speed()?(r.focus>.02f?mix(i<13?paper:hot,mint,sat(r.focus*1.6f)):i<13?paper:hot):alpha(paper,.21f));
+        text(display,TextFormat("%02.0f",travel),31,h-92,66,paper);
+        for(int i=0;i<20;i++)slash(33+6.4f*i,h-32,4.4f,7,2,i<travel?(r.focus>.02f?mix(i<13?paper:hot,mint,sat(r.focus*1.6f)):i<13?paper:hot):alpha(paper,.21f));
         if((!r.grounded||r.slide||r.reach.left>0)&&r.action!=Action::Float)text(plain,label(r.action),103,h-78,22,r.wall?mint:paper);
         if(r.floating)digits("LOW G",65,79,14.5f,mint,0,1.1f);
         if(g.trial&&(!g.finished||g.signal>0)){

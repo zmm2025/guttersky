@@ -89,6 +89,10 @@ inline bool Borough::clearance(V p,V extent,size_t skip)const{
         V d=p-f.at;
         if(d.y+extent.y>0&&d.y-extent.y<f.height&&len2(reject(d,Y))<sq(f.radius+std::max(extent.x,extent.z)))return false;
     }
+    for(const auto& lift:ch.lifts){
+        V cavity{2.1f,.5f*lift.rise+4.f,3.96f};
+        if(touches(lift.foot+Y*(.5f*lift.rise),abs3(lift.face.x)*cavity.x+Y*cavity.y+abs3(lift.face.z)*cavity.z))return false;
+    }
     if(ch.activeFreight&&touches({0,0,0},{14,22,25.8f}))return false;
     return true;
 }
