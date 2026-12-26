@@ -1,5 +1,6 @@
 #pragma once
 #include "transit.hpp"
+#include "sluice.hpp"
 #include <unordered_map>
 #include <functional>
 #include <string>
@@ -21,9 +22,12 @@ public:
     size_t staticNear=0,staticTargets=0;
     std::vector<Field> fields;
     V sampled{1.e9f,0,0};
+    static Chunk build(Cell p,u64 seed,int level=0){
+        return p.y?Sluice(p,seed,level).make():Fabric(p,seed,level).make();
+    }
     Chunk& get(Cell p){
         auto it=chunks.find(p);
-        if(it==chunks.end())it=chunks.emplace(p,Fabric(p,seed).make()).first;
+        if(it==chunks.end())it=chunks.emplace(p,build(p,seed)).first;
         return it->second;
     }
     void reset(u64 k,Cell base={}){
@@ -56,12 +60,9 @@ public:
         if(!force && len2(pos-sampled)<sq(4.f))return;
         sampled=pos;
         near.clear();targets.clear();fields.clear();freight.clear();scouts.clear();lifts.clear();
-        Cell mid=Fold::nearest(origin,pos);
-        for(int x=-1;x<=1;x++)for(int z=-2;z<=2;z++){
-            Cell id={mid.x+x,0,mid.z+z};
-            Frame3 frame=Fold::frame(origin,id);
+        auto visit=[&](Cell id,Frame3 frame){
             V q=frame.local(pos);
-            if(fabsf(q.x)>111||fabsf(q.z)>141)continue;
+            if(fabsf(q.x)>112||fabsf(q.z)>144)return;
             auto &ch=get(id);
             if(ch.hasScout&&len2(ch.hub-q)<sq(48.f))scouts.emplace_back(makeScout(ch.hub,id,seed),frame);
             for(const auto &lift:ch.lifts)lifts.emplace_back(lift,frame);
@@ -79,10 +80,17 @@ public:
                     f.at=frame.point(f.at);f.axis=frame.b*f.axis;fields.push_back(f);
                 }
             }
+        };
+        Cell mid=Fold::nearest(origin,pos);
+        for(int x=-1;x<=1;x++)for(int z=-2;z<=2;z++){
+            Cell id={mid.x+x,0,mid.z+z};
+            visit(id,Fold::frame(origin,id));
         }
+        Weir::patches(origin,pos,31.f,seed,visit);
         staticNear=near.size();staticTargets=targets.size();
         if(chunks.size()>185){
             std::erase_if(chunks,[&](const auto& pair){
+                if(pair.first.y)return len2(Weir::from(pair.first,seed).pose(origin,pair.first).p-pos)>sq(240.f);
                 auto d=pair.first-mid;
                 return std::abs(d.x)>4||std::abs(d.z)>5;
             });

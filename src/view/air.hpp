@@ -11,7 +11,8 @@ struct Air {
     }
     void zone(Field f,V eye){
         V vertical=f.axis;
-        V across=cross(X,vertical);
+        V tangent=norm(reject(fabsf(vertical.x)>.8f?Z:X,vertical));
+        V across=cross(tangent,vertical);
         const bool wind=!f.type;
         const int count=wind?67:68;
         {
@@ -23,7 +24,7 @@ struct Air {
                     center+a*(f.radius*.77f)+b*.57f,center+a*.38f+b*.09f,j%3?Steel:Yellow);
             }
             m.pipe(center-vertical*.036f,center+vertical*.074f,.43f,.36f,Deep,12);
-            m.band(center+vertical*.08f,X,-across,.28f,.062f,Ice,16);
+            m.band(center+vertical*.08f,tangent,-across,.28f,.062f,Ice,16);
         }
         Rng rnd{4712};
         float span=std::min(f.height,wind?50.f:7.2f);
@@ -33,7 +34,7 @@ struct Air {
             float a=i*tau/count+(wind?.32f:.046f)*t;
             float h=fmodf(rnd.range(.05f,span)+t*rate*rnd.range(.62f,1.32f),span);
             float w=rnd.range(1,2.8f)*ease(0,1,h)*ease(span,span-1,h);
-            V along=X*cosf(a)+across*sinf(a);
+            V along=tangent*cosf(a)+across*sinf(a);
             V p=f.at+vertical*h+along*d;
             V dir=norm(vertical+cross(along,vertical)*(wind?.17f:.46f));
             if(wind)fleck(p,dir,.26f*w,.011f*w,i%4?Ice:Light,eye);
@@ -48,8 +49,8 @@ struct Air {
                 float start=(i+.1f)*tau/18;
                 V q=f.at+vertical*.054f;
                 float a=i%2?.078f:.183f;
-                m.band(q,X,-across,f.radius,.057f,Ice,4,start,a);
-                m.band(q,X,across,f.radius,.057f,Ice,4,-start-a,a);
+                m.band(q,tangent,-across,f.radius,.057f,Ice,4,start,a);
+                m.band(q,tangent,across,f.radius,.057f,Ice,4,-start-a,a);
             }
         }
     }

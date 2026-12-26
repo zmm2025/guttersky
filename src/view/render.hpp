@@ -35,8 +35,8 @@ struct Lens {
     V p{},dir=-Z,up=Y;
     float fov=74;
     Camera3D camera() const{return {p,p+dir,up,fov,CAMERA_PERSPECTIVE};}
-    Matrix vp(int w,int h) const{
-        auto proj=MatrixPerspective(double(fov*rad),double(w)/h,.052,1660.);
+    Matrix vp(int w,int h,float nearClip=.052f,float farClip=1660.f) const{
+        auto proj=MatrixPerspective(double(fov*rad),double(w)/h,nearClip,farClip);
         return MatrixMultiply(MatrixLookAt(p,p+dir,up),proj);
     }
     V right()const{return norm(cross(dir,up));}
@@ -58,7 +58,7 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
     r.stride=prev.stride+delta*f;
     for(auto member:{&Runner::eye,&Runner::h,&Runner::bob,&Runner::twist,&Runner::turnLean,
             &Runner::lean,&Runner::recoil,&Runner::landing,&Runner::reachArm,&Runner::compression,
-            &Runner::airPose,&Runner::vaultPose,&Runner::fovSpeed,&Runner::runTime,&Runner::clearance})
+            &Runner::airPose,&Runner::vaultPose,&Runner::fovSpeed,&Runner::runTime,&Runner::swing,&Runner::ascent,&Runner::clearance})
         r.*member=lerp(prev.*member,next.*member,f);
     if(len2(prev.up-next.up)>1.e-12f){
         r.up=norm(lerp(prev.up,next.up,f),next.up);
@@ -69,12 +69,13 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
 }
 inline Lens eyes(const Runner& r,float fov,float motion){
     float sway=sinf(r.stride)*r.runTime*.019f;
-    float bank=(-r.twist*.041f+r.lean*.182f+r.compression*.052f+sway*.62f+(r.reach.high?0.f:r.vaultPose*r.reach.lead*.184f)+ease(0,.41f,r.roll)*.18f)*motion;
+    float bank=(-r.twist*.041f-r.lean*.151f-r.swing*r.grip.hand*.11f+r.compression*.052f+sway*.62f+(r.reach.high?0.f:r.vaultPose*r.reach.lead*.184f)+ease(0,.41f,r.roll)*.18f)*motion;
     V p=r.p+r.up*std::min(r.clearance-.075f,r.eye+(r.bob+r.recoil)*motion)+r.right()*(sway*motion-.052f*r.lean);
     // Roll the eye forward about the base of the skull as the gaze lowers.
     // Keep it inside the horizontal radius used by the collision capsule.
     p+=r.forward*(.152f*ease(.35f,1.38f,-r.pitch));
-    V dir=rotate(r.facing(),r.right(),(r.recoil*.135f-r.landing*.043f-.079f*r.vaultPose)*motion);
+    if(r.reach.high)p+=r.reach.dir*(r.vaultPose*.154f);
+    V dir=rotate(r.facing(),r.right(),(r.recoil*.135f-r.landing*.043f-(r.reach.high?.019f:.063f)*r.vaultPose+.054f*r.ascent+(r.grip.overhead?.119f:0.f)*r.swing)*motion);
     V up=rotate(norm(reject(r.up,dir),r.up),dir,bank);
     return {p,dir,up,fov+(r.fovSpeed*8.5f+1.8f*r.landing)*motion};
 }
@@ -106,13 +107,12 @@ struct Program {
         if(!program.id||program.id==rlGetShaderIdDefault()){
             std::fprintf(stderr,"Could not compile %s\n",name.c_str());std::exit(3);
         }
-        if(!fragment){shift=GetShaderLocation(program,"shift");rotation=GetShaderLocation(program,"roll");}
+        if(!fragment){shift=GetShaderLocation(program,"shift");rotation=GetShaderLocation(program,"axis[0]");}
     }
     void begin(){rlEnableShader(program.id);}
     void at(V v,Basis b={}){
         rlSetUniform(shift,&v,RL_SHADER_UNIFORM_VEC3,1);
-        V2 axis={b.y.y,b.y.z};
-        rlSetUniform(rotation,&axis,RL_SHADER_UNIFORM_VEC2,1);
+        rlSetUniform(rotation,&b.x,RL_SHADER_UNIFORM_VEC3,3);
     }
     int loc(const char *name){return GetShaderLocation(program,name);}
     void set(const char* name,float n){int l=loc(name);if(l>=0)rlSetUniform(l,&n,RL_SHADER_UNIFORM_FLOAT,1);}
@@ -147,7 +147,7 @@ struct Tile {
         return true;
     }
 };
-struct Visible {Tile* tile;Frame3 pose;bool camera;bool cast;};
+struct Visible {Tile* tile;Frame3 pose;bool camera;bool cast;float nearZ,farZ;};
 struct Stream {
     struct Need {Cell id;Frame3 pose;float depth;int lod;bool visible,shadow;};
     std::unordered_map<Cell,Tile,Hasher> tiles;
@@ -178,6 +178,7 @@ struct Stream {
             focus=mid;radius=range;
             std::erase_if(tiles,[&](const auto &p){
                 Cell d=p.first-mid;
+                if(p.first.y)return len2(Weir::from(p.first,seed).pose(city.origin,p.first).p-cam.p)>sq(range+300.f);
                 return std::abs(d.z)>50||std::abs(d.x)>extent+2||
                     len2(Fold::frame(city.origin,p.first).p-cam.p)>sq(range+295.f);
             });
@@ -202,6 +203,14 @@ struct Stream {
                 order.push_back({id,at,dist,lod,seen,shadow});
             }
         }
+        Weir::patches(city.origin,cam.p,range,seed,[&](Cell id,Frame3 at){
+            V to=at.p-cam.p;
+            float d=len(to),depth=dot(cam.dir,to);
+            constexpr float pad=162.f;
+            if(d>range+pad)return;
+            bool seen=depth>=-pad&&fabsf(dot(to,x))<=depth*u+pad*wPad&&fabsf(dot(to,y))<=depth*v+pad*hPad;
+            if(seen||d<171.f)order.push_back({id,at,d,d<nearDetail?0:d<midDetail?1:d<range*.31f?2:3,seen,d<171.f});
+        });
         std::sort(order.begin(),order.end(),[](auto &a,auto &b){return a.depth<b.depth;});
         int work=0;
         made=vertices=pending=0;
@@ -215,11 +224,11 @@ struct Stream {
                         scratch.clear();
                         Architecture arch{scratch,Rng{ch.key},n.lod,ch.district};
                         arch.build(ch);
-                        TransitArt{scratch}.tracks(ch.id,city.seed,n.lod);
+                        if(!ch.id.y)TransitArt{scratch}.tracks(ch.id,city.seed,n.lod);
                         tile.upload(scratch,n.lod);
                     };
                     if(n.lod<2)bake(city.get(n.id));
-                    else bake(Fabric(n.id,city.seed,n.lod).make());
+                    else bake(City::build(n.id,city.seed,n.lod));
                     work+=n.lod==0?14:n.lod==1?5:1;made++;
                 }else pending++;
             }
@@ -235,13 +244,17 @@ struct Stream {
                 }
             }
             bool inside=n.visible&&tile.visible(n.pose,cam.p,planes);
-            if(inside||n.shadow)draws.push_back({&tile,n.pose,inside,n.shadow});
+            if(inside||n.shadow){
+                float z=dot(n.pose.point(tile.center)-cam.p,cam.dir);
+                float half=dot(abs3(n.pose.b.local(cam.dir)),tile.half);
+                draws.push_back({&tile,n.pose,inside,n.shadow,z-half-.02f,z+half+.02f});
+            }
             if(inside)vertices+=tile.mesh.vertices();
         }
         live=int(tiles.size());
     }
-    void draw(Program& prog,bool shadow=false) const{
-        for(auto &d:draws)if(shadow?d.cast:d.camera){
+    void draw(Program& prog,bool shadow=false,float begin=0,float end=1660) const{
+        for(auto &d:draws)if(shadow?d.cast:d.camera&&d.farZ>begin&&d.nearZ<end){
             prog.at(d.pose.p,d.pose.b);d.tile->mesh.draw();
         }
     }
@@ -259,7 +272,10 @@ struct Renderer {
     bool cast=true;
     int shadowSize=2048;
     bool prime=true;
+    using DepthRange=void(*)(double,double);
+    DepthRange depthRange=nullptr;
     void init(Bundle& files){
+        depthRange=reinterpret_cast<DepthRange>(rlGetProcAddress("glDepthRange"));
         paint.load(files,"print");depth.load(files,"shadow");post.load(files,"printpost",true);
         bloom.load(files,"bloom",true);
         dynamic.data.reserve(85000);
@@ -364,8 +380,8 @@ struct Renderer {
         for(const Field &f:city.fields)if(len2(f.at-camera.p)<sq(46.f))drift.zone(f,camera.p);
         auto& live=changes[frame++%changes.size()];
         live.upload(dynamic,true);
-        V zenith=Fold::normal(city.origin,camera.p);
-        Basis axes={X,zenith,cross(X,zenith)};
+        Basis axes=Weir::read(city.origin,camera.p,city.seed).axes;
+        V zenith=axes.y;
         V sun=axes*norm(V{.58f,.79f,-.38f});
         V center=camera.p+camera.dir*19;
         if(cast){
@@ -392,7 +408,6 @@ struct Renderer {
         ClearBackground(pal.air());
         paint.begin();
         lamps(city,camera);
-        paint.set("vp",camera.vp(w,h));
         paint.set("lightVP",light);paint.set("eye",camera.p);paint.set("sun",sun);paint.set("gravityUp",zenith);
         paint.set("haze",pal.haze);paint.set("shade",pal.shade);paint.set("warm",pal.warm);paint.set("accent",pal.accent);
         paint.set("clockTime",time);paint.set("focusRange",range);paint.set("shadows",cast?1.f:0.f);
@@ -400,7 +415,23 @@ struct Renderer {
             int unit=3;rlSetUniform(paint.loc("shadowMap"),&unit,RL_SHADER_UNIFORM_INT,1);
             rlActiveTextureSlot(3);rlEnableTexture(shadow.t.depth.id);rlActiveTextureSlot(0);
         }
-        stream.draw(paint);paint.at(zero);live.draw();
+        // Give nearby hands and distant rooftops separate portions of the
+        // depth buffer. Hardware clipping handles triangles crossing the seam.
+        constexpr float split=13.5f;
+        if(depthRange){
+            depthRange(0.,.46);
+            paint.set("vp",camera.vp(w,h,.052f,split));
+            stream.draw(paint,false,0,split);
+            paint.at(zero);live.draw();
+            depthRange(.46,1.);
+            paint.set("vp",camera.vp(w,h,split-.004f,1660.f));
+            stream.draw(paint,false,split,1660.f);
+            paint.at(zero);live.draw();
+            depthRange(0.,1.);
+        }else{
+            paint.set("vp",camera.vp(w,h));
+            stream.draw(paint);paint.at(zero);live.draw();
+        }
         if(cast){rlActiveTextureSlot(3);rlDisableTexture();rlActiveTextureSlot(0);}
         rlDisableShader();rlDisableDepthTest();rlEnableColorBlend();
         EndTextureMode();
@@ -410,6 +441,7 @@ struct Renderer {
         post.set("time",time);post.set("rush",rush);post.set("impact",impact);post.set("power",power);
         post.set("menuFade",dim);post.set("intensity",ink);
         post.set("enhanced",cast?1.f:0.f);
+        post.set("depthSplit",depthRange?.46f:0.f);
         post.set("viewTan",tanf(camera.fov*rad*.5f));
         post.set("sky",pal.haze);post.set("keyLight",pal.warm);
         post.set("frameX",axes.local(camera.right()));post.set("frameY",axes.local(norm(cross(camera.right(),camera.dir))));post.set("frameZ",axes.local(camera.dir));

@@ -548,119 +548,7 @@ struct Fabric : Borough {
             }
         }
     }
-    struct Landing {V p;float extent;};
-    static Landing anchor(Cell c,Land plot,Cell dir,u64 seed){
-        if(c==Cell{}){
-            if(dir==CZ)return {{1.26f,1.8f,30.47f},0};
-            if(dir==CX)return {{28.f,.4f,-4.7f},0};
-            return {{-32.f,-2.21f,-5.46f},0};
-        }
-        if(yard(c,seed)){
-            auto h=worker(c,seed);
-            if(dir.z)return {{-2.54f,h.rise-.29f,dir.z>0?31.7f:-36.8f},0};
-            return dir.x>0?Landing{{27.75f,h.rise+2.98f,-8.6f},0}:Landing{{-27.82f,h.rise-.29f,11.3f},0};
-        }
-        if(plot.place==Place::Street){
-            float edge=dir.x>0?40.f-avenueWidth(c):-40.f+avenueWidth(c-CX);
-            return {{dir.x?edge:0.f,street+.13f,dir.z*31.f},0};
-        }
-        if(stackService(c,plot)&&dir==-CX)return {cage(plot)-rotate(X,Y,plot.angle)*2.23f,0};
-        if(c==Cell{0,0,-2}&&dir==CZ)return {plot.front+Z*12.48f,0};
-        float spread=plot.place==Place::Purifier?14.03f:plot.place==Place::Causeway?6.72f:11.36f;
-        return {plot.front,spread};
-    }
-    // Transverse branches use shared abutments. Local streets are wide enough
-    // for a row of stalls; maintenance runs carry discharge pipes underfoot.
-    void junction(Landing from,float kerb,int flank,float width,float z){
-        // Flare the street before it meets the pavement. The load-bearing
-        // deck stops at the kerb, leaving an open crossroads in the middle.
-        V target={kerb-flank*.26f,street+.045f,z};
-        V dir=norm(reject(target-from.p,Y));
-        V a=from.p+dir*from.extent;
-        if((target.x-a.x)*flank>-.46f)return;
-        float span=len(reject(target-a,Y));
-        V b=target+X*(flank*std::min(5.f,.23f*span));
-        V c=lerp(a,b,.38f);
-        sweep(a,c,b,target,width,1.17f,Main|Viaduct,0,far()?4:11);
-        if(span>18.6f&&!far()){
-            float x=kerb+flank*1.8f;
-            pier(x,z,land.footing,street-.96f,2.45f,width*.73f);
-            brace({x,street-11.f,z},lerp(c,b,.62f)-Y*1.3f,1.73f);
-        }
-    }
-    void link(Cell dest){
-        Cell id=ch.id,d=dest-id;
-        Land other=Land::at(dest,seed);
-        if(other.empty||(id==Cell{}&&dest==-CZ))return;
-        if(land.place==Place::Street&&other.place==Place::Street&&!yard(id,seed)&&!yard(dest,seed))return;
-        auto start=anchor(id,land,d,seed),finish=anchor(dest,other,-d,seed);
-        Rng layout{ch.key+(d.x?204:179)};
-        Frame3 out=Fold::frame(id,dest);
-        V goal=out.point(finish.p);
-        V course=norm(reject(goal-start.p,Y));
-        V a=start.p+course*start.extent;
-        V b=goal-norm(reject(goal-start.p,out.b.y))*finish.extent;
-        V lateral=norm(cross(Y,course));
-        float bend=(layout.range(5.18f,15.72f)*layout.side());
-        bool market=land.place==Place::Switchworks||other.place==Place::Switchworks;
-        float width=market?layout.range(7.9f,11.65f):layout.range(4.63f,8.6f);
-        if(id==-CZ&&d==-CZ){bend=-3.2f;width=8.52f;}
-        float dist=len(b-a);
-        V u=norm(reject(b-a,Y));
-        V v=norm(reject(b-a,out.b.y));
-        float crown=std::min(3.f,.034f*dist);
-        V c=a+u*(.33f*dist)+lateral*bend+Y*crown;
-        V e=b-v*(.33f*dist)+lateral*(bend*.49f)+out.b.y*crown;
-        if(d==CX&&stackService(dest,other)){
-            // Meet the cage squarely so even the outer edge of a wide,
-            // banked street stops short of the sliding guides.
-            v=out.b*rotate(X,Y,other.angle);
-            e=b-v*std::min(.38f*dist,13.86f);
-        }
-        bool trunk=d.x&&Land::thoroughfare(id.x);
-        if(trunk&&std::min(a.y,b.y)<street+7.78f){
-            float widthRoad=avenueWidth(id);
-            float z=std::clamp((a.z+b.z)*.5f,-2.5f,2.5f);
-            junction(start,40-widthRoad,-1,width,z);
-            junction({goal,finish.extent},40+widthRoad,1,width,z);
-            return;
-        }
-        int segments=far()?5:broad()?9:21;
-        sweep(a,c,e,b,width,market?1.5f:1.06f,Main|(market?Courtyard:Viaduct),0.f,segments);
-        auto& street=ch.roads.back();
-        for(int i=1;i<segments-1;i++){
-            Section& q=street.points[i];
-            V normal=norm(lerp(Y,out.b.y,float(i)/segments));
-            q.b=Basis::along(q.b.z,normal).turn(q.b.z,.069f*sinf(i*pi/segments)*gs::sign(bend));
-        }
-        street.points.back().b=Basis::along(v,out.b.y);
-        street.finish();
-        V p=street.points[segments/2].p;
-        if(!trunk&&dist>31.f){
-            // Piers touch the underside of the deck, not the running face.
-            float low=std::min(-62.f,p.y-52.f);
-            pier(p.x,p.z,low,p.y-(market?1.47f:1.02f),2.94f,2.72f);
-            tube({p.x,land.footing,p.z},{p.x,low,p.z},1.9f,Kind::Pipe);
-            if(!far())for(float side:{1.f,-1.f})brace(p-Y*9.f,p+course*side*6.1f-Y*1.6f,1.13f);
-        }
-        if(broad())return;
-        for(int i=2;i+1<segments-1;i+=2){
-            const auto& p=street.points[i];
-            const auto& q=street.points[i+2];
-            for(int k:{-1,1}){
-                float offset=k*(width*.5f-.13f);
-                V f=p.point(offset,0),g=q.point(offset,0);
-                if(i%6==2&&k==1)unit(f,{.115f,3.27f,.115f},Kind::Lamp,Overlook);
-                if((i/2+(k==1))%5==0)continue;
-                if(market){
-                    railing(f,g,.89f);
-                }else bar(f+Y*.29f,g+Y*.29f,.29f,.64f,Kind::Parapet,Bay);
-                if(k<0)tube(f-Y*1.41f,g-Y*1.41f,.28f,Kind::Pipe,Steam);
-            }
-        }
-    }
-
-
+    void link(Cell target);
     void tramStop(){
         if(!Land::thoroughfare(ch.id.x)||imod(ch.id.z,4)||land.empty)return;
         float w=avenueWidth(ch.id);
@@ -703,7 +591,7 @@ struct Fabric : Borough {
     void waterTower();
     void undercity();
     void bank();
-    Chunk make(){
+    Chunk make(bool connect=true){
         if(land.empty){serviceStreet();return std::move(ch);}
         bool town=home||yard(ch.id,seed)||land.place==Place::Street;
         if(town){
@@ -727,13 +615,22 @@ struct Fabric : Borough {
         }
         tramStop();
         bank();
+        if(ch.id==Cell{0,0,-9})waterTower();
+        if(!broad())facades();
+        undercity();
+        if(!connect||far())return std::move(ch);
+        if(broad()){
+            // A crossing can span two detail levels. Survey with the same
+            // obstacles at both distances so neither landing jumps.
+            auto exact=Fabric(ch.id,seed).make();
+            for(auto& road:exact.roads)if((road.marks&(Main|Branch))==(Main|Branch))
+                ch.roads.push_back(std::move(road));
+            return std::move(ch);
+        }
         // Links belong to the lower survey address and are only built once.
         // The map can stream either side first.
         if((ch.key%7)!=3||std::abs(ch.id.x)<2)link(ch.id-CZ);
-        if(ch.id==Cell{0,0,-9})waterTower();
-        else if((ch.key%5)>1||std::abs(ch.id.z)<=2||ch.id.z==-9)link(ch.id+CX);
-        if(!broad())facades();
-        undercity();
+        if(ch.id!=Cell{0,0,-9}&&((ch.key%5)>1||std::abs(ch.id.z)<=2||ch.id.z==-9))link(ch.id+CX);
         return std::move(ch);
     }
 };
@@ -741,3 +638,4 @@ struct Fabric : Borough {
 
 #include "basins.hpp"
 #include "loading.hpp"
+#include "connections.hpp"
