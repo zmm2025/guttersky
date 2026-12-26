@@ -8,6 +8,7 @@ namespace gs {
 struct Headgate:Stonework {
     static constexpr float gate=11.68f,lane=-6.32f;
     static constexpr float pitch=11.7f,r=4.957f;
+    static constexpr float span=5.41f,flow=span*.829f;
     void floor(float a,float c,float d,float e,float top,float depth,Finish ink){
         b.clad({(a+c)*.5f,top-depth,(d+e)*.5f},{c-a,depth,e-d},ink);
     }
@@ -85,7 +86,7 @@ struct Headgate:Stonework {
         // Five vaults, with different rooms on the two sides. Seats on the
         // long roof can also be reached from the western greenhouse.
         constexpr float high=6.41f,hip=-.521f;
-        constexpr float depth=5.41f;
+        constexpr float depth=span;
         Basis f=Basis::along(X);
         for(int i=-1;i<=3;++i){
             float z=lane+pitch*i;
@@ -111,7 +112,7 @@ struct Headgate:Stonework {
         rim(-1,17.17f,z1);
         rim(1,z0,26.14f);
         rim(1,31.12f,z1);
-        b.box({gate,high+.061f,z},{depth*.829f,.122f,z1-z0},Kind::Channel);
+        b.box({gate,high+.061f,z},{flow,.122f,z1-z0},Kind::Channel);
         if(b.broad())return;
         for(int i=-1;i<=3;++i){
             if(i==3)continue;
@@ -192,7 +193,7 @@ struct Headgate:Stonework {
         floor(-23.8f,29.6f,10.84f,36.64f,-16,2.17f,Finish::Basalt);
         V at=sweepPoint(1,band);
         floor(at.x,8.975f,12.811f,17.08f,level,1.023f,Finish::Stucco);
-        floor(8.975f,9.438f,12.877f,17.08f,level,.122f,Finish::Stucco);
+        floor(gate-span*.5f,gate-flow*.5f,12.877f,17.08f,level,.122f,Finish::Stucco);
         int n=b.level==3?12:b.broad()?18:36;
         V drop=Y*1.024f;
         auto edge=[&](float t){
@@ -315,7 +316,7 @@ struct Headgate:Stonework {
         b.steps({19.334f,-7.93f,30.51f},{19.334f,0,15.14f},2.758f);
         b.steps({23.71f,0,15.14f},{23.71f,top,26.46f},4.682f);
         floor(14.385f,26.13f,26.46f,32.73f,top,.899f,Finish::Stucco);
-        floor(13.916f,14.385f,26.46f,31.11f,top,.122f,Finish::Stucco);
+        floor(gate+flow*.5f,gate+span*.5f,26.46f,31.11f,top,.122f,Finish::Stucco);
         for(float x:{21.397f,25.997f}){
             b.clad({x,-16,27.84f},{.75f,21.677f,.827f},Finish::Glazed);
             b.clad({x,-16,14.21f},{.611f,15.28f,.663f},Finish::Glazed);

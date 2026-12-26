@@ -89,10 +89,9 @@ struct BathCourt {
         }
         if(town.broad())return;
         town.railing({r2,2*level,-24.37f},{edge-.156f,2*level,-24.37f},.857f);
-        town.railing({edge-.156f,2*level,-24.37f},{edge-.156f,2*level,b},.857f);
+        // The eastern door on the second landing continues into the press.
         town.railing({edge-.156f,3*level,c},{edge-.156f,3*level,-9.616f},.857f);
         town.trough({-16.65f,level*3,-10.26f},1.17f,1.24f,.54f,right,1.14f,.53f);
-        town.trough({-16.65f,level*2,-23.66f},1.1f,1.09f,.557f,right,1.53f,.56f);
     }
     void pool(float x,float z,float y,float w,float d){
         town.box({x,y+.121f,z},{w,.242f,d},Kind::Channel);
@@ -177,20 +176,23 @@ struct BathCourt {
             if(i==5)break;
             float inside=t-(i<1?5.12f:3.16f);
             float roof=y+level-.418f;
+            // At the press floor, recess the kitchen. The through lane
+            // from the top stair to the office runs along its north face.
+            float frontDoor=i==4?-5.847f:-8.22f;
             if(i!=0){
                 // Private rooms recede behind a public terrace.
-                pad(b+.41f,inside,-8.22f,.016f,roof,roof-y,i%2?Finish::Indigo:Finish::Glazed);
+                pad(b+.41f,inside,frontDoor,.016f,roof,roof-y,i%2?Finish::Indigo:Finish::Glazed);
                 if(!town.broad()){
-                    town.prop(Monument::Shutter,{inside+.013f,y,-3.81f},right,level-.42f,{6.34f,0,.24f});
+                    town.prop(Monument::Shutter,{inside+.013f,y,i==4?-2.926f:-3.81f},right,level-.42f,{i==4?5.346f:6.34f,0,.24f});
                     town.prop(Monument::Drying,{inside-2.91f,y,.036f},{},level-.431f,{3.76f,0,.22f});
-                    town.prop(Monument::Shutter,{b+.39f,y,-4.21f},left,level-.422f,{6.13f,0,.27f});
+                    town.prop(Monument::Shutter,{b+.39f,y,i==4?-2.946f:-4.21f},left,level-.422f,{i==4?5.215f:6.13f,0,.27f});
                     if(i<1||i==4)
-                        town.trough({t-.634f,y,-6.41f},4.51f,.991f,.63f,right,2.64f,.47f);
+                        town.trough({t-.634f,y,i==4?-4.137f:-6.41f},i==4?3.138f:4.51f,.991f,.63f,right,2.64f,.47f);
                     if(i%2==1)
                         town.trough({b+2.85f,y,lip-.48f},4.48f,.96f,.714f,{},2.31f,.58f);
                 }
             }
-            for(float z:{-8.11f,.32f}){
+            for(float z:{frontDoor+.11f,.32f}){
                 town.clad({inside+.14f,y,z},{.293f,level-.413f,.31f},Finish::Onyx);
             }
         }
@@ -218,7 +220,7 @@ struct BathCourt {
             town.tree({-18.96f,.556f,-3.62f},2.21f,true);
             for(int i=1;i<=5;++i){
                 float y=level*i;
-                if(i>2){
+                if(i>2&&i!=4){
                     town.trough({-30.76f,y,-8.862f},3.45f,1.09f,.72f,back,2.52f,.73f);
                     if(i==5)town.tree({-30.91f,y+.693f,-8.86f},7.64f,false);
                 }
@@ -273,14 +275,14 @@ struct BathCourt {
             float westEdge=i<=0?-34.9f:i<4?-34.57f:-32.64f;
             town.clad({x-.058f,y-.211f,-4.31f},{.169f,.107f,10.29f},Finish::Glazed);
             if(i==1||i==0)continue;
-            town.railing({x-.136f,y,-3.85f},{x-.136f,y,-1.61f},.892f);
+            if(i!=2&&i!=4)town.railing({x-.136f,y,-3.85f},{x-.136f,y,-1.61f},.892f);
             town.railing({westEdge+.151f,y,-7.971f},{westEdge+.151f,y,-2.55f},.931f);
             if(i>=2&&i!=5)
                 town.railing({x-.417f,y,edge-.126f},{x-5.63f,y,edge-.126f},.932f);
         }
         town.trough({-18.813f,0,-8.132f},2.28f,.744f,.551f,right,1.71f,.46f);
         town.clad({-32.43f,level*4,-12.683f},{2.13f,.264f,.24f},Finish::Glazed);
-        town.railing({-34.94f,level*4,-9.71f},{-28.142f,level*4,-9.71f},.873f);
+        town.railing({-34.94f,level*4,-9.71f},{-31.438f,level*4,-9.71f},.873f);
         town.railing({-34.94f,level*4,-9.71f},{-34.94f,level*4,-12.62f},.873f);
         // Copper downpipes mark the otherwise blind face of the stairwell.
         for(float z:{-8.77f,-8.52f}){

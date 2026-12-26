@@ -255,6 +255,10 @@ struct ArcadeRun {
         {Exchange::west,16.64f,-28.14f},{16.26f,31.82f,-28.14f},
         {16.26f,31.82f,29.518f},{19.23f,31.82f,30.17f},{19.23f,31.82f,80.1f},
         {18.946f,31.82f,102.44f}};
+    static constexpr V printWorks[]={
+        {0,0,3.5f},GardenRun::stop[0],GardenRun::stop[1],GardenRun::stop[2],
+        GardenRun::stop[3],GardenRun::stop[4],{7.72f,15.87f,-22.85f},
+        {7.72f,31.82f,8.374f},{18.435f,31.82f,8.374f},{18.435f,31.82f,-19.755f}};
     static constexpr V cistern[]={
         {-36.46f,-16,0},{-26.93f,-16,0},{-26.93f,-6.66f,26.26f},
         {25.43f,2.27f,26.26f},{25.43f,16.64f,-25.44f},{-25.4f,16.64f,-25.44f},

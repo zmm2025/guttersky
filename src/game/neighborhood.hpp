@@ -5,6 +5,7 @@
 #include "seedhouse.hpp"
 #include "exchange.hpp"
 #include "posthouse.hpp"
+#include "press.hpp"
 #include "rainwell.hpp"
 namespace gs {
 
@@ -618,6 +619,7 @@ struct Fabric : Borough {
                 SeedHouse{{*this}}.make();
                 PostHouse{{*this}}.make();
                 Exchange{{*this}}.intake();
+                PrintHouse{{*this}}.make();
                 headworks();
                 postLift();
                 highStreet();

@@ -12,6 +12,7 @@ enum class Cue:u8 { Step,Jump,Land,Skid,Vault,Kick,Wall,Boost,Reset,Check,Finish
 struct TransitSound {
     float lift=0,liftPan=0,train=0,trainPan=0,pitch=1;
     float mail=0,mailPan=0,sorting=0;
+    float press=0,pressPan=0,phase=0;
 };
 struct SoundEvent {Cue type;float amount,pan;Kind surface;};
 struct Events {

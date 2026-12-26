@@ -35,19 +35,22 @@ float overlap(const Skin& a,const Skin& b){
     for(int j=2;j<n;j++)area+=len(cross(x[j-1]-x[0],x[j]-x[0]));
     return .5f*area;
 }
-int inspect(std::initializer_list<Cell> ids,int level){
+int inspect(std::initializer_list<Cell> ids,int first,int next=-1){
     PanelCuts cuts;
     std::vector<Skin> faces;
     Cell root=*ids.begin();
+    if(root.y)root=Weir::from(root,homeSeed).foot;
+    if(next<0)next=first;
     int parcel=0;
     Batch batch;
     for(Cell id:ids){
+        int level=parcel?next:first;
         auto ch=City::build(id,homeSeed,level<2?0:level);
         batch.clear();
         Architecture{batch,Rng{ch.key},level,ch.district}.build(ch);
-        TransitArt{batch}.tracks(id,homeSeed,level);
+        if(!id.y)TransitArt{batch}.tracks(id,homeSeed,level);
         cuts.solve(batch);
-        auto pose=Fold::frame(root,id);
+        auto pose=id.y?Weir::from(id,homeSeed).pose(root,id):Fold::frame(root,id);
         for(size_t i=0;i<batch.data.size();i+=3){
             auto v=batch.data.data()+i;
             if(v->rgba.a>=Evergreen&&v->rgba.a<=Bark)continue;
@@ -89,11 +92,21 @@ int inspect(std::initializer_list<Cell> ids,int level){
             total+=area;
         }
     }
-    printf("Detail %d, %d cells, %zu faces, %d conflicts covering %.5f m2\n",level,parcel,faces.size(),hits,total);
+    printf("Detail %d/%d, %d cells, %zu faces, %d conflicts covering %.5f m2\n",first,next,parcel,faces.size(),hits,total);
     return hits;
 }
 }
 int main(){
-    int errors=inspect({Cell{},-CZ,CX-CZ,CX},0);
+    int errors=0;
+    for(int level:{0,1,2,3})errors+=inspect({Cell{},-CZ,CX-CZ,CX},level);
+    errors+=inspect({Cell{},-CX},0,1);
+    errors+=inspect({-CX,-CX-CX},1,2);
+    errors+=inspect({-CZ,{0,0,-2}},1,2);
+    errors+=inspect({{0,0,-2},{0,0,-3}},1,2);
+    errors+=inspect({{0,0,-4},{0,0,-5}},1,2);
+    errors+=inspect({{0,0,-8},{0,0,-9}},2,3);
+    auto weir=Weir::plan(0,0,homeSeed);
+    errors+=inspect({-CX-CX,weir.tile(0,0),weir.tile(0,1)},0,1);
+    errors+=inspect({weir.tile(3,0),weir.tile(4,0)},1,2);
     return errors!=0;
 }

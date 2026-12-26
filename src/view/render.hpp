@@ -466,6 +466,7 @@ struct Renderer {
         paint.set("shadowProjection",2.f*halfMap*halfMap/(lightFar-lightNear));
         paint.set("lightVP",light);paint.set("eye",camera.p);paint.set("sun",sun);paint.set("gravityUp",zenith);
         paint.set("haze",pal.haze);paint.set("shade",pal.shade);paint.set("warm",pal.warm);paint.set("accent",pal.accent);
+        paint.set("pressPhase",PrintHouse::phase(travel));
         paint.set("clockTime",time);paint.set("focusRange",range);paint.set("shadows",cast?1.f:0.f);
         if(cast){
             int unit=3;rlSetUniform(paint.loc("shadowMap"),&unit,RL_SHADER_UNIFORM_INT,1);

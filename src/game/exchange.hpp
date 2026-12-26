@@ -365,7 +365,7 @@ struct Exchange:Stonework {
             b.bar({16.642f,30.1f,z},{26.61f,30.1f,z},.672f,1.04f,Kind::Girder,Bay);
         }
         if(b.broad())return;
-        b.railing({16.466f,street,-3.96f},{16.466f,street,10.56f},.882f);
+        b.railing({16.466f,street,-3.96f},{16.466f,street,5.963f},.882f);
         b.railing({20.166f,street,-3.96f},{20.166f,street,10.56f},.882f);
         b.trough({25.37f,street,-12.321f},12.63f,2.38f,.68f,Basis::along(X),4.71f,.611f);
         b.tree({25.32f,street+.64f,-11.62f},7.98f,true);

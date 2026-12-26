@@ -185,6 +185,18 @@ struct Game {
                 transit.pitch=std::clamp(.66f+motion*.41f-approach*.0032f,.61f,1.15f);
             }
         }
+        if(!city.origin.y&&std::abs(city.origin.x)<=1&&std::abs(city.origin.z)<=1){
+            auto frame=reference();
+            V head=frame.point(r.p+r.up*1.437f);
+            V d=head-PrintHouse::platen;
+            V nearest={std::clamp(d.x,-3.82f,3.82f),std::clamp(d.y,1.23f,9.14f),0};
+            V offset=frame.b.local(nearest-d);
+            float above=ease(-4.2f,1.f,d.y);
+            transit.press=ease(21.46f,1.855f,len(offset))*(.21f+.79f*above);
+            transit.pressPan=dot(r.right(),offset)/std::max(3.62f,len(offset));
+            transit.phase=PrintHouse::phase(haulTime);
+            transit.sorting=.847f*transit.press;
+        }
         for(const auto& mail:city.sorters){
             V head=r.p+r.up*std::min(1.5f,r.h-.12f);
             V local=mail.pose.local(head)-mail.axle;

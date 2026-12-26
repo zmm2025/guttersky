@@ -446,8 +446,97 @@ struct Interior {
             }
         }
     }
+    void gazette(){
+        m.casing(at(0,0,.052f),{w-.131f,h-.146f,.094f},.247f,Hibiscus,site.frame);
+        m.casing(at(0,0,.108f),{w-.293f,h-.292f,.053f},.193f,Cinder,site.frame);
+        // A folded broadsheet beneath the sun of the masthead.
+        V q=at(-3.071f,0,.147f);
+        m.band(q+y*.104f,x,y,.471f,.436f,Suncloth,18,.017f,pi-.034f);
+        float aspect=.539f;
+        for(float k:{0.f,-.197f}){
+            V c=q+y*k;
+            m.quad(c-x*aspect-y*.106f,c-y*.261f,c-y*.109f,c-x*aspect+y*.04f,Enamel);
+            m.quad(c-y*.261f,c+x*aspect-y*.106f,c+x*aspect+y*.04f,c-y*.109f,Lime);
+        }
+        lettering(m,at(.738f,0,.15f),x,y,.931f,"THE FOLD",Lime);
+    }
+    void typeCase(){
+        // Trays of type, pulled out to different depths. The narrow
+        // brass strips and label slots are visible from the stairs.
+        if(lod>1)return;
+        cut(0,h*.5f,.11f,w,h,.202f,Cinder);
+        for(int j=0;j<6;j++){
+            float v=(j+.5f)*(h/6.f);
+            for(int s:{-1,1}){
+                float u=s*w*.245f;
+                float depth=rng.chance(.111f)?.433f:.17f;
+                cut(u,v,.21f+depth*.5f,w*.467f,h*.148f,depth,j==5?Enamel:Fir,rng.range(.78f,1.21f));
+                if(lod)continue;
+                cut(u,v,.227f+depth,.523f,.197f,.039f,Oxide);
+                tile(u,v,.249f+depth,.384f,.121f,Lime);
+                tile(u-.043f,v,.253f+depth,.195f,.039f,Cinder);
+                cut(u,v-.171f,.256f+depth,.276f,.044f,.078f,Suncloth);
+                if(depth>.4f)for(int k=-3;k<=3;k++)
+                    cut(u+k*.152f,v+.287f,.43f,.132f,.228f,.348f,k%3?Hibiscus:Slate);
+            }
+        }
+    }
+    void letterpress(){
+        float lo=site.dims.y,r=site.dims.z+.059f;
+        // Map both faces to the same uninterrupted web. The two spare
+        // pigment channels hold distance along it and across it.
+        int count=lod?9:22;
+        float span=h-lo,total=2*span+tau*r;
+        V last=at(0,lo,-r);
+        u8 start=0;
+        auto advance=[&](V next,float along){
+            u8 finish=u8(255.f*sat(along/total)+.5f);
+            auto paper=[&](V p,bool right,u8 at){
+                return Vertex{p+x*(right?w*.816f:-w*.816f),{},Color{180,u8(right?255:0),at,Newsprint}};
+            };
+            Vertex a=paper(last,false,start),b=paper(last,true,start);
+            Vertex c=paper(next,true,finish),d=paper(next,false,finish);
+            V normal=norm(cross(b.pos-a.pos,d.pos-a.pos));
+            for(float side:{1.f,-1.f}){
+                a.normal=b.normal=c.normal=d.normal=normal*side;
+                for(auto vertex:{a,b,c,c,d,a})m.data.push_back(vertex);
+                std::swap(a,d);std::swap(b,c);
+            }
+            last=next;start=finish;
+        };
+        advance(at(0,h,-r),span);
+        for(int i=1;i<=count;i++){
+            float a=i*pi/count;
+            advance(at(0,h+r*sinf(a),-r*cosf(a)),span+r*a);
+        }
+        advance(at(0,lo,r),2*span+pi*r);
+        for(int i=1;i<=count;i++){
+            float a=pi+i*pi/count;
+            advance(at(0,lo+r*sinf(a),-r*cosf(a)),2*span+r*a);
+        }
+        if(lod>1)return;
+        for(float side:{-1.f,1.f}){
+            V dir=x*side;
+            for(float center:{h,lo}){
+                V q=at(side*4.108f,center,0);
+                m.pipe(q,q+dir*.194f,.946f,.716f,Enamel,20);
+                m.band(q+dir*.206f,y*side,z,.651f,.067f,Suncloth,21);
+                if(lod)continue;
+                for(int k=0;k<8;k++){
+                    V point=q+dir*.212f+(y*cosf(tau*k/8)+z*sinf(tau*k/8))*.482f;
+                    m.pipe(point-dir*.051f,point+dir*.087f,.061f,.078f,Cinder,6);
+                }
+            }
+            cut(side*3.631f,5.368f,.57f,.483f,2.34f,.197f,Fir);
+            for(int i=-2;i<=2;i++)
+                cut(side*3.631f,5.368f+i*.398f,.681f,.223f,.16f,.057f,i==0?Light:Enamel);
+        }
+    }
     void decorate(){
         switch(site.type){
+            case Monument::Gazette:gazette();break;
+            case Monument::TypeCase:typeCase();break;
+            case Monument::Letterpress:letterpress();break;
             case Monument::Cataract:cataract();break;
             case Monument::IntakeHall:intakeSign();break;
             case Monument::DyeWorks:exchange();break;

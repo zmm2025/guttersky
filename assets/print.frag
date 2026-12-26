@@ -19,6 +19,7 @@ uniform vec3 shade;
 uniform vec3 warm;
 uniform vec3 accent;
 uniform float clockTime;
+uniform float pressPhase;
 uniform float focusRange;
 uniform float shadows;
 uniform int fixtureCount;
@@ -305,7 +306,7 @@ void main(){
         base*=1.-leaf*step(dyeKey,.33)*.36;
 
     }
-    if(ink>=37){
+    if(ink>=37&&ink<=52){
         vec3 tint=vec3(.46);
         float patina=hash(floor(uv*vec2(3.17,.58)));
         float grain=hash(floor(uv*vec2(24.,3.12))+.5);
@@ -396,6 +397,36 @@ void main(){
             base+=vec3(.288,.427,.348)*detail*(fall?.32+streak:edge*.463+.38*step(1.71,a1));
             base+=warm*(.086+.49*glint*vis)*max(.4,rim);
         }
+    }
+    if(ink==54){
+        // Thirty-two front pages circulate around the two drums. The
+        // printed web is a continuous mesh around both ends of the roll.
+        vec2 q=vec2(wash.x*4.,(wash.y-pressPhase)*8.);
+        vec2 edge=min(fwidth(q),vec2(.12));
+        vec2 face=fract(q)-.5;
+        vec2 id=mod(floor(q),vec2(4.,8.));
+        float edition=hash(id);
+        vec3 dye=edition<.35?vec3(.827,.109,.119):edition<.69?vec3(.078,.221,.55):vec3(.017,.43,.346);
+        vec3 paper=vec3(.911,.826,.594);
+        vec3 carbon=vec3(.04,.066,.126);
+        float mask=block(face,vec2(.466,.477),edge);
+        vec3 print=mix(vec3(.54,.466,.331),paper,mask);
+        float topic=block(face-vec2(0.,.376),vec2(.418,.061),edge);
+        float mark=block(face-vec2(.079,.376),vec2(.292,.028),edge);
+        print=mix(print,carbon,topic);
+        print=mix(print,paper,mark);
+        float image=block(face-vec2(0.,.116),vec2(.417,.171),edge);
+        float disc=1.-smoothstep(.148,.164+edge.y,length((face-vec2(.164,.176))*vec2(.68,1.)));
+        float hill=1.-smoothstep(.124,.127+edge.y,face.y+.134*sin(face.x*7.86+edition*3.61));
+        vec3 crest=mix(dye,paper,disc*.91);
+        print=mix(print,mix(crest,carbon,hill*.81),image);
+        vec2 col=vec2((face.x+.43)*3.5,face.y*42.);
+        float measure=hash(floor(col)+id);
+        float narrow=1.-smoothstep(.646,.66+edge.x*3.5,fract(col.x)-measure*.219);
+        float copy=line(col.y,.185,edge.y*42.)*narrow;
+        copy=mix(copy,.382,smoothstep(.005,.021,edge.y));
+        print=mix(print,carbon,copy*block(face-vec2(0.,-.263),vec2(.414,.177),edge));
+        base=print*(.42+.54*value+.24*lit)*tone;
     }
     if(ink==53){
         // Water accelerates away from the copper lips. Use the local

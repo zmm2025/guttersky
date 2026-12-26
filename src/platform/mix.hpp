@@ -37,7 +37,7 @@ struct Sample {
 struct Mixer {
     static constexpr int hz=48000;
     enum Id:int {Foot=0,Grid=10,Land=20,Glove=23,Skid=25,Air=28,Click=29,
-                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Clasp,Snap=Clasp+6,Silt=Snap+6,Brook,Leaves,Splash,Conveyor=Splash+6,Ratchet,Letters,Spray,Tide,Last};
+                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Clasp,Snap=Clasp+6,Silt=Snap+6,Brook,Leaves,Splash,Conveyor=Splash+6,Ratchet,Letters,Spray,Tide,Rollers,Last};
     std::array<Sample,Last> samples;
     struct Voice { int id=-1;double pos=0;float pitch=1,gain=0,pan=0;float start=0,end=0,fade=0; };
     std::array<Voice,40> voices{};
@@ -55,7 +55,7 @@ struct Mixer {
     std::array<float,10949> echoB{};
     int delayA=0,delayB=0;
     float tailA=0,tailB=0;
-    static constexpr int beds=21;
+    static constexpr int beds=22;
     static inline Mixer* currentDevice=nullptr;
     AudioStream stream{};
     bool enabled=false,loaded=false;
@@ -105,6 +105,7 @@ struct Mixer {
         samples[Letters].load(files,"letters");
         samples[Spray].load(files,"spray");
         samples[Tide].load(files,"tide");
+        samples[Rollers].load(files,"rollers");
         for(int i=0;i<17;i++)samples[Sole+i].load(files,"sole"+std::to_string(i));
         samples[Winch].load(files,"drum");
         samples[Catch].load(files,"catch");
@@ -124,7 +125,7 @@ struct Mixer {
         voices[12].id=Winch;voices[13].id=Train;
         voices[14].id=Silt;voices[15].id=Brook;voices[16].id=Leaves;
         voices[17].id=Conveyor;voices[18].id=Letters;
-        voices[19].id=Spray;voices[20].id=Tide;
+        voices[19].id=Spray;voices[20].id=Tide;voices[21].id=Rollers;
         voices[14].pos=samples[Silt].frames*.34;
         voices[3].pos=samples[Strings].frames*.116;
         voices[7].pos=samples[Undertow].frames*.084;
@@ -278,6 +279,8 @@ struct Mixer {
         smoothGain(s.lift,d.lift,6.f);smoothGain(s.liftPan,d.liftPan,7.f);
         smoothGain(s.train,d.train,5.f);smoothGain(s.trainPan,d.trainPan,7.8f);
         smoothGain(s.pitch,d.pitch,6.2f);
+        if(s.press<.0001f&&d.press>.0001f)voices[21].pos=d.phase*samples[Rollers].frames;
+        smoothGain(s.press,d.press,5.67f);smoothGain(s.pressPan,d.pressPan,7.44f);
         smoothGain(s.mail,d.mail,4.8f);smoothGain(s.mailPan,d.mailPan,7.3f);
         smoothGain(s.sorting,d.sorting,d.sorting>s.sorting?.89f:.36f);
         smoothGain(current.chain,dest.chain,2.46f);
@@ -330,6 +333,8 @@ struct Mixer {
         loop(19,current.fx*place.spray*.737f,.832f);
         voices[19].pan=place.sprayPan*.667f;
         loop(20,current.music*tide*(.787f+.18f*drive),1.f);
+        loop(21,current.fx*s.press*.437f,1.f);
+        voices[21].pan=s.pressPan*.875f;
         for(int k=0;k<int(voices.size());k++){
             auto &voice=voices[k];if(voice.id<0)continue;
             auto &s=samples[voice.id];if(!s.frames)continue;
@@ -337,7 +342,7 @@ struct Mixer {
             float l=g*sqrtf(1-voice.pan),r=g*sqrtf(1+voice.pan);
             double step=voice.pitch*s.step;
             if(g<.0001f&&k<beds){voice.pos=fmod(voice.pos+step*frames,s.frames);continue;}
-            bool inRoom=k>=beds||(k>=10&&k<=13)||k==15||k==17||k==19;
+            bool inRoom=k>=beds||(k>=10&&k<=13)||k==15||k==17||k==19||k==21;
             int last=voice.end>0?std::min(s.frames,int(voice.end)):s.frames;
             for(int i=0;i<frames;i++){
                 if(voice.pos>=last){

@@ -252,6 +252,7 @@ struct App {
                     }
                     else if(cap.take=="crossarm"||cap.take=="wallstep")in=roof.input(game,cap.take=="crossarm");
                     else if(cap.take=="exchange"||cap.take=="rainwell")in=hall.input(game,cap.take=="rainwell");
+                    else if(cap.take=="print")in=hall.follow(game,{},ArcadeRun::printWorks,2.41f);
                     else if(cap.take=="garden")in=gardens.input(game);
                     else if(cap.take=="waters")in=spill.input(game);
                     else if(cap.take=="falls")in=spill.input(game,SpillRun::Water);

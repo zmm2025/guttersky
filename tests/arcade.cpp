@@ -96,6 +96,26 @@ int main(){
         printf("dispatch %.0f delivered %d resonance %.3f at %.3f %.3f %.3f\n",t,int(sent),room,r.p.x,r.p.y,r.p.z);
         failures+=!sent||room<.855f;
     }
+    c.base={};
+    run("press",ArcadeRun::printWorks);
+    V back[]={{18.435f,31.82f,8.374f},{7.72f,31.82f,8.374f},{7.72f,15.87f,-22.85f},
+               {-32.854f,3.9675f,-22.85f},{-32.854f,0,-11.11f}};
+    run("stairs down",back);
+    V fire[]={{-9.614f,4.32f,5.221f},{-20.138f,7.935f,4.729f},{-20.138f,7.935f,-4.028f},
+         {4.806f,15.87f,-4.028f},{4.806f,15.87f,-19.726f},{7.72f,15.87f,-19.726f},
+         {7.72f,31.82f,8.374f},{18.435f,31.82f,8.374f}};
+    run("side",fire);
+    V traverse[]={{-23.726f,7.935f,-4.028f},{4.816f,15.87f,-4.028f},{4.816f,15.87f,-19.712f},
+         {-9.156f,15.87f,-19.712f},{-9.156f,15.87f,-7.972f},{-29.52f,15.87f,-7.972f},{-29.52f,15.87f,-11.22f},{-32.864f,15.87f,-11.22f}};
+    run("kitchens",traverse);
+    std::reverse(std::begin(traverse),std::end(traverse));
+    run("cases",traverse);
+    std::reverse(std::begin(fire),std::end(fire));
+    run("air handler",fire);
+    weather({-4.f,19.f,-17.4f},true);weather({0.f,19.f,-8.43f},false);
+    r=Runner{};r.p=PrintHouse::platen+Z*3.44f;
+    g.listenToFreight(g.haulTime);
+    if(g.transit.press<.93f||fabsf(g.transit.pressPan)>.01f||g.transit.sorting<.73f)failures++;
     c.base=CX-CZ;
     using W=Rainwell;
     constexpr float top=W::crown,n=W::north,d=W::gate,h=W::pots;
