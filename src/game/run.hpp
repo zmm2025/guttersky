@@ -80,7 +80,9 @@ inline constexpr Departure stops[]={
     {"Spice Bazaar","Run on woven shades above the spice traders.",
         {-5,0,8},{16.742f,.015f,0},Z,.384f,{36.73f,20.43f,3.699f},{9.611f,-.92f,-5.82f},false,Concourse::Spices},
     {"Foundry","Ride the counterweight beside a working drop forge.",
-        {5,0,-4},{21.61f,-15.985f,12.249f},-X,.373f,{22.f,-6.512f,6.f},{12.1f,-11.f,11.62f},false,Concourse::Foundry}
+        {5,0,-4},{21.61f,-15.985f,12.249f},-X,.373f,{22.f,-6.512f,6.f},{12.1f,-11.f,11.62f},false,Concourse::Foundry},
+    {"The Lantern","Two cities share the walls of one immense chimney.",
+        {3,0,0},{-24.84f,55.91f,12.0648f},X,.227f,{-24.84f,57.548f,12.0648f},{74,87,24}}
 };
 constexpr int stopCount=int(std::size(stops));
 
@@ -258,7 +260,39 @@ struct Game {
             float level=gain*ease(.038f,4.373f,moving);
             if(level>garden.porters){garden.porters=level;garden.cartPan=pan;}
         }
+        for(const auto& shaft:city.shafts){
+            V ear=shaft.pose.local(r.p+r.up*1.61f);
+            V cross=shaft.pose.b.local(right);
+            float weight=0,balance=0;
+            Lamplighter::traffic(shaft,haulTime,ear,84.f,[&](const Lamplighter& lamp,int i,Frame3 seat,float d){
+                V source=seat.p-ear-seat.b.y*1.31f;
+                float gain=ease(76.f,7.f,d)*(.34f+.66f*ease(33.f,4.f,d));
+                if(!gain)return;
+                balance+=dot(cross,norm(source))*gain*gain;
+                weight+=gain*gain;
+                garden.boiler=std::max(garden.boiler,gain);
+                if(d>32.f)return;
+                // Opposite legs land together. Localize the nearer shoe
+                // and play one strike for the pair, on the contact tick.
+                for(int l=0;l<2;l++){
+                    auto leg=lamp.leg(haulTime,i,l);
+                    if(leg.phase>=tick*lamp.speed/lamp.gait())continue;
+                    V a=leg.pad.p-ear,b=lamp.leg(haulTime,i,3-l).pad.p-ear;
+                    V shoe=len2(a)<len2(b)?a:b;
+                    float impulse=ease(29.f,2.3f,len(shoe));
+                    if(impulse>.048f)events.emit(Cue::Stamp,impulse,dot(cross,norm(shoe)));
+                }
+            });
+            if(weight>0)garden.boilerPan=balance/weight;
+        }
         for(const auto& room:city.halls){
+            if(room.lantern){
+                V ear=room.pose.local(r.p+r.up*1.54f)-room.center;
+                V gap=room.half-abs3(ear);
+                float blend=ease(-23.f,1.6f,std::min({gap.x,gap.z,gap.y}));
+                garden.draft=std::max(garden.draft,blend);
+                garden.arc=ease(13.f,137.f,gap.y);
+            }
             if(room.market){
                 // Open doors let the trading floor carry across the stairs.
                 // The music can still be heard outside the glazed roof.

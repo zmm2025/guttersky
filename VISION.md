@@ -30,6 +30,8 @@ Let the paths cross. In a station, a tram passes under the market clock while a 
 
 Let people start where they want to explore. A new starting point is an address in the world. A runner who arrives on foot should find the same place, and the machinery should keep its own time whichever way they get there.
 
+Build the way out with as much care as the way in. From the old apartments you can follow a lift, the post office and the sound of the pumps into the Lantern. On the way back, those same lights should tell you which end of the chimney you reached. Leave a wide place to land when stepping off a moving machine. A runner carries its speed for several more strides.
+
 Check the world in motion. The eye picks up a flickering spoke or a changing silhouette long before it picks up a tiny error in a still. Look at the painted triangles from several distances, including both sides of a change in detail. Listen from the next floor as well as beside the machine.
 
 Mirror’s Edge and Titanfall are movement references. BLAME!, Manifold Garden, industrial hive cities and hand-printed comics inform scale, rhythm, light and texture. The world, characters, routes, artwork and score should have their own identity.

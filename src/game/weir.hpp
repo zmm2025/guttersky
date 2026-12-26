@@ -1,5 +1,5 @@
 #pragma once
-#include "fold.hpp"
+#include "cradle.hpp"
 namespace gs {
 
 // The weirs join two distant stretches of the survey. A walk across one
@@ -119,10 +119,10 @@ struct Weir {
         i64 x=origin.x+i64(floorf(point.x/span.x+.5f));
         int reach=range>600.f?2:1;
         i64 center=floorDiv(x+stride/2,stride);
-        i64 cycle=floorDiv(origin.z,Fold::repeat);
+        i64 cycle=floorDiv(origin.z+Fold::repeat/2,Fold::repeat);
         for(int k=-1;k<=1;k++)for(int bottom:{0,46}){
             i64 z=(cycle+k)*Fold::repeat-bottom;
-            if(z-origin.z>78||z-origin.z< -46)continue;
+            if(range<180.f&&(z-origin.z>78||z-origin.z< -46))continue;
             for(i64 i=center-reach;i<=center+reach;i++){
                 Weir w=plan(i,z,seed);
                 float dx=(w.foot.x-origin.x)*span.x+w.direction*(berth+w.radius*.5f)-point.x;
@@ -137,7 +137,7 @@ struct Weir {
     struct Reading {
         Cell cell{};
         Basis axes{};
-        float affinity=0,distance=0;
+        float affinity=0,distance=0,shaft=0;
     };
     static Reading read(Cell origin,V p,u64 seed){
         Reading sample;
@@ -164,6 +164,18 @@ struct Weir {
             sample.affinity=t.weight;
             sample.distance=life;
         });
+        Cradle::nearby(origin,p,0,seed,[&](const Cradle& w,Frame3 from){
+            auto t=w.project(from.local(p));
+            if(t.mix<=0)return;
+            if(t.mix>.999f){
+                Cell level=t.upper?w.crown():w.foot;
+                sample.cell=Fold::nearest(level,Fold::frame(origin,level).local(p));
+            }
+            V y=norm(lerp(up,from.b*t.up,t.mix),from.b*t.up);
+            V across=norm(cross(y,from.b.z),X);
+            sample.axes={across,y,cross(across,y)};
+            sample.shaft=t.mix;
+        });
         return sample;
     }
     template<class Fn>static void patches(Cell origin,V point,float range,u64 seed,Fn emit){
@@ -182,4 +194,15 @@ struct Weir {
         });
     }
 };
+inline bool Cradle::clear(u64 seed)const{
+    // A spillway can occupy the same three addresses at the other end.
+    // Its presence takes precedence over a new shaft in either direction.
+    return !Weir::claims(foot,seed);
+}
+
+inline Frame3 placement(Cell origin,Cell id,u64 seed){
+    if(id.y<0)return Cradle::from(id,seed).pose(origin,id);
+    if(id.y>0)return Weir::from(id,seed).pose(origin,id);
+    return Fold::frame(origin,id);
+}
 } // namespace gs

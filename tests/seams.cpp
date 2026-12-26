@@ -1,4 +1,5 @@
 #include "view/works.hpp"
+#include "view/lamps.hpp"
 #include "view/transit.hpp"
 #include "view/panels.hpp"
 #include <cstdio>
@@ -112,7 +113,8 @@ int inspect(std::initializer_list<Cell> ids,int first,int next=-1){
     PanelCuts cuts;
     std::vector<Skin> faces;
     Cell root=*ids.begin();
-    if(root.y)root=Weir::from(root,homeSeed).foot;
+    if(root.y<0)root=Cradle::from(root,homeSeed).foot;
+    if(root.y>0)root=Weir::from(root,homeSeed).foot;
     if(next<0)next=first;
     int parcel=0;
     Batch batch;
@@ -123,7 +125,7 @@ int inspect(std::initializer_list<Cell> ids,int first,int next=-1){
         Architecture{batch,Rng{ch.key},level,ch.district}.build(ch);
         if(!id.y)TransitArt{batch}.tracks(id,homeSeed,level);
         cuts.solve(batch);
-        auto pose=id.y?Weir::from(id,homeSeed).pose(root,id):Fold::frame(root,id);
+        auto pose=placement(root,id,homeSeed);
         collect(faces,batch,pose,parcel++);
     }
     float total=0;
@@ -152,6 +154,10 @@ int moving(){
         for(float distance:{12.f,73.f,116.f}){
             Foundry(mesh,h,t,distance).bake();check("freight",i);
         }
+        Lamplighter worker{Cradle::plan(0,0,homeSeed),i%3};
+        for(float distance:{14.f,51.f,98.f,166.f}){
+            LighterArt(mesh,worker,t,i%3,distance).bake();check("lamplighter",i);
+        }
         Survey{mesh}.draw(makeScout({},CX,homeSeed),t,zero);check("surveyor",i);
         art.winch(LiftCar{},t,zero);check("lift",i);
         art.mail(ParcelHoist{{},32,11},t,zero);check("post",i);
@@ -160,8 +166,10 @@ int moving(){
         WarpHoist chain{Loom::winding,Loom::travel,300};
         art.winder(chain,t,chain.deck(t,0));check("spindles",i);
         Site unit{Monument::Turbine,{-1.74f,25.62f,28.38f},Basis::along(-Z),16.925f,u64(i)};
-        Landmark fan(mesh,unit,i%2);
-        fan.turbine();fan.fan(float(t),9+i%5,0);check("fan",i);
+        for(int lod:{0,1,2}){
+            Landmark fan(mesh,unit,lod);
+            fan.turbine();fan.fan(float(t),9+i%5,lod);check("fan",i);
+        }
         Noria wheel{{0,0,0},8.836f,i%2?1:-1,i%3?1:-1,128};
         art.noria(wheel,t,X*12.72f);check("waterwheel",i);
         DropForge forge{{},Basis::along(X*(i%2?1.f:-1.f)),0,34u};
@@ -209,8 +217,25 @@ int main(){
     }
     errors+=inspect({{4,0,-44},{4,0,-45}},1,2);
     errors+=inspect({{-10,0,-53},{-10,0,-54}},1,2);
+    for(int z:{-16,-79,-80}){
+        for(int i:{0,1})errors+=inspect({{i,0,z},{i,0,z-1}},0,1);
+    }
     auto weir=Weir::plan(0,0,homeSeed);
     errors+=inspect({-CX-CX,weir.tile(0,0),weir.tile(0,1)},0,1);
     errors+=inspect({weir.tile(3,0),weir.tile(4,0)},1,2);
+    auto shaft=Cradle::plan(0,0,homeSeed);
+    for(int level:{0,1,2,3}){
+        int next=(level+1)%4;
+        for(int i=0;i<shaft.count();i++){
+            auto tile=shaft.tile(i);
+            errors+=inspect({tile,shaft.tile((i+1)%shaft.count())},level,next);
+            if(shaft.plaza(i)){
+                auto bank=i?shaft.crown():shaft.foot;
+                errors+=inspect({tile,bank,bank+CZ,bank-CZ},level,next);
+                errors+=inspect({bank,bank+CX,bank-CX},level,next);
+            }
+        }
+    }
+    errors+=inspect({{2,0,-25},{3,0,-25},{2,0,-26},{3,0,-26}},0,1);
     return errors!=0;
 }

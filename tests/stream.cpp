@@ -11,7 +11,9 @@ int main(){
     int accepted=0,failures=0;
     size_t vertices=0;
     auto until=std::chrono::steady_clock::now()+std::chrono::seconds(45);
-    for(u64 seed:{homeSeed,homeSeed+174})for(Cell cell:{Cell{},-CZ,CX-CZ,-CZ-CZ,CX-CZ-CZ,CZ,Cell{-5,0,-21},Cell{4,0,-45}}){
+    const Cell cells[]={Cell{},-CZ,CX-CZ,-CZ-CZ,CX-CZ-CZ,CZ,Cell{-5,0,-21},Cell{4,0,-45},
+                        Cell{3,0,0},Cell{3,-1,0},Cell{3,-2,0},Cell{3,-4,0},Cell{3,-13,0},Cell{3,-27,0}};
+    for(u64 seed:{homeSeed,homeSeed+174})for(Cell cell:cells){
         for(int lod:{0,1,2,3}){
             worker.submit(cell,seed,lod);
             // Requests made while a previous tile is building cannot take
@@ -23,6 +25,9 @@ int main(){
                 worker.collect([&](Cell at,u64 key,int detail,const TileGeometry& g,Chunk& data){
                     const auto& a=g.mesh.data;
                     const auto& b=expected.mesh.data;
+                    if(g.rotors.size()!=expected.rotors.size())++failures;
+                    else for(size_t i=0;i<g.rotors.size();i++)
+                        if(g.rotors[i].key!=expected.rotors[i].key||len2(g.rotors[i].at-expected.rotors[i].at))++failures;
                     if(at!=cell||key!=seed||detail!=lod||ch.key!=data.key||ch.shapes.size()!=data.shapes.size()||
                        len2(g.center-expected.center)||len2(g.half-expected.half)||a.size()!=b.size()||
                        (!a.empty()&&std::memcmp(a.data(),b.data(),a.size()*sizeof(Vertex)))){
@@ -60,5 +65,5 @@ int main(){
     printf("%d skyline blocks, %d streamed meshes, %zu vertices, %d differences\n",fringe,accepted,vertices,failures);
     // Destruction is safe with work still outstanding.
     worker.submit({},homeSeed,0);
-    return failures||accepted!=64;
+    return failures||accepted!=8*std::size(cells);
 }

@@ -20,7 +20,10 @@ inline void Fabric::elevator(V floor,float height,Basis face,float delay,float g
         }
         V support=floor+side*(2.38f*k);
         brace(support-Y*.74f,support+cross*4.33f-Y*.74f,.52f);
-        brace(top+side*k*2.34f,top+cross*4.33f+side*k*2.34f-Y*5.9f,.42f);
+        // Brace the landing from below. A strut from the head frame
+        // through the platform cuts across the turn onto the balcony.
+        V seat=support+up*height;
+        brace(seat-up*4.617f,seat+cross*4.33f-up*.541f,.42f);
     }
     for(float k:{1.f,-1.f}){
         V q=base+cross*(k*1.47f)+side*3.72f;

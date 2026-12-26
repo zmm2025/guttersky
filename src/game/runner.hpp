@@ -8,7 +8,7 @@ struct Input {
     float sideways=0,advance=0,lookX=0,lookY=0;
     bool jump=false,jumpDown=false,duck=false,walk=false,use=false;
 };
-enum class Cue:u8 { Step,Jump,Land,Skid,Vault,Kick,Wall,Boost,Reset,Check,Finish,Select,Flip,Plant,Stride,Pass,Drift,Servo,Couple,Vent,Arrival,Departure,Brake,Depart,Grip,Loose,Tray,Delivery,Dip,Strike };
+enum class Cue:u8 { Step,Jump,Land,Skid,Vault,Kick,Wall,Boost,Reset,Check,Finish,Select,Flip,Plant,Stride,Pass,Drift,Servo,Couple,Vent,Arrival,Departure,Brake,Depart,Grip,Loose,Tray,Delivery,Dip,Strike,Stamp };
 struct TransitSound {
     float lift=0,liftPan=0,train=0,trainPan=0,pitch=1;
     float mail=0,mailPan=0,sorting=0;
@@ -668,7 +668,6 @@ struct Runner {
             float phase=side>0?t:footPhase(-1.f);
             auto &foot=soles[i];
             bool step=grounded&&!slide&&roll<=0&&pace>.94f&&phase<.17f;
-            if(foot.fixed&&carrier&&carrier==foot.carrier)foot.at+=supportVelocity*dt;
             if(step&&!foot.fixed){
                 V base=p+gait*((1.f-phase/.085f)*plantReach())+right()*(side*.109f);
                 auto floor=ray(base+up*.42f,-up,.82f,scene);
@@ -733,8 +732,14 @@ struct Runner {
         if(carrier){
             bool present=false;
             for(const Solid& s:scene)if(s.kind==Kind::Carrier&&s.key==carrier){
+                // Advance the body and each planted heel through the same rotation.
+                p=s.carry(p,dt);
                 supportVelocity=s.velocityAt(p);
-                p+=supportVelocity*dt;
+                for(auto& foot:soles)if(foot.fixed&&foot.carrier==carrier){
+                    foot.at=s.carry(foot.at,dt);
+                    float speed=len(s.angular);
+                    if(speed>1.e-5f)foot.normal=rotate(foot.normal,s.angular/speed,speed*dt);
+                }
                 present=true;
                 break;
             }

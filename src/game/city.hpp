@@ -1,6 +1,7 @@
 #pragma once
 #include "transit.hpp"
 #include "sluice.hpp"
+#include "lamplighter.hpp"
 #include <unordered_map>
 #include <functional>
 #include <string>
@@ -14,6 +15,7 @@ struct GardenSound {
     float spray=0,sprayPan=0,reservoir=0;
     float market=0,stalls=0,porters=0,cartPan=0;
     float sluice=0,rhythm=0,forge=0,beat=0,spices=0;
+    float draft=0,arc=0,boiler=0,boilerPan=0;
     float silk=0,loom=0,loomPan=0,stroke=0,phrase=0;
     float salt=0,ridge=0,cutter=0,toolPan=0,toolPhase=0;
 };
@@ -23,6 +25,7 @@ public:
     Cell origin{};
     std::unordered_map<Cell,Chunk,Hasher> chunks;
     std::vector<Solid> near,targets;
+    std::vector<Placed<Cradle>> shafts;
     std::vector<Placed<Hauler>> freight;
     std::vector<Placed<Scout>> scouts;
     std::vector<Placed<Cutter>> cutters;
@@ -42,8 +45,17 @@ public:
             amount=std::max(amount,room.amount(room.pose.local(at)));
         return amount;
     }
+    const char* location(V p)const{
+        if(!halls.empty())for(const auto& room:halls)if(room.lantern&&room.amount(room.pose.local(p))>.1f){
+            auto foundation=Cradle::foundation(origin,seed);
+            if(foundation)return foundation.name();
+        }
+        auto lot=chunks.find(origin);
+        return lot!=chunks.end()?lot->second.name:nullptr;
+    }
     V sampled{1.e9f,0,0};
     static Chunk build(Cell p,u64 seed,int level=0){
+        if(p.y<0)return Lantern(p,seed,level).make();
         return p.y?Sluice(p,seed,level).make():Fabric(p,seed,level).make();
     }
     Chunk& get(Cell p){
@@ -52,7 +64,7 @@ public:
         return it->second;
     }
     void reset(u64 k,Cell base={}){
-        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();halls.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
+        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();halls.clear();shafts.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
         cars.clear();staticNear=staticTargets=0;sampled={1.e9f,0,0};
     }
     void moving(V pos,double clock,double last){
@@ -68,6 +80,11 @@ public:
             auto emit=[&](Solid item){add(f.pose,item);};
             f.solidParts(clock,last,emit);
             f.joints(clock,last,emit);
+        }
+        for(const auto& shaft:shafts){
+            Lamplighter::traffic(shaft,clock,shaft.pose.local(pos),39.f,[&](const Lamplighter& f,int i,Frame3,float d){
+                f.parts(clock,last,i,d<29.f,[&](Solid s){add(shaft.pose,s);});
+            });
         }
         cars.clear();
         Tramway::traffic(origin,pos,clock,last,seed,84.f,[&](Tramway::Car car){
@@ -86,7 +103,7 @@ public:
     void refresh(V pos,bool force=false){
         if(!force && len2(pos-sampled)<sq(4.f))return;
         sampled=pos;
-        near.clear();targets.clear();fields.clear();halls.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
+        near.clear();targets.clear();fields.clear();halls.clear();shafts.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
         auto visit=[&](Cell id,Frame3 frame){
             V q=frame.local(pos);
             if(fabsf(q.x)>112||fabsf(q.z)>144)return;
@@ -121,10 +138,27 @@ public:
             visit(id,Fold::frame(origin,id));
         }
         Weir::patches(origin,pos,31.f,seed,visit);
+        Cradle::patches(origin,pos,31.f,seed,visit);
+        Cradle::nearby(origin,pos,84.f,seed,[&](const Cradle& c,Frame3 root){
+            V mid{0,c.floor+.5f*c.height,c.datum};
+            Enclosure shade{mid,{c.reach+3.f,.5f*c.height+3.f,c.spanZ+2.8f},
+                {.113f,.297f,.292f},.96f,mid,0,false,false,0,true,c.radius};
+            halls.emplace_back(shade,root);
+            // The shadow and shelter of a through-shaft reach both lower
+            // streets. They are outside its rotating gravity field.
+            for(float side:{-1.f,1.f}){
+                V seat=mid+Y*(side*(.5f*c.height+36.17f));
+                if(fabsf(root.local(pos).y-seat.y)>118.f)continue;
+                Enclosure foyer{seat,{c.reach+2.317f,37.913f,c.spanZ+1.572f},
+                    {.252f,.214f,.18f},.68f};
+                halls.emplace_back(foyer,root);
+            }
+            shafts.emplace_back(c,root);
+        });
         staticNear=near.size();staticTargets=targets.size();
         if(chunks.size()>185){
             std::erase_if(chunks,[&](const auto& pair){
-                if(pair.first.y)return len2(Weir::from(pair.first,seed).pose(origin,pair.first).p-pos)>sq(240.f);
+                if(pair.first.y)return len2(placement(origin,pair.first,seed).p-pos)>sq(240.f);
                 auto d=pair.first-mid;
                 return std::abs(d.x)>4||std::abs(d.z)>5;
             });

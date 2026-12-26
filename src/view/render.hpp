@@ -1,5 +1,6 @@
 #pragma once
 #include "works.hpp"
+#include "lamps.hpp"
 #include "transit.hpp"
 #include "air.hpp"
 #include "depth.hpp"
@@ -133,11 +134,13 @@ struct Program {
 };
 struct Tile {
     MeshBuffer mesh;
+    std::vector<Site> rotors;
     int lod=4;
     V center{},half{};
     void upload(const TileGeometry& geometry,int detail){
         lod=detail;
         center=geometry.center;half=geometry.half;
+        rotors=geometry.rotors;
         mesh.upload(geometry.mesh);
     }
     bool visible(Frame3 pose,V eye,const std::array<V,5>& planes)const{
@@ -178,6 +181,8 @@ struct Stream {
     float radius=0;
     int made=0,vertices=0,pending=0,live=0,upgrades=0;
     bool background=true;
+    float nearestGap=0;
+    Cell atGap{};
     void update(City &city,Lens cam,float aspect,float range,bool prime){
         draws.clear();clocks.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();order.clear();
         if(city.seed!=seed){seed=city.seed;tiles.clear();}
@@ -194,8 +199,8 @@ struct Stream {
             focus=mid;radius=range;
             std::erase_if(tiles,[&](const auto &p){
                 Cell d=p.first-mid;
-                if(p.first.y)return len2(Weir::from(p.first,seed).pose(city.origin,p.first).p-cam.p)>sq(range+300.f);
-                return std::abs(d.z)>50||std::abs(d.x)>extent+2||
+                if(p.first.y)return len2(placement(city.origin,p.first,seed).p-cam.p)>sq(range+300.f);
+                return std::abs(d.z)>Fold::repeat||std::abs(d.x)>extent+2||
                     len2(Fold::frame(city.origin,p.first).p-cam.p)>sq(range+295.f);
             });
         }
@@ -203,7 +208,11 @@ struct Stream {
         auto anticipate=[&](Cell id,float d,float forward){
             if(background&&!prime&&!tiles.contains(id))fringe.push_back({id,.43f*d-forward});
         };
-        for(int k=-48;k<=48;k++){
+        // Steps in the survey are not a distance bound. At mid-height the
+        // nearest address changes by almost thirty rows in one tick. A full
+        // turn in each direction keeps the same physical skyline available
+        // across that change. Reject whole columns in the camera frame.
+        for(int k=-Fold::repeat;k<=Fold::repeat;k++){
             Cell column{mid.x,0,mid.z+k};
             Frame3 z=Fold::frame(city.origin,column);
             if(len2(z.p-cam.p)>sq(range+170))continue;
@@ -223,7 +232,7 @@ struct Stream {
                 order.push_back({id,at,dist,lod,seen,shadow});
             }
         }
-        Weir::patches(city.origin,cam.p,range,seed,[&](Cell id,Frame3 at){
+        auto addSurface=[&](Cell id,Frame3 at){
             V to=at.p-cam.p;
             float d=len(to),depth=dot(cam.dir,to);
             constexpr float pad=162.f;
@@ -231,16 +240,18 @@ struct Stream {
             bool seen=depth>=-pad&&fabsf(dot(to,x))<=depth*u+pad*wPad&&fabsf(dot(to,y))<=depth*v+pad*hPad;
             if(!seen&&d>=171.f){anticipate(id,d,depth);return;}
             order.push_back({id,at,d,d<nearDetail?0:d<midDetail?1:d<range*.31f?2:3,seen,d<171.f});
-        });
+        };
+        Weir::patches(city.origin,cam.p,range,seed,addSurface);
+        Cradle::patches(city.origin,cam.p,range,seed,addSurface);
         std::sort(order.begin(),order.end(),[](auto &a,auto &b){return a.depth<b.depth;});
         int work=0;
-        made=vertices=pending=upgrades=0;
+        made=vertices=pending=upgrades=0;nearestGap=range+500;
         prep.collect([&](Cell id,u64 key,int lod,const TileGeometry& prepared,Chunk& chunk){
             auto entry=tiles.find(id);
             if(key!=seed)return;
             if(entry==tiles.end()){
                 if(lod!=3)return;
-                Frame3 pose=id.y?Weir::from(id,key).pose(city.origin,id):Fold::frame(city.origin,id);
+                Frame3 pose=placement(city.origin,id,key);
                 if(len2(pose.p-cam.p)>sq(range+242.f))return;
                 tiles[id].upload(prepared,lod);made++;
                 return;
@@ -269,7 +280,10 @@ struct Stream {
                     else scratch.bake(City::build(n.id,seed,lod),seed,lod,panels);
                     tile.upload(scratch,lod);
                     work+=lod==0?14:lod==1?5:1;made++;
-                }else pending++;
+                }else{
+                    pending++;
+                    if(n.depth<nearestGap){nearestGap=n.depth;atGap=n.id;}
+                }
             }
             if(tile.lod>3)continue;
             if(tile.lod<2){
@@ -284,13 +298,15 @@ struct Stream {
                 if(ch.hasScout)scouts.emplace_back(makeScout(ch.hub,n.id,city.seed),n.pose);
                 if(ch.activeFreight)freight.emplace_back(ch.route,n.pose);
                 for(Site site:ch.sites){
-                    if(site.type==Monument::Turbine)fans.emplace_back(site,n.pose);
                     if(site.type==Monument::Roundel)
                         clocks.push_back({site,n.pose,Tramway::clockOffset(n.id,seed)});
                 }
             }
             bool inside=n.visible&&tile.visible(n.pose,cam.p,planes);
             if(inside||n.shadow){
+                for(const auto& rotor:tile.rotors)
+                    if(n.shadow||len2(n.pose.point(rotor.at)-cam.p)<sq(rotor.size*59.f))
+                        fans.emplace_back(rotor,n.pose);
                 float z=dot(n.pose.point(tile.center)-cam.p,cam.dir);
                 float half=dot(abs3(n.pose.b.local(cam.dir)),tile.half);
                 draws.push_back({&tile,n.pose,inside,n.shadow,z-half-.02f,z+half+.02f});
@@ -387,7 +403,8 @@ struct Renderer {
             bounds[count++]={c.x,c.y,c.z,space.pose.b.y.y};
             bounds[count++]={h.x,h.y,h.z,space.pose.b.y.z};
             bounds[count++]={space.light.x,space.light.y,space.light.z,gain};
-            bounds[count++]={mouth.x,mouth.y,mouth.z,space.market?-1.f-space.market:space.mill?-1.f:space.radius};
+            if(space.lantern)mouth={space.bendRadius,space.half.x-3-space.bendRadius,space.half.y-3-space.bendRadius};
+            bounds[count++]={mouth.x,mouth.y,mouth.z,space.lantern?-6.f:space.market?-1.f-space.market:space.mill?-1.f:space.radius};
         }
         if(count)rlSetUniform(paint.loc("chambers[0]"),bounds,RL_SHADER_UNIFORM_VEC4,count);
         rlSetUniform(paint.loc("boundsCount"),&count,RL_SHADER_UNIFORM_INT,1);
@@ -451,11 +468,32 @@ struct Renderer {
         });
         for(auto &s:stream.fans)place(s.pose,[&]{
             float t=time*(.12f+float(s.key%200)*.001f);
-            Landmark(dynamic,s,len(s.pose.point(s.at)-camera.p)<55?0:1).fan(t,9+int(s.key%5),0);
+            float d=len(s.pose.point(s.at)-camera.p)/detail;
+            int lod=d<65.f?0:d<201.f?1:2;
+            Landmark(dynamic,s,lod).fan(t,9+int(s.key%5),lod);
         });
         for(auto &s:stream.freight)place(s.pose,[&]{
             float distance=len(s.pose.point(s.at(travel))-camera.p);
             Foundry(dynamic,s,travel,distance/detail).bake();
+        });
+        // Occlusion from the hull and each articulated pad stays local
+        // to the stone it crosses, even in fully enclosed parts of the shaft.
+        Vector4 prints[36]{};
+        int nprints=0;
+        auto footprint=[&](V foot,float radius){
+            if(nprints==int(std::size(prints))||len2(foot-camera.p)>sq(39.f))return;
+            prints[nprints++]={foot.x,foot.y,foot.z,radius};
+        };
+        Cradle::nearby(city.origin,camera.p,369.f,city.seed,[&](const Cradle& shaft,Frame3 pose){
+            V eye=pose.local(camera.p);
+            Lamplighter::traffic(shaft,travel,eye,371.f,[&](const Lamplighter& guard,int i,Frame3 f,float distance){
+                if(dot(camera.dir,pose.point(f.p)-camera.p)<-19.f)return;
+                if(distance<49.f){
+                    footprint(pose.point(f.p-f.b.y*guard.platform),7.713f);
+                    for(int leg=0;leg<4;leg++)footprint(pose.point(guard.leg(travel,i,leg).pad.p),2.749f);
+                }
+                place(pose,[&]{LighterArt(dynamic,guard,travel,i,distance/detail).bake();});
+            });
         });
         Tramway::traffic(city.origin,camera.p,travel,travel,city.seed,375.f,[&](const Tramway::Car &car){
             place(car.frame,[&]{
@@ -524,6 +562,9 @@ struct Renderer {
         ClearBackground(pal.air());
         paint.begin();
         lamps(city,camera);
+        int list=paint.loc("prints"),total=paint.loc("printCount");
+        if(total>=0)rlSetUniform(total,&nprints,RL_SHADER_UNIFORM_INT,1);
+        if(list>=0&&nprints)rlSetUniform(list,prints,RL_SHADER_UNIFORM_VEC4,nprints);
         interiors(city,camera.p);
         paint.set("shadowProjection",2.f*halfMap*halfMap/(lightFar-lightNear));
         paint.set("lightVP",light);paint.set("eye",camera.p);paint.set("sun",sun);paint.set("gravityUp",zenith);

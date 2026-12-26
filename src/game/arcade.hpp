@@ -132,8 +132,15 @@ struct Arcade:Stonework {
             float out=k*(path.half-.193f);
             // Cut the girder on the same bisector as the road. A box
             // squared off to the chord overlaps its neighbour on a bend.
-            Road girder;
+            Road girder,rail;
             girder.half=.255f;girder.thick=.593f;
+            rail.half=.0535f;rail.thick=.161f;
+            // The thinner handrail needs the same mitre as the girder.
+            // End caps at the district boundary would share a plane.
+            if(near())for(int i=0;i<=steps;i+=2){
+                const auto &section=path.points[i];
+                rail.points.push_back({section.point(out,.9585f),section.b});
+            }
             for(const auto& section:path.points)
                 girder.points.push_back({section.point(out,-.8235f),section.b});
             for(int i=0;i<steps;i++){
@@ -145,8 +152,9 @@ struct Arcade:Stonework {
                     V post=p.point(out,0);
                     beam(post,post+p.b.y*1.171f,.214f,.186f,F::Wood,p.b.x);
                     glow(post+p.b.y*1.325f,{.211f,.326f,.192f},c.trade==Concourse::Water,p.b);
-                    auto &last=path.points[i+2];
-                    beam(p.point(out,.878f),last.point(out,.878f),.107f,.161f,F::CastIron);
+                    rail.walls(i/2,[&](V a,V q,V r,V tail,int wall){
+                        if(wall!=4||!i)quad(a,q,r,tail,F::CastIron);
+                    });
                 }
             }
         }

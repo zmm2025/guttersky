@@ -25,7 +25,7 @@ struct Landmark {
     void radialBlade(float angle,float spacing,Ink ink,int lod){
         // Sweep both rims through one blade pitch. The width at the root
         // is angular too, so neighbouring blades never share the hub face.
-        int segments=lod?3:7;
+        int segments=lod>1?2:lod?3:7;
         V prevL{},prevR{};
         for(int i=0;i<=segments;i++){
             float t=float(i)/segments;
@@ -38,7 +38,7 @@ struct Landmark {
                 float gain=1.027f-.151f*t;
                 m.quad(prevL,l,r,prevR,ink,gain);
                 m.quad(prevR,r,l,prevL,ink,gain);
-                m.quad(prevR,r,r-n*a*.017f,prevR-n*a*.017f,Steel);
+                if(lod<2)m.quad(prevR,r,r-n*a*.017f,prevR-n*a*.017f,Steel);
                 if(!lod){
                     V back=prevR+(prevL-prevR)*.046f;
                     V tip=r+(l-r)*.046f;
@@ -63,7 +63,14 @@ struct Landmark {
         float lip=a*.268f;
         m.pipe(p-n*a*.255f,p+n*a*.095f,a*1.073f,a*1.022f,Carbon,28);
         m.pipe(p+n*a*.11f,p+n*a*.35f,a*.235f,a*.176f,Deep,20);
-        if(detail>1)return;
+        if(detail>1){
+            if(a>=6.f){
+                ring(lip,a*1.071f,a*.107f,Slate,22);
+                ring(lip+.051f,a*.972f,a*.041f,Yellow,22);
+                ring(a*.367f,a*.152f,a*.023f,Vermilion,14);
+            }
+            return;
+        }
         ring(lip,1.081f*a,.115f*a,Slate,36);
         ring(lip+.012f,a*.954f,a*.093f,Carbon,36);
         ring(lip+.038f,a*.986f,a*.031f,Yellow,36);

@@ -37,10 +37,10 @@ struct Sample {
 struct Mixer {
     static constexpr int hz=48000;
     enum Id:int {Foot=0,Grid=10,Land=20,Glove=23,Skid=25,Air=28,Click=29,
-                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Clasp,Snap=Clasp+6,Silt=Snap+6,Brook,Leaves,Splash,Conveyor=Splash+6,Ratchet,Letters,Spray,Tide,Rollers,Brine,Cutting,Bias,Jacquard,Parade,Produce,Rattle,Crate,Millrace,Scoop,WoodSoles,WetSoles,Redcast,Cardamom,Drop,CanvasSoles,Last};
+                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Clasp,Snap=Clasp+6,Silt=Snap+6,Brook,Leaves,Splash,Conveyor=Splash+6,Ratchet,Letters,Spray,Tide,Rollers,Brine,Cutting,Bias,Jacquard,Parade,Produce,Rattle,Crate,Millrace,Scoop,WoodSoles,WetSoles,Redcast,Cardamom,Drop,CanvasSoles,Phosphor,Downdraught,Bellows,Servos,Knuckle,Last=Knuckle+7};
     std::array<Sample,Last> samples;
     struct Voice { int id=-1;double pos=0;float pitch=1,gain=0,pan=0;float start=0,end=0,fade=0; };
-    std::array<Voice,50> voices{};
+    std::array<Voice,58> voices{};
     struct Mix {float master=.7f,fx=.85f,music=.62f,rush=0,air=0,yard=0,quiet=1,duct=0,rain=0,speedway=0,depth=0,inside=0,motor=0,side=0,fan=0,fanSide=0,chain=0;TransitSound transit{};GardenSound garden{};};
     struct Message {Mix mix{};Voice cue{};};
     std::array<Message,256> queue{};
@@ -56,12 +56,12 @@ struct Mixer {
     std::array<float,10949> echoB{};
     int delayA=0,delayB=0;
     float tailA=0,tailB=0;
-    static constexpr int beds=32;
+    static constexpr int beds=36;
     static inline Mixer* currentDevice=nullptr;
     AudioStream stream{};
     bool enabled=false,loaded=false;
     Rng rnd{8349};
-    int prev[17]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
+    std::array<int,18> prev=[](){std::array<int,18> a;a.fill(-1);return a;}();
     static void callback(void* out,unsigned count){
         if(currentDevice)currentDevice->mix(static_cast<float*>(out),int(count));
     }
@@ -114,6 +114,9 @@ struct Mixer {
         samples[Rattle].load(files,"porter");
         samples[Crate].load(files,"crate");
         samples[Millrace].load(files,"millrace");samples[Scoop].load(files,"scoop");
+        for(int i=0;i<7;i++)samples[Knuckle+i].load(files,"knuckle"+std::to_string(i));
+        samples[Bellows].load(files,"bellows");samples[Servos].load(files,"servos");
+        samples[Phosphor].load(files,"phosphor");samples[Downdraught].load(files,"downdraught");
         samples[Redcast].load(files,"redcast");samples[Cardamom].load(files,"cardamom");
         samples[Drop].load(files,"dropforge");
         samples[CanvasSoles].load(files,"canvassoles");
@@ -143,7 +146,10 @@ struct Mixer {
         voices[22].id=Brine;voices[23].id=Cutting;
         voices[24].id=Bias;voices[25].id=Jacquard;
         voices[26].id=Parade;voices[27].id=Produce;voices[28].id=Winch;
+        voices[34].id=Bellows;voices[35].id=Servos;
+        voices[32].id=Phosphor;voices[33].id=Downdraught;
         voices[29].id=Millrace;voices[30].id=Redcast;voices[31].id=Cardamom;
+        voices[32].pos=samples[Phosphor].frames*.349f;
         voices[22].pos=samples[Brine].frames*.482f;
         voices[26].pos=samples[Parade].frames*.23;
         voices[14].pos=samples[Silt].frames*.34;
@@ -250,6 +256,7 @@ struct Mixer {
             case Cue::Drift:play(Shift,.39f,.81f);break;
             case Cue::Couple:play(Engage,.71f*gain,rnd.range(.92f,1.02f),pan);break;
             case Cue::Vent:play(Venting,.58f*gain,rnd.range(.86f,1.06f),pan);break;
+            case Cue::Stamp:play(Knuckle+variant(17,7),gain*.254f,rnd.range(.726f,1.089f),pan);break;
             case Cue::Stride:{
                 int k=variant(8,3);
                 constexpr float start[]={1.802f,1.425f,3.595f};
@@ -365,6 +372,10 @@ struct Mixer {
             voices[24].pos=arrive.phrase*samples[Bias].frames;
         if((resume||place.loom<.0001f)&&arrive.loom>.0001f)
             voices[25].pos=arrive.stroke*samples[Jacquard].frames;
+        smoothGain(place.boiler,arrive.boiler,6.2f);
+        smoothGain(place.boilerPan,arrive.boilerPan,10.661f);
+        smoothGain(place.draft,arrive.draft,arrive.draft>place.draft?1.19f:.64f);
+        smoothGain(place.arc,arrive.arc,1.8f);
         smoothGain(place.silk,arrive.silk,arrive.silk>place.silk?1.04f:.583f);
         smoothGain(place.loom,arrive.loom,6.93f);smoothGain(place.loomPan,arrive.loomPan,7.84f);
         smoothGain(place.ridge,arrive.ridge,1.63f);
@@ -383,7 +394,8 @@ struct Mixer {
         float rest=std::max(0.f,1.f-sluice-tide-mineral-mill-market);
         float forge=ease(.049f,.824f,place.forge)*rest;
         float tea=ease(.059f,.807f,place.spices)*(rest-forge);
-        float district=current.music*(rest-forge-tea);
+        float lamp=ease(.039f,.847f,place.draft)*(rest-forge-tea);
+        float district=current.music*(rest-forge-tea-lamp);
         float musical=district*(1.f-current.duct*.21f)*(1.f-orchard)*(1.f-letters);
         float drive=ease(.25f,.90f,t);
         float sweep=ease(-.66f,.66f,sinf(float(elapsed)*.057f-1.1f));
@@ -437,6 +449,11 @@ struct Mixer {
         loop(29,current.music*sluice*(1.172f+.132f*drive),1.f);
         loop(30,current.music*forge*(.937f+.164f*drive),1.f);
         loop(31,current.music*tea*(.988f+.123f*drive),1.f);
+        loop(32,current.music*lamp*(1.248f+.159f*drive+.14f*place.arc),1.f);
+        loop(33,current.fx*place.draft*(.159f+.121f*place.arc),.721f+.354f*place.arc);
+        loop(34,current.fx*place.boiler*.361f,.782f+place.boiler*.172f);
+        loop(35,current.fx*place.boiler*place.boiler*.284f,.74f+.21f*place.boiler);
+        voices[34].pan=place.boilerPan*.79f;voices[35].pan=place.boilerPan*.94f;
         voices[28].pan=place.cartPan*.91f;
         for(int k=0;k<int(voices.size());k++){
             auto &voice=voices[k];if(voice.id<0)continue;
@@ -445,7 +462,7 @@ struct Mixer {
             float l=g*sqrtf(1-voice.pan),r=g*sqrtf(1+voice.pan);
             double step=voice.pitch*s.step;
             if(g<.0001f&&k<beds){voice.pos=fmod(voice.pos+step*frames,s.frames);continue;}
-            bool inRoom=k>=beds||(k>=10&&k<=13)||k==15||k==17||k==19||k==21||k==23||k==25||k==27||k==28;
+            bool inRoom=k>=beds||(k>=10&&k<=13)||k==15||k==17||k==19||k==21||k==23||k==25||k==27||k==28||k==35;
             int last=voice.end>0?std::min(s.frames,int(voice.end)):s.frames;
             for(int i=0;i<frames;i++){
                 if(voice.pos>=last){

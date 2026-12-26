@@ -12,6 +12,7 @@ uniform sampler2D shadowMap;
 uniform mat4 lightVP;
 uniform float shadowProjection;
 uniform vec3 eye;
+uniform vec3 axis[3];
 uniform vec3 gravityUp;
 uniform vec3 sun;
 uniform vec3 haze;
@@ -24,6 +25,8 @@ uniform float focusRange;
 uniform float shadows;
 uniform int fixtureCount;
 uniform vec4 fixture[10];
+uniform int printCount;
+uniform vec4 prints[36];
 uniform int boundsCount;
 uniform vec4 chambers[24];
 
@@ -219,16 +222,18 @@ void main(){
     if(ink==31)a=.25;
     // Enclose the surface being shaded. A sunlit street through a
     // doorway must stay bright when the viewer moves into the building.
-    float cover=0.,weft=0.,bazaar=0.,trade=0.;
+    float cover=0.,weft=0.,bazaar=0.,trade=0.,shaft=0.;
+    vec3 well=vec3(0.),elbow=vec3(0.);
     vec3 aisle=vec3(0.);
     vec3 mill=vec3(0.);
     vec3 interior=vec3(0.);
-    if(dist<157.)for(int i=0;i<boundsCount;i+=4){
+    if(dist<766.)for(int i=0;i<boundsCount;i+=4){
+        vec4 mouth=chambers[i+3];
+        if(dist>=157.&&mouth.w!= -6.)continue;
         vec3 d=p-chambers[i].xyz;
         vec2 turn=vec2(chambers[i].w,chambers[i+1].w);
         d.yz=vec2(dot(d.yz,turn),dot(d.yz,vec2(-turn.y,turn.x)));
         vec3 gaps=chambers[i+1].xyz-abs(d);
-        vec4 mouth=chambers[i+3];
         if(mouth.w>0. && d.y>mouth.y-8.){
             float r=length(d.xz-mouth.xz);
             float rel=max(0.,1.-max(0.,r-mouth.w)/15.6);
@@ -238,7 +243,14 @@ void main(){
         }
         float inside=smoothstep(-.16,6.24,min(gaps.x,gaps.z))*smoothstep(.036,1.02,gaps.y);
         float weight=inside*chambers[i+2].w*(1.-smoothstep(104.,157.,dist));
-        if(mouth.w< -1.5 && weight>bazaar){
+        if(mouth.w== -6.){
+            float inner=smoothstep(-4.12,1.1,min(gaps.x,gaps.z))*smoothstep(-2.61,.72,gaps.y);
+            weight=inner*chambers[i+2].w*(1.-smoothstep(548.,766.,dist));
+            if(weight>shaft){
+                shaft=weight;
+                well=d;elbow=mouth.xyz;
+            }
+        }else if(mouth.w< -1.5 && weight>bazaar){
             bazaar=weight;
             trade=-mouth.w;
             aisle=d-mouth.xyz;
@@ -619,6 +631,72 @@ void main(){
         vec3 plank=mix(vec3(.612,.347,.164),oak*(.947+.071*grain-.416*edge),fade);
         base=plank*tone*(.453+.619*value+.525*lit)+warm*(.07*rim+.181*vis*glint);
     }
+    if(ink==75){
+        // Look through the mullions at an interior cell. Taking the
+        // first side hit gives the jambs, floor and ceiling real parallax
+        // as the eye goes past, including in the inverted district.
+        vec3 N=normalize(surfaceNormal);
+        vec3 H=abs(N.y)>.9?vec3(1.,0.,0.):normalize(cross(vec3(0.,1.,0.),N));
+        vec3 V=cross(N,H);
+        vec2 dim=vec2(3.753,4.265);
+        vec2 room=vec2(dot(local,H),dot(local,V)-.014)/dim;
+        vec2 blur=max(fwidth(room),vec2(.00001));
+        vec2 q=fract(room)-.5;
+        vec2 address=floor(room);
+        float salt=hash(address+.37);
+        float glow=hash(address+3.981);
+        vec3 path=ray*mat3(axis[0],axis[1],axis[2]);
+        vec3 dir=vec3(dot(path,H),dot(path,V),max(.035,-dot(path,N)));
+        vec2 range=(vec2(.5)-sign(dir.xy)*q)*dim/max(abs(dir.xy),vec2(.001));
+        float end=4.628/dir.z;
+        float dist=min(end,min(range.x,range.y));
+        vec2 wall=q+dir.xy*dist/dim;
+        float depth=dir.z*dist/4.628;
+        bool side=range.x<min(end,range.y),floorHit=range.y<min(end,range.x);
+        float face=side?.488:floorHit?(dir.y<0.?.21:.634):1.;
+        float cone=smoothstep(-.535,.203,wall.y);
+        float middle=smoothstep(.223,.991,depth);
+        vec3 fire=mix(vec3(.95,.315,.081),vec3(1.,.833,.445),salt);
+        if(glow>.786)fire=mix(vec3(.238,.58,.607),vec3(.752,1.,.887),salt);
+        float level=glow<.32?.074:1.;
+        vec3 litRoom=fire*(.38+.572*cone+.238*middle)*face;
+        // Staggered shades, a work lamp, shelves, and the dark silhouettes
+        // of objects on the sill break up the lit faces of adjacent flats.
+        float edgeStroke=1.-smoothstep(.012,.021+blur.x,abs(wall.y-.111));
+        float shelf=step(wall.x,.049)*step(.512,depth)*edgeStroke;
+        float column=1.-smoothstep(.013,.027+blur.x,abs(wall.x-.258));
+        float pool=1.-smoothstep(.069,.172+blur.x,length((wall-vec2(.154,.239))*vec2(1.,1.417)));
+        litRoom*=1.-.58*shelf-.16*column;
+        litRoom+=vec3(.97,.831,.538)*pool*step(.691,depth)*step(.31,salt);
+        float shadePanel=smoothstep(.207+salt*.206,.218+salt*.206+blur.x,abs(q.x));
+        float blind=smoothstep(.559-glow*.521,.586-glow*.521+blur.y,q.y);
+        litRoom=mix(litRoom,fire*(.235+.137*cos(q.x*118.)),max(blind,shadePanel)*.69);
+        vec2 edge=abs(q);
+        float detail=1.-smoothstep(.031,.351,max(blur.x,blur.y));
+        float frame=max(line(room.x*3.,.026,blur.x*1.37),line(room.y*2.,.018,blur.y));
+        frame=max(frame,max(smoothstep(.441,.454+blur.x,edge.x),smoothstep(.315,.336+blur.y,edge.y)));
+        vec3 oil=vec3(.025,.067,.089);
+        base=mix(fire*level*.342+oil,litRoom*level+oil,detail);
+        base=mix(base,oil,frame*detail);
+        base+=vec3(.033,.15,.204)*(.184+.891*rim);
+        emitting=(1.-detail*frame)*level;
+    }
+    if(ink==74){
+        // Frosted borosilicate over the radiant heat vessels. Long
+        // channels of moving vapour are behind the fixed glass ribs.
+        vec2 q=vec2(uv.x*.867,local.z*1.766);
+        vec2 dd=max(vec2(.0001),fwidth(q));
+        float flow=sin(local.z*.42+clockTime*.28+1.42*sin(q.x*.469+clockTime*.16));
+        float slit=1.-smoothstep(.022,.104+dd.y,abs(fract(q.y)-.5));
+        float seam=max(line(q.x,.059,dd.x*.47),line(q.y*.109,.023,dd.y*.054));
+        float veil=1.-smoothstep(.06,.718,length(dd));
+        float cloud=sin(uv.x*.481+flow*.973+local.y*.197);
+        float heat=smoothstep(-1.4,1.97,cloud+flow+.453*sin(local.y*.41));
+        vec3 gas=mix(vec3(.968,.204,.036),vec3(1.,.963,.439),heat);
+        gas+=vec3(.065,.311,.26)*slit*veil;
+        base=gas*(.88+.32*rim-.41*seam*veil)+.068;
+        emitting=1.;
+    }
     if(cover>0. && ink!=9 && ink!=10 && ink!=13){
         float indirect=.53+.21*up+.14*rim;
         vec3 pigment=base*(vec3(.7,.772,.85)+interior*.72);
@@ -668,6 +746,73 @@ void main(){
         float source=max(float(ink==9||ink==10||ink==13),clamp(emitting,0.,1.));
         base=mix(base,drift,bazaar*(1.-source));
     }
+    if(shaft>0.){
+        if(ink==68){
+            // Develop the stone along the curved street. Wear follows the
+            // actual lateral offset and stance of the vehicle, through all
+            // four bends and reversal of the apparent vertical.
+            vec2 v=abs(well.xy)-elbow.yz;
+            float radius=elbow.x;
+            float polar=atan(max(0.,v.x),max(.0001,v.y));
+            float across=abs(well.z+18.486);
+            float s=min(0.,v.x)-min(0.,v.y)+radius*polar;
+            float verge=abs(across-6.232);
+            float joint=abs(across-8.114);
+            float smoothness=1.-smoothstep(71.,218.,dist);
+            float antialias=min(.27,.011+pixel);
+            float seal=1.-smoothstep(.315,.315+antialias,joint);
+            float brass=1.-smoothstep(.046,.046+antialias,abs(joint-.256));
+            float along=s+.034*sin(6.*well.z+sin(.53*s));
+            float slat=line(along*2.67,.106,.017+antialias*1.94);
+            float access=(1.-smoothstep(.481,.481+antialias,abs(across-1.153)));
+            float inset=(1.-smoothstep(.046,.046+antialias,abs(across-2.991)));
+            float grit=hash(floor(vec2(along*.71,well.z*7.89)));
+            float scrape=abs(sin(s*.43+well.z*19.+sin(s*1.18)));
+            float stripe=sin(s*.528+well.z*2.2);
+            float foot=1.-smoothstep(.449,1.166+.223*stripe,verge);
+            float dust=mix(.861,1.05,scrape)*mix(.834,1.238,grit);
+            float worn=(.22+.25*stripe*stripe)*smoothness;
+            vec3 umber=vec3(.461,.216,.106);
+            vec3 enamel=vec3(.936,.779,.489);
+            vec3 ground=base*mix(vec3(1.),vec3(.998,.753,.737),1.-smoothstep(7.86,8.181,across));
+            ground=mix(ground,vec3(.119,.153,.163),foot*.373);
+            ground+=umber*(.32+.38*scrape+.71*grit)*foot*worn;
+            float grate=max(.774*seal,access*.644);
+            ground=mix(ground,vec3(.051,.114,.154)*(.28+.72*dust),grate);
+            float hatch=seal*slat*(1.-smoothstep(.04,.16,pixel));
+            float strength=(.26+.52*dust);
+            ground=mix(ground,vec3(.038,.067,.098),hatch);
+            float infill=max(brass,inset*step(.18,fract(s*.133)));
+            ground=mix(ground,enamel*(.381+.426*up)*strength,infill*.819);
+            base=mix(base,ground,shaft*smoothness);
+        }
+        // Each light well throws a long, broken fan over the opposite
+        // terraces. Their reference frame remains fixed through a bend.
+        float y=well.y;
+        float h=abs(y);
+        float distanceToSide=abs(well.x);
+        float rayA=well.z-.231*y+.459*well.x;
+        float rayB=y+.39*well.x-.211*well.z;
+        float through=1.-smoothstep(.071,.291,abs(fract(rayA*.034+.39)-.5));
+        float cone=1.-smoothstep(.07,.393,abs(fract(rayB*.00673+.5)-.5));
+        float shutters=smoothstep(.018,.064,abs(fract(rayB*.084)-.5));
+        float penumbra=.266+.734*shutters;
+        float solid=.15+.85*through;
+        float pool=cone*solid*penumbra;
+        float falloff=smoothstep(33.,82.,distanceToSide);
+        float heat=.5+.5*sin(.017*y+.0084*well.x);
+        float west=smoothstep(8.,55.,well.z);
+        float old=1.-smoothstep(73.,338.,h);
+        vec3 hazeLit=mix(vec3(.241,.893,.986),vec3(1.,.669,.282),heat*.639+west*.361);
+        vec3 nearColor=mix(vec3(.234,.471,.531),vec3(.394,.249,.437),old*.85);
+        float scatter=.182+.488*up+.384*abs(n.z)+.34*rim+.11*falloff;
+        vec3 sky=mix(vec3(.119,.416,.421),vec3(.163,.263,.384),old);
+        vec3 bounced=base*(nearColor+.36*scatter+.27*through+pool*hazeLit*(1.11+.74*scatter));
+        bounced+=hazeLit*(.055*through+.166*pool+.036*rim)*scatter;
+        bounced+=sky*(.016+.081*scatter);
+        float source=max(float(ink==9||ink==10||ink==13),clamp(emitting,0.,1.));
+        base=mix(base,bounced,shaft*(1.-source));
+    }
     if(dist<27.){
         vec3 light=vec3(0.);
         for(int i=0;i<fixtureCount;i++){
@@ -683,6 +828,18 @@ void main(){
             }
         }
         base+=light*(.11+.56*a)*(1.-clamp(base,0.,1.));
+    }
+    if(ink==68&&dist<38.&&printCount>0){
+        float shadow=0.;
+        for(int i=0;i<printCount;i++){
+            vec3 off=(p-prints[i].xyz)/prints[i].w;
+            float pad=float(prints[i].w<4.);
+            float d2=dot(off,off);
+            float soft=1.-smoothstep(.012,.992,d2);
+            float contact=1.-smoothstep(.092,.389,d2);
+            shadow=max(shadow,.467*soft+(.072+.326*pad)*contact);
+        }
+        base*=1.-shadow*(1.-smoothstep(24.,38.,dist))*vec3(1.,.942,.836);
     }
     float glow=pow(max(0.,dot(ray,sun)),12.);
     vec3 air=mix(mist(ray),interior*.79,cover);
@@ -701,6 +858,15 @@ void main(){
         if(trade==3.)beams=vec3(.117,.416,.467);
         air=mix(air,beams,bazaar);
         fog=mix(fog,1.-exp(-.0063*max(0.,dist-3.)),bazaar);
+    }
+    if(shaft>0.){
+        float gel=smoothstep(-198.,192.,well.y);
+        vec3 smoke=mix(vec3(.077,.301,.339),vec3(.139,.237,.384),gel);
+        float light=smoothstep(.31,.89,.5+.5*sin(.017*well.y-.004*well.z));
+        smoke+=vec3(.221,.161,.014)*light*(.28+.72*smoothstep(9.,60.,well.z));
+        air=mix(air,smoke,shaft);
+        float rise=1.-exp(-.00585*max(0.,dist-5.));
+        fog=mix(fog,rise,shaft);
     }
     vec3 color=mix(base,air,fog);
     color+=warm*glow*min(.27,dist*.0017)*(1.-cover);
