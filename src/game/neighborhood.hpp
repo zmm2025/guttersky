@@ -8,6 +8,7 @@
 #include "press.hpp"
 #include "rainwell.hpp"
 #include "saltcut.hpp"
+#include "loom.hpp"
 namespace gs {
 
 enum class Place {Street, Habitats, Purifier, Substation, Causeway, Switchworks, Kilns};
@@ -72,6 +73,7 @@ struct Land {
         float level=r.range(-21.74f,15.31f);
         if(c==Cell{}){x=0;z=-3.1f;level=0;}
         else if(c==-CZ){x=0;z=0;level=-1.f;}
+        else if(Loom::ward(c)){x=.65f;z=-21.177f;level=c==CZ?Loom::market:Loom::street;}
         else if(c==CX-CZ){x=-23.61f;level=-16.f;z=0;}
         else if(c.x==0&&c.z==-2){x=-3.22f;z=3.11f;level=-5.6f;}
         else if(c.x==0&&c.z==-3){x=-8.51f;level=-18.f;}
@@ -591,7 +593,11 @@ struct Fabric : Borough {
         if(land.empty){serviceStreet();return std::move(ch);}
         bool town=home||yard(ch.id,seed)||land.place==Place::Street;
         auto seam=SaltCut::measure(ch.id,seed);
-        if(seam){
+        bool mill=Loom::ward(ch.id);
+        if(mill){
+            serviceStreet();
+            Loom{{*this}}.make();
+        }else if(seam){
             serviceStreet();
             SaltCut{{*this},seam}.make();
         }else if(ch.id==-CX){
@@ -637,7 +643,7 @@ struct Fabric : Borough {
                 default:break;
             }
         }
-        if(!wharf&&!seam){
+        if(!wharf&&!seam&&!mill){
             tramStop();
             if(ch.id!=CX-CZ)bank();
             if(ch.id==Cell{0,0,-9})waterTower();

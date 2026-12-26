@@ -47,16 +47,16 @@ struct LiftCar {
     }
 };
 
-// Mail trays hang from pivots on two parallel chains. The decks stay
+// Trays hang from pivots on two parallel chains. The decks stay
 // level over the sprockets. Equal spacing is measured along the chain,
 // so the two straight runs and the two semicircles meet at cable speed.
-struct ParcelHoist {
+template<bool rolls>struct Paternoster {
     V axle;
     float rise;
     u32 id;
-    static constexpr int slots=12;
-    static constexpr V tray{2.744f,1.36f,2.16f};
-    static constexpr float radius=2.036f,pace=3.68f,gauge=1.812f;
+    static constexpr int slots=rolls?20:12;
+    static constexpr V tray=rolls?V{6.276f,3.56f,3.628f}:V{2.744f,1.36f,2.16f};
+    static constexpr float radius=rolls?4.127f:2.036f,pace=rolls?4.51f:3.68f,gauge=rolls?3.328f:1.812f;
     float length()const{return 2*rise+tau*radius;}
     float distance(double t,int i=0)const{
         double len=length();
@@ -76,7 +76,7 @@ struct ParcelHoist {
     V deck(double t,int i)const{return center(t,i)+Y*(tray.y*.5f);}
     float angle(double t)const{return float(fmod(t*double(pace)/double(radius),double(tau)));}
     Solid boundary()const{
-        return Solid(axle+Y*(rise*.5f),{2*gauge+.41f,rise+2*radius+tray.y,2*radius+tray.z},{},Kind::Carrier);
+        return Solid(axle+Y*(rise*.5f),{std::max(2*gauge+.41f,tray.x),rise+2*radius+tray.y,2*radius+tray.z},{},Kind::Carrier);
     }
     template<class Emit> void parts(double t,double last,Emit emit)const{
         float dt=float(t-last);
@@ -88,4 +88,6 @@ struct ParcelHoist {
         }
     }
 };
+using ParcelHoist=Paternoster<false>;
+using WarpHoist=Paternoster<true>;
 } // namespace gs

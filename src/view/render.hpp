@@ -162,6 +162,7 @@ struct Stream {
     std::vector<Placed<Cutter>> cutters;
     std::vector<Placed<LiftCar>> lifts;
     std::vector<Placed<ParcelHoist>> sorters;
+    std::vector<Placed<WarpHoist>> spindles;
     TileGeometry scratch;
     TileWorker prep;
     PanelCuts panels;
@@ -171,7 +172,7 @@ struct Stream {
     int made=0,vertices=0,pending=0,live=0,upgrades=0;
     bool background=true;
     void update(City &city,Lens cam,float aspect,float range,bool prime){
-        draws.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();sorters.clear();order.clear();
+        draws.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();sorters.clear();spindles.clear();order.clear();
         if(city.seed!=seed){seed=city.seed;tiles.clear();}
         Cell mid=Fold::nearest(city.origin,cam.p);
         V x=cam.right(),y=norm(cross(x,cam.dir));
@@ -254,6 +255,7 @@ struct Stream {
             if(tile.lod<2){
                 const auto &ch=city.get(n.id);
                 for(auto& mill:ch.cutters)cutters.emplace_back(mill,n.pose);
+                for(auto& chain:ch.spindles)spindles.emplace_back(chain,n.pose);
                 for(auto& chain:ch.sorters)sorters.emplace_back(chain,n.pose);
                 for(auto& car:ch.lifts)lifts.emplace_back(car,n.pose);
                 if(ch.hasScout)scouts.emplace_back(makeScout(ch.hub,n.id,city.seed),n.pose);
@@ -349,7 +351,7 @@ struct Renderer {
             bounds[count++]={c.x,c.y,c.z,space.pose.b.y.y};
             bounds[count++]={h.x,h.y,h.z,space.pose.b.y.z};
             bounds[count++]={space.light.x,space.light.y,space.light.z,gain};
-            bounds[count++]={mouth.x,mouth.y,mouth.z,space.radius};
+            bounds[count++]={mouth.x,mouth.y,mouth.z,space.mill?-1.f:space.radius};
         }
         if(count)rlSetUniform(paint.loc("chambers[0]"),bounds,RL_SHADER_UNIFORM_VEC4,count);
         rlSetUniform(paint.loc("boundsCount"),&count,RL_SHADER_UNIFORM_INT,1);
@@ -421,6 +423,9 @@ struct Renderer {
                 TransitArt{dynamic}.coach(car,len(camera.p-car.frame.p)/detail);
             });
         });
+        for(auto& chain:stream.spindles)place(chain.pose,[&]{
+            TransitArt{dynamic}.winder(chain,travel,chain.pose.local(camera.p));
+        });
         for(auto& sorter:stream.sorters)place(sorter.pose,[&]{
             TransitArt{dynamic}.mail(sorter,travel,sorter.pose.local(camera.p));
         });
@@ -437,7 +442,7 @@ struct Renderer {
         drift.air(camera.p,city.origin,district(city.origin+sector(camera.p),city.seed),detail,city);
         for(const Field &f:city.fields){
             V along=f.axis*std::clamp(dot(camera.p-f.at,f.axis),0.f,f.height);
-            if(len2(f.at+along-camera.p)<sq(46.f))drift.zone(f,camera.p);
+            if(len2(f.at+along-camera.p)<sq(f.silk?78.f:46.f))drift.zone(f,camera.p);
         }
         auto& live=changes[frame++%changes.size()];
         live.upload(dynamic,true);

@@ -219,7 +219,8 @@ void main(){
     if(ink==31)a=.25;
     // Enclose the surface being shaded. A sunlit street through a
     // doorway must stay bright when the viewer moves into the building.
-    float cover=0.;
+    float cover=0.,weft=0.;
+    vec3 mill=vec3(0.);
     vec3 interior=vec3(0.);
     if(dist<157.)for(int i=0;i<boundsCount;i+=4){
         vec3 d=p-chambers[i].xyz;
@@ -236,6 +237,10 @@ void main(){
         }
         float inside=smoothstep(-.16,6.24,min(gaps.x,gaps.z))*smoothstep(.036,1.02,gaps.y);
         float weight=inside*chambers[i+2].w*(1.-smoothstep(104.,157.,dist));
+        if(mouth.w<0. && weight>weft){
+            weft=weight;
+            mill=d-mouth.xyz;
+        }
         if(weight>cover){
             cover=weight;
             interior=chambers[i+2].rgb;
@@ -474,11 +479,77 @@ void main(){
         base=mix(aqueous,vec3(.782,1.,.97),clamp(.25*rim+.47*foam,.02,.85))*tone;
         base*=1.-.12*nearWater;
     }
+    if(ink==57||ink==58){
+        // Riveted plates and the dark, oily recesses of the ribs. The
+        // plates are large so the grain stays subordinate to the building.
+        vec2 grid=uv*vec2(.214,.296);
+        vec2 grain=aa*vec2(.214,.296);
+        vec2 seams=abs(fract(grid)-.5);
+        float joint=max(line(grid.x,.009,grain.x),line(grid.y,.011,grain.y));
+        float rimLight=max(line(grid.x+.017,.004,grain.x),line(grid.y-.02,.004,grain.y));
+        float rivet=1.-smoothstep(.009,.012+length(grain),length(seams-vec2(.451,.441)));
+        float age=hash(floor(grid));
+        float drip=hash(floor(uv*vec2(3.27,.129)));
+        float detail=1.-smoothstep(.054,.31,pixel);
+        float speck=hash(floor(uv*vec2(17.7,3.93)))-.5;
+        float stain=smoothstep(.57,.91,.76*drip+.24*hash(floor(uv*vec2(12.51,.16))));
+        vec3 pigment=ink==57?mix(vec3(.064,.144,.19),vec3(.188,.382,.379),age):
+                                  mix(vec3(.49,.18,.077),vec3(.86,.516,.229),age);
+        pigment=mix(pigment,vec3(.089,.301,.278),stain*(ink==57?.31:.467));
+        pigment*=.88+.11*drip+(.152*speck-.38*joint+.18*rimLight+.32*rivet)*detail;
+        base=pigment*(.47+.55*value+.41*lit)*tone+(.1*glint+.047*rim)*warm;
+    }
+    if(ink>=59&&ink<=62){
+        // The print follows the cut of the cloth. Across the folds the
+        // dye wraps around the creases, pinned to its rest position.
+        vec2 warp=wash*vec2(6.,11.);
+        vec2 blur=max(fwidth(warp),vec2(.0001));
+        float ribbon=abs(wash.x-.5);
+        vec2 d=abs(fract(warp*.5)-.5);
+        float rhombus=d.x+d.y;
+        float feather=.013+.52*max(blur.x,blur.y);
+        float lozenge=1.-smoothstep(.052,.063+feather,abs(rhombus-.387));
+        float edge=1.-smoothstep(.012,.018+blur.x*.16,abs(ribbon-.426));
+        float dotRow=1.-smoothstep(.078,.11+feather,length(d));
+        float motif=max(edge,max(lozenge,dotRow)*(1.-smoothstep(.366,.407,ribbon)));
+        motif*=1.-smoothstep(.102,.661,feather);
+        float stitch=(sin(warp.x*31.)*sin(warp.y*29.))*(1.-smoothstep(.038,.152,max(blur.x,blur.y)));
+        vec3 dye=ink==59?vec3(.827,.079,.106):ink==60?vec3(.028,.493,.496):
+                 ink==61?vec3(.972,.471,.087):vec3(.342,.231,.62);
+        vec3 gold=ink==61?vec3(1.,.929,.661):vec3(.997,.7,.263);
+        dye=mix(dye,gold,motif*.76);
+        float fold=.79+.09*cos(29.*wash.x+1.4*wash.y)+.092*stitch;
+        base=dye*fold*(.63+.536*value+.337*lit+.162*rim)*tone;
+    }
     if(cover>0. && ink!=9 && ink!=10 && ink!=13){
         float indirect=.53+.21*up+.14*rim;
         vec3 pigment=base*(vec3(.7,.772,.85)+interior*.72);
         vec3 wallLight=interior*indirect*(.148+.26*a);
         base=mix(base,pigment+wallLight,cover*(1.-.72*emitting));
+    }
+    if(weft>0.){
+        // Slots between the high trusses cast long diagonal bands over
+        // the looms. They continue across both blocks in one local frame.
+        float height=mill.y;
+        float nearLine=mill.z-.271*height+.167*mill.x;
+        float highLine=mill.x+.263*height+.056*mill.z;
+        float pool=1.-smoothstep(.03,.266,abs(fract(nearLine*.0614+.43)-.5));
+        float stripe=1.-smoothstep(.084,.368,abs(fract(highLine*.0473+.63)-.5));
+        float suspended=smoothstep(-32.,46.,height);
+        float dry=smoothstep(38.,84.,mill.z);
+        float centre=1.-smoothstep(5.,27.7,abs(mill.x+1.74));
+        float depth=smoothstep(18.,107.,-height);
+        float side=clamp(.193+.571*ny+.178*abs(n.z)+.14*rim,.06,1.);
+        float shine=(.21+.79*pool)*(.46+.54*stripe)*(.55+.45*suspended);
+        vec3 door=vec3(1.,.73,.446)*(1.-smoothstep(-32.,5.,mill.z))*centre;
+        vec3 shaft=mix(vec3(.984,.622,.287),vec3(.473,.983,.911),dry);
+        vec3 penumbra=mix(vec3(.393,.455,.588),vec3(.309,.519,.578),dry);
+        vec3 moody=base*(penumbra+shaft*shine*(.334+.718*side)+door*.57+.154*centre+.047*rim);
+        moody+=shaft*shine*(.014+.154*side)+.077*door;
+        moody=mix(moody,moody*vec3(.28,.528,.648)+vec3(.024,.046,.085),depth);
+        float tube=float(ink==9||ink==10||ink==13);
+        float source=max(tube,clamp(emitting,0.,1.));
+        base=mix(base,moody,weft*(1.-source));
     }
     if(dist<27.){
         vec3 light=vec3(0.);
@@ -501,6 +572,13 @@ void main(){
     float fog=1.-exp(-max(0.,dist-5.)*(.00171+.0022*max(0.,-dot(ray,gravityUp)))*(850./focusRange));
     fog*=.88+.12*smoothstep(21.,237.,dist);
     fog=mix(fog,1.,smoothstep(focusRange*.78,focusRange,dist));
+    if(weft>0.){
+        float loft=smoothstep(-59.,66.,mill.y);
+        vec3 dust=mix(vec3(.047,.153,.225),vec3(.517,.374,.242),loft);
+        dust=mix(dust,vec3(.091,.412,.433),.83*smoothstep(51.,98.,mill.z));
+        air=mix(air,dust,weft);
+        fog=mix(fog,1.-exp(-.0081*max(0.,dist-2.)),.79*weft);
+    }
     vec3 color=mix(base,air,fog);
     color+=warm*glow*min(.27,dist*.0017)*(1.-cover);
     float high=1.-smoothstep(0.,1.,abs(n.y));

@@ -94,6 +94,7 @@ struct Crossing {
             pieces.push_back(shaft.placed(at));
         }
         for(auto &chain:parcel.sorters)pieces.push_back(chain.boundary().placed(at));
+        for(auto &chain:parcel.spindles)pieces.push_back(chain.boundary().placed(at));
         std::stable_sort(seats.begin(),seats.end(),[](const Seat& a,const Seat& b){return a.score<b.score;});
         if(seats.size()>20)seats.resize(20);
         return edge;
@@ -143,6 +144,7 @@ struct Crossing {
 inline void Fabric::link(Cell target){
     Cell id=ch.id;
     if(home&&target==-CZ)return;
+    if(Loom::ward(id)&&target==id-CZ)return; // Spinning shed and post loft.
     if(id==-CZ&&target==CX-CZ)return; // Three connected floors span this avenue.
     if((id==-CZ||id==CX-CZ)&&target==id-CZ)return; // Upper and lower salt galleries.
     if(target==id+CX&&Land::thoroughfare(id.x)&&SaltCut::measure(id,seed))return;

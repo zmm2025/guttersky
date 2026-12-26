@@ -249,7 +249,66 @@ struct SpillRun {
 
 // The line through the indoor blocks doubles as a reproducible sprint test.
 // Only forward input, mouse motion and the initial rooftop vault are used.
+struct MillRun {
+    bool jumped=false,arrived=false,turning=false;
+    static constexpr V start={-25.714f,Loom::pump+.002f,5.658f};
+    static constexpr V dock={-17.219f,Loom::street+.002f,2.138f};
+    static constexpr double boardTime=(Loom::street-Loom::winding.y-WarpHoist::tray.y*.5f)/WarpHoist::pace-.64;
+    bool aboard=false,exit=false;
+    Input ride(const Game& g){
+        const auto& r=g.r;
+        float h=r.p.y;
+        if(r.carrier&&r.p.x>-11.17f)aboard=true;
+        if(!aboard){
+            auto in=steer(r,X,V{1.f,-.28f,.211f},r.p.x>-10.931f?0.f:1.f);
+            return in;
+        }
+        if(h>Loom::library-1.6f)exit=true;
+        if(exit){
+            float beta=ease(-12.13f,-15.623f,r.p.x);
+            V gaze=norm(lerp(V{-.948f,-.181f,.291f},V{.147f,-.117f,1.f},beta));
+            if(r.p.x>-15.59f&&r.p.z<4.33f)return steer(r,-X,gaze);
+            V aim=V{-15.98f,0,11.47f}-r.p;
+            float bend=ease(3.31f,10.f,r.p.z);
+            return steer(r,aim,norm(V{.192f+bend*.612f,-.09f,.93f}),ease(11.37f,8.97f,r.p.z));
+        }
+        float angle=.218f+.961f*ease(-14.f,0.f,h)-1.732f*ease(4.f,19.f,h)-2.86f*ease(24.f,42.f,h);
+        float look=-.272f+.6f*ease(-16.f,-6.f,h)-.52f*ease(3.f,17.f,h)+.619f*ease(19.f,33.f,h)-.612f*ease(36.f,43.f,h);
+        return steer(r,X,V{cosf(angle),look,sinf(angle)},0);
+    }
+    Input air(const Game& g){
+        const Runner& r=g.r;
+        if(r.p.x<-4.1f&&r.p.y<-65.f){
+            float lean=ease(-14.f,-5.f,r.p.x);
+            auto in=steer(r,X,V{1.f,lean*.66f-.083f,-.187f});
+            if(!jumped&&r.p.x>-9.047f){in.jump=true;jumped=true;}
+            in.jumpDown=jumped&&r.p.x<-7.68f;
+            return in;
+        }
+        if(!arrived&&r.p.y>55.f)turning=true;
+        if(turning&&r.grounded)arrived=true;
+        float spin=ease(-71.f,11.f,r.p.y)*1.61f-.189f;
+        float tilt=.566f-ease(-39.f,7.f,r.p.y)*.396f-ease(18.f,59.f,r.p.y)*.627f;
+        V gaze={cosf(spin),tilt,sinf(spin)};
+        if(turning){
+            gaze=norm(V{1.71f-Loom::drum.x,Loom::crown+1.03f-r.p.y,23.38f-r.p.z});
+            gaze=lerp(gaze,norm(V{1,-.107f,-.56f}),ease(11.f,21.71f,r.p.z));
+        }
+        if(arrived)return steer(r,X,V{.22f,-.628f,-1.f},0);
+        return steer(r,Z,gaze,turning?ease(22.63f,16.f,r.p.z):0.f);
+    }
+};
+
 struct ArcadeRun {
+    static constexpr V rotary[]={
+        {0,0,-76.5f},{.65f,1.8f,-15.73f},{1.1f,2.01f,-7.28f},
+        {5.1f,4.26f,6.1f},{8.92f,6.1f,18.61f},{9.6f,6.64f,25.2f},{9.6f,6.64f,48.66f},
+        {10.251f,7.58f,55.3f},{13.62f,12.94f,72.37f},{14.275f,14.22f,82.34f},
+        {13.056f,14.28f,88.469f},{9.584f,14.7f,93.66f},{4.389f,15.94f,97.135f},
+        {-1.74f,18.0175f,98.355f},{-7.869f,19.45f,97.135f},{-13.065f,21.12f,93.66f},
+        {-16.536f,21.53f,88.469f},{-17.755f,21.815f,82.34f},{-18.94f,21.815f,70.9f},
+        {-21.47f,21.815f,54.52f},{-21.47f,21.815f,46.382f},{20.9f,31.82f,46.382f},
+        {20.9f,31.82f,-53.69f},{20.9f,31.82f,-57.39f}};
     static constexpr V dyeWorks[]={
         {1.5f,-1,40.f},{1.5f,-1,29.82f},{Exchange::west,-1,29.82f},
         {Exchange::west,16.64f,-28.14f},{16.26f,31.82f,-28.14f},

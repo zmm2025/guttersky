@@ -16,5 +16,12 @@ void main(){
         rest.z+=.022*sin(gust*.93+rest.y*1.09);
         rest.y+=.021*cos(gust+rest.x*.67);
     }
+    if(ink>=59&&ink<=62){
+        vec2 st=rawMaterial.gb;
+        float phase=clockTime*1.764+rest.y*.357+.315*rest.x+.142*rest.z;
+        float ripple=(.16*sin(phase)+.057*sin(phase*2.57+st.x*6.))*st.y*st.y;
+        rest.x+=ripple;
+        rest.z+=ripple*.446;
+    }
     gl_Position=lightVP*vec4(basis*rest+shift,1.);
 }

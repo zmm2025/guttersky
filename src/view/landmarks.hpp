@@ -22,19 +22,35 @@ struct Landmark {
         m.band(p+n*depth,u,v,radius,width,ink,seg);
         m.band(p+n*(depth-.01f),-u,v,radius,width,ink,seg);
     }
-    void radialBlade(float angle,float scale,float forward,Ink ink){
-        V dir=axis(angle),next=axis(angle+.37f);
-        V tang=axis(angle+pi*.5f);
-        V hub=p+n*forward;
-        V a0=hub+dir*(scale*.24f)-tang*(.094f*scale);
-        V b=hub+next*(scale*.91f)-tang*(.21f*scale)-n*(scale*.085f);
-        V c=hub+next*(scale*.91f)+tang*(.072f*scale);
-        V d=hub+dir*(scale*.24f)+tang*(.135f*scale);
-        m.quad(a0,b,c,d,ink);m.quad(d,c,b,a0,ink);
-        m.bar(c,d,.075f,.115f,Steel,1,n);
+    void radialBlade(float angle,float spacing,Ink ink,int lod){
+        // Sweep both rims through one blade pitch. The width at the root
+        // is angular too, so neighbouring blades never share the hub face.
+        int segments=lod?3:7;
+        V prevL{},prevR{};
+        for(int i=0;i<=segments;i++){
+            float t=float(i)/segments;
+            float span=spacing*(.367f-.108f*t);
+            float theta=angle+.341f*t*t-.064f*t;
+            float rad=lerp(.184f,.908f,t);
+            V l=p+axis(theta-span)*(a*rad)+n*(a*(.152f-.022f*t));
+            V r=p+axis(theta+span)*(a*rad)+n*(a*(.228f+.013f*t));
+            if(i){
+                float gain=1.027f-.151f*t;
+                m.quad(prevL,l,r,prevR,ink,gain);
+                m.quad(prevR,r,l,prevL,ink,gain);
+                m.quad(prevR,r,r-n*a*.017f,prevR-n*a*.017f,Steel);
+                if(!lod){
+                    V back=prevR+(prevL-prevR)*.046f;
+                    V tip=r+(l-r)*.046f;
+                    V lift=n*(a*.0029f);
+                    m.quad(back+lift,tip+lift,r+lift,prevR+lift,i==segments?Suncloth:Steel);
+                }
+            }
+            prevL=l;prevR=r;
+        }
     }
     void fan(float phase,int blades,int lod){
-        for(int i=0;i<blades;i++)radialBlade(phase+tau*i/blades,a,.21f*a,i%4?DarkPlate:Slate);
+        for(int i=0;i<blades;i++)radialBlade(phase+tau*i/blades,tau/blades,i%4?DarkPlate:Slate,lod);
         if(lod==0){
             V q=p+n*a*.372f;
             for(int i=0;i<3;i++){

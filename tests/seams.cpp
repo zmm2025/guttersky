@@ -62,15 +62,20 @@ double overlap(const Skin& a,const Skin& b){
 void collect(std::vector<Skin>& faces,const Batch& batch,Frame3 pose,int parcel){
     for(size_t i=0;i<batch.data.size();i+=3){
         auto v=batch.data.data()+i;
-        if(v->rgba.a>=Evergreen&&v->rgba.a<=Bark)continue;
-        V n=pose.b*v->normal,r=abs3(n);
+        if(v->rgba.a>=Evergreen&&v->rgba.a<=Apricot)continue;
+        // Normals are shared by both triangles of some bent quads.
+        // Use the geometry here instead of the normal used to shade it.
+        V axis=cross(v[1].pos-v[0].pos,v[2].pos-v[0].pos);
+        if(len2(axis)<4.e-10f)continue;
+        axis=axis/len(axis);
+        V n=pose.b*axis,r=abs3(n);
         int k=r.x>r.z&&r.x>r.y?0:r.y>r.z?1:2;
         V a=pose.point(v[0].pos),b=pose.point(v[1].pos),c=pose.point(v[2].pos);
         if(len2(cross(b-a,c-a))<4.e-10f)continue;
         // Repeated copies of the same material still have different
         // local texture origins on the far side of a cell boundary.
         faces.push_back({{a,b,c},lower(lower(a,b),c),upper(upper(a,b),c),n,
-            {v[0].pos,v[1].pos,v[2].pos},v->normal,
+            {v[0].pos,v[1].pos,v[2].pos},axis,
             dot(a,n),k,int(v->rgba.a),int(v->rgba.r),parcel});
     }
 }
@@ -151,6 +156,11 @@ int moving(){
         art.winch(LiftCar{},t,zero);check("lift",i);
         art.mail(ParcelHoist{{},32,11},t,zero);check("post",i);
         art.miner(Cutter{},t,zero);check("cutter",i);
+        WarpHoist chain{Loom::winding,Loom::travel,300};
+        art.winder(chain,t,chain.deck(t,0));check("spindles",i);
+        Site unit{Monument::Turbine,{-1.74f,25.62f,28.38f},Basis::along(-Z),16.925f,u64(i)};
+        Landmark fan(mesh,unit,i%2);
+        fan.turbine();fan.fan(float(t),9+i%5,0);check("fan",i);
         Tramway::Car car{};
         car.first=i%3==0;car.last=i%3==2;car.stopped=i%2;car.line=i;
         art.coach(car,3);check("tram",i);
@@ -162,6 +172,11 @@ int moving(){
 int main(){
     int errors=moving();
     for(int level:{0,1,2,3})errors+=inspect({Cell{},-CZ,CX-CZ,CX},level);
+    for(int level:{0,1,2,3})errors+=inspect({Cell{},CZ,CZ+CZ},level);
+    for(int level:{0,1,2}){
+        errors+=inspect({CZ,{},CZ+CZ,CZ-CX,CZ+CX},level,level+1);
+        errors+=inspect({CZ+CZ,CZ,CZ+CZ+CZ,CZ+CZ-CX,CZ+CZ+CX},level,level+1);
+    }
     errors+=inspect({Cell{},-CX},0,1);
     errors+=inspect({-CX,-CX-CX},1,2);
     errors+=inspect({{0,0,-2},{1,0,-2},-CZ,CX-CZ},0,1);

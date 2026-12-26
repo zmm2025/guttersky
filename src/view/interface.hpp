@@ -70,7 +70,7 @@ struct Ui {
         const char* place=lot!=g.city.chunks.end()?lot->second.name:nullptr;
         text(plain,place?place:wardName[g.ward],63,25,31,paper);
         digits(TextFormat("S%05llu    /    %+.2lld  %+.2lld",g.city.seed,(long long)g.city.origin.x,(long long)-g.city.origin.z),64,58,13.8f,fog);
-        float travel=r.carrier?len(r.v+r.supportVelocity):r.speed();
+        float travel=r.grounded&&!r.carrier?r.speed():len(r.v+r.supportVelocity);
         digits("M/S",103,h-54,14.5f,paper);
         text(display,TextFormat("%02.0f",travel),31,h-92,66,paper);
         for(int i=0;i<20;i++)slash(33+6.4f*i,h-32,4.4f,7,2,i<travel?(r.focus>.02f?mix(i<13?paper:hot,mint,sat(r.focus*1.6f)):i<13?paper:hot):alpha(paper,.21f));

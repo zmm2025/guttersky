@@ -24,6 +24,10 @@ Stairs are part of the run. A runner who holds forward and banks through the lan
 
 Design the section as carefully as the street plan. A ceiling can carry a garden, a reservoir or a second home on its back. Let the runner hear machinery overhead, climb through the building that houses it and look down through a different opening. Save a stretch of sky for the moment it can surprise someone.
 
+Give a large room a reason for its height. In Selvedge, a bolt of cloth can travel past the market, the looms and the pattern library on the same chain. Follow the goods to find the loading door. Follow loose threads to find the air current. A player who misses a landing should see another way through.
+
+Check the world in motion. The eye picks up a flickering spoke or a changing silhouette long before it picks up a tiny error in a still. Look at the painted triangles from several distances, including both sides of a change in detail. Listen from the next floor as well as beside the machine.
+
 Mirror’s Edge and Titanfall are movement references. BLAME!, Manifold Garden, industrial hive cities and hand-printed comics inform scale, rhythm, light and texture. The world, characters, routes, artwork and score should have their own identity.
 
 The original game, code and media are all rights reserved. Bundled third-party material retains its own terms.
