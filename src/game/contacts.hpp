@@ -13,8 +13,8 @@ struct Footfall {
         travel=norm(heading-r.up*(dot(heading,n)/std::max(.62f,dot(r.up,n))),heading);
         span=r.strideLength();
         rise=dot(travel,r.up);
-        front=.058f*span+.354f*rise;
-        stance=std::clamp((.816f-fabsf(rise)*.189f)/span,.118f,.336f);
+        front=.054f*span+.339f*rise;
+        stance=std::clamp((.919f-fabsf(rise)*.309f)/span,.127f,.337f);
     }
     V position(const Runner& r,float t,float side) const{
         V wide=norm(lerp(r.right(),across,ease(.42f,1.f,dot(r.forward,travel))),r.right());

@@ -1,12 +1,12 @@
 #pragma once
 #include "render.hpp"
-#include "game/run.hpp"
+#include "game/replay.hpp"
 #include <cstdio>
 #include <string>
 #include <string_view>
 
 namespace gs {
-enum class Screen { Title, Play, Pause, Starts, Settings, Help, Credits };
+enum class Screen { Title, Play, Pause, Replay, Starts, Settings, Help, Credits };
 struct Ui {
     Font display{},plain{},mono{};
     float w=1280,h=720,s=1;
@@ -64,16 +64,10 @@ struct Ui {
         auto &r=g.r;
         float c=w*.5f,mid=h*.5f;
         DrawRectangleGradientV(0,0,int(w*s),int(106*s),alpha(dark,.48f),alpha(dark,0));
-        DrawRectangleGradientV(0,int((h-106)*s),int(w*s),int(108*s),alpha(dark,0),alpha(dark,.54f));
         marker(32,35,21,paper);
         const char* place=g.city.location(r.p);
         text(plain,place?place:wardName[g.ward],63,25,31,paper);
         digits(TextFormat("S%05llu    /    %+.2lld  %+.2lld",g.city.seed,(long long)g.city.origin.x,(long long)-g.city.origin.z),64,58,13.8f,fog);
-        float travel=r.grounded&&!r.carrier?r.speed():len(r.v+r.supportVelocity);
-        digits("M/S",103,h-54,14.5f,paper);
-        text(display,TextFormat("%02.0f",travel),31,h-92,66,paper);
-        for(int i=0;i<20;i++)slash(33+6.4f*i,h-32,4.4f,7,2,i<travel?(r.focus>.02f?mix(i<13?paper:hot,mint,sat(r.focus*1.6f)):i<13?paper:hot):alpha(paper,.21f));
-        if((!r.grounded||r.slide||r.reach.left>0)&&r.action!=Action::Float)text(plain,label(r.action),103,h-78,22,r.wall?mint:paper);
         if(r.floating)digits("LOW G",65,79,14.5f,mint,0,1.1f);
         if(g.trial&&(!g.finished||g.signal>0)){
             bool finish=g.finished;
@@ -131,7 +125,41 @@ struct Ui {
         DrawRectangleGradientH(0,0,int(w*s*.72f),int(h*s),alpha(dark,.98f),alpha(dark,0));
         DrawRectangleGradientV(0,int(.62f*h*s),int(w*s),int(.39f*h*s),alpha(dark,0),alpha(dark,.76f));
     }
-    void menu(Screen mode,int selected,bool started,u64 seed){
+    static float menuTop(bool replay){return replay?258.f:316.f;}
+    static constexpr float pad=46;
+    float barY()const{return h-75;}
+    float playX()const{return pad+27;}
+    float barStart()const{return pad+64;}
+    float barEnd()const{return w-pad-178;}
+    float rateX()const{return w-pad-142;}
+    float cameraX()const{return w-pad-78;}
+    bool onTime(){return hovered(barStart()-7,barY()-23,barEnd()-barStart()+14,46);}
+    bool onButton(float x){return hovered(x-23,barY()-21,49,42);}
+    void timeline(const Replay& run,bool first,bool orbit){
+        float y=barY(),a=barStart(),b=barEnd(),x=playX();
+        float t=lerp(a,b,float(run.cursor/run.end()));
+        DrawRectangleGradientV(0,int((y-106)*s),int(w*s),int(182*s),alpha(dark,0),alpha(dark,.94f));
+        slash(pad-5,y-27,w-2*pad-3,55,12,alpha(dark,.91f));
+        marker(pad+10,y-56,19,paper);
+        digits("REPLAY",pad+41,y-57,16,paper,0,1.7f);
+        digits(stamp(run.cursor*tick).c_str(),b-12,y-57,16,paper,1,.4f);
+        digits("/",b-3,y-57,16,fog);
+        digits(stamp(run.end()*tick).c_str(),b+14,y-57,16,fog,0,.4f);
+        auto button=[&](float p){return onButton(p)?hot:paper;};
+        if(run.paused)
+            DrawTriangle({(x-6)*s,(y-10)*s},{(x-6)*s,(y+10)*s},{(x+9)*s,y*s},button(x));
+        else for(float i:{-6.f,2.f})box(x+i,y-9,4,18,button(x));
+        for(float u=120;u<run.end();u+=120)box(lerp(a,b,float(u/run.end())),y-9,1,18,alpha(fog,.62f));
+        box(a,y-1.6f,b-a,3.2f,alpha(fog,.44f));
+        box(a,y-2,t-a,4,hot);
+        slash(t-5,y-9,7,18,4,onTime()?mint:paper);
+        digits(run.half?"0.5x":"1x",rateX(),y-10,18,button(rateX()),.5f);
+        text(plain,first?"Eyes":"Chase",cameraX(),y-14,24,button(cameraX()),.5f);
+        digits("SPACE   PLAY / PAUSE       ARROWS   SEEK       TAB   VIEW",pad+7,y+39,14,fog);
+        if(!first)digits(orbit?"R   RECENTER":"DRAG   ORBIT",w-pad-161,y+39,14,fog,1);
+        digits("ESC   BACK",w-pad-19,y+39,14,paper,1);
+    }
+    void menu(Screen mode,int selected,bool started,u64 seed,bool replay){
         fadeSide();
         bool title=mode==Screen::Title;
         float x=65,base=(h-720)/2;
@@ -147,14 +175,15 @@ struct Ui {
             text(display,"PAUSED",x-5,base+108,110,paper);
         }
         const char* items[]={started?"Resume":"Start running","Starting points","Controls","Settings","Credits","Exit"};
-        for(int i=0;i<6;i++){
-            float y=base+316+i*52;
+        for(int i=0;i<(replay?7:6);i++){
+            float y=base+menuTop(replay)+i*52;
+            const char* name=replay&&i==1?"Watch replay":items[i-int(replay&&i>1)];
             bool focus=i==selected;
             if(focus){
                 slash(x-4,y+2,249,47,11,hot);slash(x+250,y+2,5,47,11,paper);
                 text(display,">",x+228,y+4,34,dark,1);
             }
-            text(plain,items[i],x+21,y+6,31,focus?dark:paper);
+            text(plain,name,x+21,y+6,31,focus?dark:paper);
         }
         digits(TextFormat("WORLD SEED    %llu",seed),x,h-67,15.5f,fog,0,.9f);
         digits("F2    CHANGE SEED",x,h-44,14,paper,0,.7f);
@@ -212,20 +241,20 @@ struct Ui {
         float y=(h-720)*.5f+166;
         struct Binding {const char *key,*action;};
         const Binding bindings[]={
-            {"W A S D",opts.autoRun?"Move at a sprint. Shift is unbound.":"Move. Hold Shift to sprint."},
+            {"W A S D",opts.autoRun?"Move. Sprint automatically.":"Move. Hold Ctrl to sprint."},
             {"MOUSE","Look around. Turn along a wall to run across it."},
             {"SPACE","Jump or kick off. Push off at the edge for more distance."},
             {"HOLD SPACE","Catch a ledge or spring off a low rail."},
             {"SWING","Hold Space at a pole or crossbar. Release to let go."},
             {"WALL STEP","Jump straight at a wall at speed. Hold Space to pull up."},
-            {"C  /  CTRL","Slide, duck, roll on impact or drop past a ledge."},
+            {"SHIFT","Slide, duck, roll on impact or drop past a ledge."},
             {"GRAVITY","Follows the ground as the world curves. Jump in a fan draft to rise."},
             {"R","Recover on the last safe surface."},
             {"T","Return to the starting roof."},
             {"F1  /  F3","Toggle the display or performance details."},
             {"F4","Start or leave the water tower time trial."},
             {"F11","Toggle borderless fullscreen."},
-            {"ESC","Pause and release the mouse."}
+            {"ESC","Pause, watch a replay or change settings."}
         };
         for(auto [key,action]:bindings){
             digits(key,72,y+4,18,y<(h-720)*.5f+361?mint:fog);
@@ -244,6 +273,7 @@ struct Ui {
         }
         digits("Original game and media. All rights reserved.",72,y+43,16,fog);
         digits("Typefaces under SIL Open Font License 1.1",72,y+68,15,fog);
+        digits("Runner anatomy adapted from Blender Studio Human Base Meshes (CC0)",72,y+93,15,fog);
     }
     void controlsPanel(const Options &opts,int selected){
         panel("Settings");

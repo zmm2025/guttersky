@@ -1,5 +1,6 @@
 #include "game/practice.hpp"
 #include <cstdio>
+#include "pace.hpp"
 using namespace gs;
 
 struct Circuit {
@@ -20,7 +21,7 @@ struct Circuit {
             game.step(in);
             game.events.sounds.clear();
             if(j>98){
-                pace=std::min(pace,r.speed());
+                measurePace(pace,j*tick,r.speed());
                 fast=std::max(fast,r.speed());
                 air+=!r.grounded;
                 if(r.speed()<.47f||r.p.y<-94.f)return false;
@@ -124,7 +125,7 @@ int main(){
             }
             g.step(input);g.events.sounds.clear();
             high=std::max(high,g.r.p.y);
-            if(j>175&&g.r.grounded){
+            if(boost&&g.r.grounded){
                 land=j;break;
             }
         }
@@ -134,14 +135,14 @@ int main(){
     int trips=0;
     for(float z:{2.16f,4.21f})for(int k=-4;k<=5;k++){
         g.restart(homeSeed);g.city.origin=CZ;
-        float early=.433f+k*.067f;
+        float early=.845f+k*.067f;
         g.haulTime=(Loom::street-chain.deck(0,0).y)/chain.pace-early;
         r=Runner{};r.p={-17.219f,Loom::street+.002f,z};r.forward=X;
         g.city.refresh(r.p,true);
         int boarded=0,docked=0,exit=0;
         for(int j=0;j<2022;j++){
             Input in{};
-            if(j<129&&r.p.x<-10.934f)in.advance=1;
+            if(j<180&&r.p.x<-10.934f)in.advance=1;
             if(r.carrier==chain.id)boarded++;
             if(j>180&&r.p.y<Loom::street-3.f)break;
             if(j>180&&!boarded)break;

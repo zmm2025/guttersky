@@ -8,14 +8,18 @@ int main(){
         Game g;g.restart(homeSeed);
         bool vault=false,land=false,flow=false;
         float in=0,min=55,peak=0;
-        for(int j=0;j<350;j++){
-            Input move;move.advance=1;move.jump=j==128+i;move.jumpDown=move.jump;
+        // Time the inputs from a real mark before the rail. The runner
+        // no longer reaches top speed in the first few metres.
+        int approach=-1;
+        for(int j=0;j<403;j++){
+            if(approach<0&&-g.r.p.z>=7.f)approach=j;
+            Input move;move.advance=1;move.jump=approach>=0&&j==approach+i;move.jumpDown=move.jump;
             if(move.jump)in=-g.r.p.z;
             auto prev=g.r.speed();
             g.step(move);
-            if(j>119)min=std::min(min,g.r.speed());
+            if(approach>=0)min=std::min(min,g.r.speed());
             peak=std::max(peak,g.r.speed());
-            clear &= j<=124||g.r.speed()-prev<.16f;
+            clear &= approach<0||g.r.speed()-prev<.16f;
             vault|=g.r.action==Action::Vault;
             flow|=g.r.focus>.8f;
             if(g.r.grounded&&g.r.p.z<-16.f&&g.r.p.y> -1.19f&&g.r.p.y<-.85f)land=true;

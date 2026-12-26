@@ -86,16 +86,19 @@ struct Check {
 };
 
 enum Route { RailVault, Lamp, Kiosk, Stairs, Gallery };
-int actual(Route route){
+int actual(Route route,bool flying=false){
     Game g;g.restart(homeSeed,route==Gallery?WallPass::start():Anchor{});
     RoofRun roof;GardenRun stairs;Check c;
     auto& r=g.r;
+    if(flying)r.v=r.forward*11.9f;
     if(route==Lamp||route==Kiosk){r.forward=roof.approach(route==Lamp);r.pitch=.118f;}
     bool kick=false,spring=false,climbed=false;
-    int n=route==Stairs?1180:route==Gallery?364:route==RailVault?231:271;
+    int n=route==Stairs?1180:route==Gallery?412:route==RailVault?292:339;
     for(int i=0;i<n;i++){
         Cell before=g.city.origin;
-        Input in=route==Stairs?stairs.input(g):route==Gallery?WallPass{}.input(g):
+        int runUp=flying?-22:54;
+        float approach=r.speed();
+        Input in=route==Stairs?stairs.input(g):route==Gallery?WallPass{}.input(g,runUp):
                  route==RailVault?rehearsal(g):roof.input(g,route==Lamp);
         g.step(in);
         if(g.city.origin!=before)c.track.rebase(Fold::frame(g.city.origin,before));
@@ -105,11 +108,14 @@ int actual(Route route){
         spring|=r.spring>0;
         climbed|=r.scramble.active;
         if(g.resetFlash>0)c.errors++;
-        if(route==Gallery&&i>57&&i<157&&(r.speed()<11.63f||r.speed()>12.51f))c.errors++;
+        if(route==Gallery&&i>57+runUp&&i<157+runUp){
+            if(flying&&(r.speed()<11.63f||r.speed()>12.51f))c.errors++;
+            if(!flying&&(r.speed()<approach-.19f||r.speed()>approach+.15f))c.errors++;
+        }
         if(route==Gallery&&r.wall&&dot(r.p-r.wallPoint,r.wallN)<radius-.001f)c.errors++;
     }
     constexpr const char* names[]={"rail","lamp","kiosk","stairs","gallery"};
-    if(route==Gallery&&(!kick||c.wall<8||c.hands<4||c.low<11.57f||c.spread<.79f))c.errors++;
+    if(route==Gallery&&(!kick||c.wall<8||c.hands<4||c.low<(flying?11.57f:7.71f)||c.spread<.79f))c.errors++;
     if(route==Stairs&&(c.treads<60||r.p.y<15.8f))c.errors++;
     if(route==RailVault&&c.ledge==0)c.errors++;
     if(route==Lamp&&(!spring||c.swing<14))c.errors++;
@@ -179,7 +185,7 @@ int printRun(){
     int pitched=0,ridingDown=0,ridingUp=0,cloth=0;
     float slip=0,top=0,hoist=0,awning=0;
     u32 down=0,up=0;
-    for(int i=0;i<3280;i++){
+    for(int i=0;i<3280+SilkRun::approach;i++){
         auto prev=g.city.origin;
         g.step(route.input(g));g.events.sounds.clear();
         if(g.city.origin!=prev)c.track.rebase(Fold::frame(g.city.origin,prev));
@@ -197,8 +203,9 @@ int printRun(){
         }
         if(r.carrier&&r.supportVelocity.y< -4.f){down=r.carrier;ridingDown++;}
         if(r.carrier&&r.supportVelocity.y>4.f){up=r.carrier;ridingUp++;}
-        if(i>389&&i<1346)minPace=std::min(minPace,r.speed());
-        if(i>1040&&i<1330&&r.speed()<11.8f)c.errors++;
+        int frame=i-SilkRun::approach;
+        if(frame>389&&frame<1346)minPace=std::min(minPace,r.speed());
+        if(frame>1040&&frame<1330&&r.speed()<11.8f)c.errors++;
         if(g.resetFlash>0)c.errors++;
     }
     printf("two rolls %d down, %d up, %d sideways, stair approach min %.2f, deck %.2f, path %.2f\n",
@@ -242,7 +249,7 @@ int movingLip(){
 }
 }
 int main(){
-    int failed=carrier()+movingLip()+printRun();
+    int failed=carrier()+movingLip()+printRun()+actual(Gallery,true);
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
         failed+=inclined(s,angle,Basis{}.turn(Y,s*.3f).turn(X,1.237f*s));

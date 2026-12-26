@@ -11,6 +11,7 @@ uniform vec3 eye;
 out vec3 p;
 out vec3 local;
 out vec2 wash;
+out float vermilion;
 out vec3 norm;
 out vec3 surfaceNormal;
 out vec4 sunPos;
@@ -40,6 +41,7 @@ void main(){
     p=basis*rest+shift;
     local=vertexPosition;
     wash=rawMaterial.gb;
+    vermilion=rawMaterial.r;
     norm=basis*rawNormal;
     surfaceNormal=rawNormal;
     sunPos=lightVP*vec4(p,1.);

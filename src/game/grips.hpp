@@ -32,6 +32,9 @@ inline bool Runner::grab(Scene scene,Input input,Events& ev,float dt){
                         readyGrip=aim;
                         grip={};grip.overhead=true;grip.radius=s.r.x;
                         grip.pivot=pivot;grip.along=forward;
+                        // Keep the pre-grip shoulder and wrist oriented
+                        // toward the expected entry side of the arc.
+                        grip.angle=-atan2f(std::clamp(x,.54f,.726f),std::max(.9f,above-.706f));
                         grip.pole=norm(cross(forward,up));
                     }
                 }

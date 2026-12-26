@@ -7,9 +7,7 @@
 #include "tile.hpp"
 #include "tile_storage.hpp"
 #include "platform/files.hpp"
-#include "game/runner.hpp"
-#define RAYMATH_DISABLE_CPP_OPERATORS
-#include "raymath.h"
+#include "camera.hpp"
 
 namespace gs {
 struct Weather {
@@ -35,73 +33,6 @@ struct Weather {
     }
     Color air()const{return {u8(haze.x*255),u8(haze.y*255),u8(haze.z*255),255};}
 };
-struct Lens {
-    V p{},dir=-Z,up=Y;
-    float fov=74;
-    Camera3D camera() const{return {p,p+dir,up,fov,CAMERA_PERSPECTIVE};}
-    Matrix vp(int w,int h,float nearClip,float farClip,bool reversed) const{
-        auto proj=MatrixPerspective(double(fov*rad),double(w)/h,nearClip,farClip);
-        if(reversed){proj.m10=0.f;proj.m14=nearClip;}
-        return MatrixMultiply(MatrixLookAt(zero,dir,up),proj);
-    }
-    V right()const{return norm(cross(dir,up));}
-};
-inline Runner tween(const Runner& prev,const Runner& next,float f){
-    // Keep live mouse aim. Present translation and gait between the two fixed
-    // physics states without interpolating a respawn or a change of frame.
-    if(len2(prev.p-next.p)>4.f||dot(prev.up,next.up)<.999f)return next;
-    Runner r=next;
-    r.p=lerp(prev.p,next.p,f);
-    r.v=lerp(prev.v,next.v,f);
-    r.gait=norm(lerp(prev.gait,next.gait,f),next.gait);
-    r.torso=norm(lerp(prev.torso,next.torso,f),next.torso);
-    auto pad=[&](Footprint& p,const Footprint& old){
-        if(p.surface==old.surface&&p.carrier==old.carrier&&len2(p.at-old.at)<.18f){
-            p.at=lerp(old.at,p.at,f);
-            p.normal=norm(lerp(old.normal,p.normal,f),p.normal);
-            p.along=norm(lerp(old.along,p.along,f),p.along);
-            p.weight=lerp(old.weight,p.weight,f);
-        }else p.weight*=f;
-    };
-    for(int i=0;i<2;i++){
-        pad(r.soles[i],prev.soles[i]);
-        pad(r.palms[i],prev.palms[i]);
-    }
-    if(next.reach.duration==prev.reach.duration){
-        r.reach.left=lerp(prev.reach.left,next.reach.left,f);
-        r.reach.hand=lerp(prev.reach.hand,next.reach.hand,f);
-    }
-    if(next.wallTime>prev.wallTime)r.wallTime=lerp(prev.wallTime,next.wallTime,f);
-    if(next.scramble.age>prev.scramble.age)r.scramble.age=lerp(prev.scramble.age,next.scramble.age,f);
-    if(next.grip.active&&prev.grip.active)r.grip.angle=lerp(prev.grip.angle,next.grip.angle,f);
-    float delta=next.stride-prev.stride;
-    if(delta<-pi)delta+=tau;
-    if(fabsf(delta)<.56f)r.stride=prev.stride+delta*f;
-    for(auto member:{&Runner::eye,&Runner::h,&Runner::bob,&Runner::twist,&Runner::turnLean,
-            &Runner::lean,&Runner::recoil,&Runner::landing,&Runner::reachArm,&Runner::compression,
-            &Runner::airPose,&Runner::vaultPose,&Runner::fovSpeed,&Runner::runTime,&Runner::swing,&Runner::ascent,&Runner::clearance,
-            &Runner::skid,&Runner::landingSoon})
-        r.*member=lerp(prev.*member,next.*member,f);
-    if(len2(prev.up-next.up)>1.e-12f){
-        r.up=norm(lerp(prev.up,next.up,f),next.up);
-        r.forward=norm(reject(lerp(prev.forward,next.forward,f),r.up),next.forward);
-    }
-    r.gravity.mix=lerp(prev.gravity.mix,next.gravity.mix,f);
-    return r;
-}
-inline Lens eyes(const Runner& r,float fov,float motion){
-    float sway=sinf(r.stride)*r.runTime*.019f;
-    float bank=(-r.twist*.041f-r.lean*.151f-r.swing*r.grip.hand*.11f+r.compression*.052f+sway*.62f+(r.reach.high?0.f:r.vaultPose*r.reach.lead*.184f)+ease(0,.41f,r.roll)*.18f)*motion;
-    V p=r.p+r.up*std::min(r.clearance-.075f,r.eye+(r.bob+r.recoil)*motion)+r.right()*(sway*motion-.052f*r.lean);
-    // Roll the eye forward about the base of the skull as the gaze lowers.
-    // Keep it inside the horizontal radius used by the collision capsule.
-    float down=ease(.35f,1.38f,-r.pitch);
-    p+=r.forward*((.168f+.114f*r.vaultPose)*down);
-    if(r.reach.high)p+=r.reach.dir*(r.vaultPose*.154f*(1.f-down));
-    V dir=rotate(r.facing(),r.right(),(r.recoil*.135f-r.landing*.043f-(r.reach.high?.019f:.063f)*r.vaultPose+.054f*r.ascent+(r.grip.overhead?.119f:0.f)*r.swing)*motion);
-    V up=rotate(norm(reject(r.up,dir),r.up),dir,bank);
-    return {p,dir,up,fov+(r.fovSpeed*8.5f+1.8f*r.landing)*motion};
-}
 struct Frame {
     RenderTexture t{};
     void reset(int w,int h,ViewDepth* view=nullptr){

@@ -1,0 +1,156 @@
+#pragma once
+#include "game/runner.hpp"
+#define RAYMATH_DISABLE_CPP_OPERATORS
+#include "raymath.h"
+
+namespace gs {
+struct Lens {
+    V p{},dir=-Z,up=Y;
+    float fov=74;
+    Camera3D camera() const{return {p,p+dir,up,fov,CAMERA_PERSPECTIVE};}
+    Matrix vp(int w,int h,float nearClip,float farClip,bool reversed) const{
+        auto proj=MatrixPerspective(double(fov*rad),double(w)/h,nearClip,farClip);
+        if(reversed){proj.m10=0.f;proj.m14=nearClip;}
+        return MatrixMultiply(MatrixLookAt(zero,dir,up),proj);
+    }
+    V right()const{return norm(cross(dir,up));}
+};
+inline Runner tween(const Runner& prev,const Runner& next,float f){
+    // Keep live mouse aim. Present translation and gait between the two fixed
+    // physics states without interpolating a respawn or a change of frame.
+    if(len2(prev.p-next.p)>4.f||dot(prev.up,next.up)<.999f)return next;
+    Runner r=next;
+    r.p=lerp(prev.p,next.p,f);
+    r.v=lerp(prev.v,next.v,f);
+    r.gait=norm(lerp(prev.gait,next.gait,f),next.gait);
+    r.torso=norm(lerp(prev.torso,next.torso,f),next.torso);
+    auto pad=[&](Footprint& p,const Footprint& old){
+        if(p.surface==old.surface&&p.carrier==old.carrier&&len2(p.at-old.at)<.18f){
+            p.at=lerp(old.at,p.at,f);
+            p.normal=norm(lerp(old.normal,p.normal,f),p.normal);
+            p.along=norm(lerp(old.along,p.along,f),p.along);
+            p.weight=lerp(old.weight,p.weight,f);
+        }else p.weight*=f;
+    };
+    for(int i=0;i<2;i++){
+        pad(r.soles[i],prev.soles[i]);
+        pad(r.palms[i],prev.palms[i]);
+    }
+    if(next.reach.duration==prev.reach.duration){
+        r.reach.left=lerp(prev.reach.left,next.reach.left,f);
+        r.reach.hand=lerp(prev.reach.hand,next.reach.hand,f);
+    }
+    if(next.wallTime>prev.wallTime)r.wallTime=lerp(prev.wallTime,next.wallTime,f);
+    if(next.scramble.age>prev.scramble.age)r.scramble.age=lerp(prev.scramble.age,next.scramble.age,f);
+    if(next.grip.active&&prev.grip.active)r.grip.angle=lerp(prev.grip.angle,next.grip.angle,f);
+    float delta=next.stride-prev.stride;
+    if(delta<-pi)delta+=tau;
+    if(fabsf(delta)<.56f)r.stride=prev.stride+delta*f;
+    for(auto member:{&Runner::eye,&Runner::h,&Runner::bob,&Runner::twist,&Runner::turnLean,
+            &Runner::lean,&Runner::recoil,&Runner::landing,&Runner::reachArm,&Runner::compression,
+            &Runner::airPose,&Runner::vaultPose,&Runner::fovSpeed,&Runner::runTime,&Runner::swing,&Runner::ascent,&Runner::clearance,
+            &Runner::skid,&Runner::pushOff,&Runner::landingSoon})
+        r.*member=lerp(prev.*member,next.*member,f);
+    if(len2(prev.up-next.up)>1.e-12f){
+        r.up=norm(lerp(prev.up,next.up,f),next.up);
+        r.forward=norm(reject(lerp(prev.forward,next.forward,f),r.up),next.forward);
+    }
+    r.gravity.mix=lerp(prev.gravity.mix,next.gravity.mix,f);
+    return r;
+}
+inline Lens eyes(const Runner& r,float fov,float motion){
+    float sway=sinf(r.stride)*r.runTime*.019f;
+    float turn=sinf(pi*sat(r.roll/Runner::rollTime));
+    float bank=(-r.twist*.041f-r.lean*.151f-r.swing*r.grip.hand*.11f+r.compression*.052f+sway*.62f+(r.reach.high?0.f:r.vaultPose*r.reach.lead*.184f)+turn*r.kickOff*.356f)*motion;
+    V p=r.p+r.up*std::min(r.clearance-.075f,r.eye+(r.bob+r.recoil)*motion)+r.right()*(sway*motion-.052f*r.lean);
+    // Roll the eye forward about the base of the skull as the gaze lowers.
+    // Keep it inside the horizontal radius used by the collision capsule.
+    float down=ease(.35f,1.38f,-r.pitch);
+    p+=r.forward*(.079f+.187f*down+.034f*r.vaultPose+.121f*r.pushOff*(1.f-down));
+    // Leave room between the eye and the wall for a two-handed catch.
+    // The eye passes over the edge as the elbows straighten, ahead
+    // of the belt. Keep free look independent of that forward weight.
+    float set=r.reach.high?r.reachArm:0.f;
+    float press=r.reach.high?ease(.351f,.806f,r.reach.phase()):0.f;
+    if(set>0)p+=r.reach.dir*(set*lerp(-.148f,.136f,press)*(1.f-down));
+    p-=r.forward*(r.ascent*.107f*(1.f-down));
+    float tilt=(r.ascent*.341f+set*lerp(.381f,-.168f,ease(.139f,.494f,r.reach.phase())))*
+               ease(1.12f,.29f,fabsf(r.pitch));
+    p+=r.right()*(turn*r.kickOff*.089f*motion);
+    V dir=rotate(r.facing(),r.right(),(-turn*.183f+r.recoil*.135f-r.landing*.063f-r.pushOff*.041f-(r.reach.high?.019f:.063f)*r.vaultPose+tilt+(r.grip.overhead?.119f:0.f)*r.swing)*motion);
+    V up=rotate(norm(reject(r.up,dir),r.up),dir,bank);
+    return {p,dir,up,fov+(r.fovSpeed*8.5f+1.8f*r.landing)*motion};
+}
+
+// An orbit belongs to the viewer. It never changes the direction used by
+// movement, the hand probes or the listener.
+struct Chase {
+    float distance=0,azimuth=0,elevation=0,drop=0;
+    V before{};
+    bool valid=false,external=false,orbit=false;
+    void drag(float dx,float dy,float pitch){
+        azimuth=remainderf(azimuth-dx,tau);
+        elevation=std::clamp(elevation-dy,-1.19f-pitch,1.27f-pitch);
+    }
+    // Sweep the entire near plane with a capsule. The same shape queries
+    // used by the runner handle thin awnings, curving ramps and handrails.
+    static float boom(V pivot,V dir,float length,float radius,Scene scene){
+        V foot=pivot-dir*radius;
+        for(auto& s:scene){
+            auto touches=[&](float reach){
+                return collide(foot,dir,reach+radius*2,radius,s).hit!=nullptr;
+            };
+            if(!s.near(pivot,length+radius)||!touches(length))continue;
+            float a=0,b=length;
+            for(int i=0;i<11;i++){
+                float m=(a+b)*.5f;
+                if(touches(m))b=m;else a=m;
+            }
+            length=a;
+        }
+        return length;
+    }
+    Lens view(const Runner& r,Scene scene,float aspect,float fov,float motion,float dt){
+        if(!orbit){
+            azimuth=damp(azimuth,0,12,dt);
+            elevation=damp(elevation,0,12,dt);
+        }
+        float pitch=std::clamp(r.pitch+elevation-.163f,-1.389f,1.24f);
+        V heading=rotate(r.forward,r.up,azimuth);
+        V right=norm(cross(heading,r.up),r.right());
+        V aim=rotate(heading,right,pitch);
+        V high=norm(cross(right,aim),r.up);
+        // Keep the feet in shot without aiming the screen centre at them.
+        // At a vault keep the pivot near the much smoother eye trajectory.
+        float target=std::clamp(r.eye-.189f,.56f,1.48f);
+        V pivot=r.p+r.up*target;
+        bool cut=!valid||len2(pivot-before)>sq(2.5f);
+        if(cut)drop=0;
+        else{
+            float rise=dot(pivot-before,r.up);
+            drop=std::clamp(damp(drop+rise,0,18,dt),-.186f,.233f);
+        }
+        before=pivot;valid=true;
+        float viewAngle=std::clamp(62.f+(fov-74.f)*.59f+4.f*r.fovSpeed*motion,50.f,82.f);
+        float cone=tanf(viewAngle*.5f*rad);
+        float pad=std::clamp(.058f*sqrtf(1.f+cone*cone*(1.f+aspect*aspect)),.123f,.24f);
+        float shoulder=.367f-.413f*r.lean;
+        V offset=-aim*(3.49f+.24f*r.fovSpeed*motion)+right*shoulder+
+                 high*(.122f-drop+.205f*r.skid);
+        V dir=norm(offset,-aim);
+        float room=boom(pivot,dir,len(offset),pad,scene);
+        distance=cut?room:std::min(room,damp(distance,room,7.4f,dt));
+        // If the whole body would fill the frame, ease into the runner's
+        // line of sight. Keep the head in the world shadow throughout.
+        external=distance>.825f;
+        float blend=ease(.295f,1.031f,distance);
+        Lens first=eyes(r,fov,motion);
+        V eye=orbit?pivot:first.p;
+        V pos=lerp(eye,pivot+dir*distance,blend);
+        V gaze=norm(lerp(orbit?aim:first.dir,aim,blend),aim);
+        V zenith=norm(reject(r.up,gaze),high);
+        return {pos,gaze,zenith,lerp(first.fov,viewAngle,blend)};
+    }
+};
+
+} // namespace gs

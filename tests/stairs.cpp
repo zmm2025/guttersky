@@ -1,5 +1,6 @@
 #include "game/practice.hpp"
 #include<cstdio>
+#include "pace.hpp"
 using namespace gs;
 // Only yaw and forward are applied. The turn follows the outside of a
 // semicircle, with deliberate differences in how early we start steering
@@ -65,7 +66,7 @@ int main(){
                 input={.advance=1,.lookX=std::clamp(yaw,-.062f,.062f)};
             }
             g.step(input);
-            if(step>90)slow=std::min(slow,r.speed());
+            measurePace(slow,step*tick,r.speed());
             if(!r.grounded)air++;
             if(wide.stage==8)break;
         }

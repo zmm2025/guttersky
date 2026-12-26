@@ -30,22 +30,23 @@ inline Input freightRun(const Game& game){
     V p=r.p;
     Hauler h=Borough::worker(-CZ,game.city.seed);
     float s=h.advance(game.haulTime+.55);
+    if(p.z>32.8f)return steer(r,V{-.85f,0.f,30.6f}-p,V{.01f,.026f,-1.f});
     if(p.z>16.6f&&!r.carrier){
-        bool depart=s<2.61f||p.z<25.9f||!r.grounded;
-        V goal=depart?V{-2.f,0.f,17.f}:V{-2.f,0.f,28.44f};
+        bool depart=s<1.73f||p.z<25.9f||!r.grounded;
+        V goal=depart?V{-2.f,0.f,17.f}:V{-2.f,0.f,30.4f};
         float hold=sat((len(reject(goal-p,Y))-.18f)*.56f);
         Input in=steer(r,goal-p,V{.1f,-.21f,-1.f},depart?1.f:hold);
-        in.jump=depart&&p.z<27.25f&&r.grounded;
+        in.jump=depart&&p.z<26.318f&&r.grounded;
         return in;
     }
-    if(p.z>-17.62f){
+    if(p.z>-18.85f){
         V aim=h.at(game.haulTime)+V{-1.86f,0,-4.39f}-p;
         float glance=ease(6,12,s)*ease(25,21,s);
-        if(s>26.9f)aim=V{-2.08f,0,-29.14f}-p;
+        if(s>28.14f)aim=V{-2.08f,0,-29.14f}-p;
         return steer(r,aim,{.05f+1.56f*glance,-.11f-.32f*glance,-1},sat((len(reject(aim,Y))-.28f)*.48f));
     }
     Input in=steer(r,V{-2.f,0,-30.26f}-p,V{.03f,-.15f,-1},sat((-28.13f-p.z)*-.55f));
-    in.jump=r.carrier&&p.z<-17.65f;
+    in.jump=r.carrier&&p.z<=-18.85f;
     return in;
 }
 
@@ -147,8 +148,8 @@ struct WallPass {
     static Anchor start(){
         return {CZ,{-25.611f,58.184f,-14.813f},norm(-X*.31f+Z),Y};
     }
-    Input input(const Game& game)const{
-        int k=int(round(game.time/tick));
+    Input input(const Game& game,int runUp=54)const{
+        int k=int(round(game.time/tick))-runUp;
         V aim=start().dir;
         aim.y=.12f-.49f*ease(63.f,128.f,float(k))+.31f*ease(159.f,232.f,float(k));
         auto in=steer(game.r,start().dir,aim,ease(336.f,290.f,float(k)));
@@ -169,11 +170,12 @@ struct RoofRun {
             look.y=.15f+.57f*ease(6.2f,12.3f,x)-.98f*ease(12.4f,17.7f,x);
             look.z-=.68f*ease(17.f,24.f,x);
         }else{
-            look.y=.204f+.191f*ease(1.f,4.f,x)-.636f*ease(4.51f,7.8f,x);
+            look.y=.204f+.191f*ease(1.f,4.f,x)-.118f*ease(4.51f,6.8f,x);
+            if(r.reach.high)look.y-=.531f*ease(.123f,.489f,r.reach.phase());
             look.z+=.25f*ease(6.9f,11.f,x);
         }
         Input in=steer(r,dir,look,ease(plant?26.3f:9.13f,plant?22.2f:6.23f,x));
-        if(!jumped&&x>(plant?7.04f:3.36f)&&r.grounded)jumped=in.jump=true;
+        if(!jumped&&x>(plant?7.69f:4.24f)&&r.grounded)jumped=in.jump=true;
         in.jumpDown=jumped&&x<(plant?15.28f:8.2f);
         return in;
     }
@@ -269,7 +271,7 @@ struct MillRun {
     bool jumped=false,arrived=false,turning=false;
     static constexpr V start={-25.714f,Loom::pump+.002f,5.658f};
     static constexpr V dock={-17.219f,Loom::street+.002f,2.138f};
-    static constexpr double boardTime=(Loom::street-Loom::winding.y-WarpHoist::tray.y*.5f)/WarpHoist::pace-.64;
+    static constexpr double boardTime=(Loom::street-Loom::winding.y-WarpHoist::tray.y*.5f)/WarpHoist::pace-.86;
     bool aboard=false,exit=false;
     Input ride(const Game& g){
         const auto& r=g.r;
@@ -343,7 +345,7 @@ struct ArcadeRun {
     }
     Input waterwheel(const Game& game){
         const Runner& r=game.r;
-        int i=int(std::round(game.clock/tick))-288;
+        int i=int(std::round(game.clock/tick))-251;
         float t=i*tick;
         if(t>6.097f)return follow(game,basin,race,2.038f);
         float gaze=.713f-.96f*ease(-2.391f,-.295f,t)-.19f*ease(.46f,.967f,t);
@@ -351,9 +353,9 @@ struct ArcadeRun {
         gaze+=.686f*ease(.681f,2.12f,t)-.611f*ease(2.22f,3.91f,t)+.565f*ease(3.917f,5.86f,t);
         gaze-=.793f*ease(4.04f,4.978f,t)*ease(5.847f,5.057f,t);
         V look={-cosf(angle)*cosf(gaze),sinf(gaze),sinf(angle)*cosf(gaze)};
-        Input in=steer(r,-X,look,(i>=0&&i<56)?1.f:0.f);
-        if(i>68&&i<113)in=steer(r,X,look);
-        in.jump=i==39;
+        Input in=steer(r,-X,look,(i>=0&&i<104)?1.f:0.f);
+        if(i>115&&i<154)in=steer(r,X,look);
+        in.jump=i==86;
         return in;
     }
     // Start at the same landing as the spice market entry. Follow both
@@ -442,7 +444,7 @@ struct CourtRun {
 // This route is performed entirely with player inputs. The clock of
 // the nearest Lamplighter is set once, before the run starts.
 struct LighterRun {
-    static constexpr double depart=1.115;
+    static constexpr double depart=.666;
     static constexpr Cell foot{3,0,0};
     static constexpr int stop=9;
     bool launched=false,aboard=false;
@@ -539,7 +541,10 @@ struct GlassRun {
 // Push off the sloping print, cross a passing roll and take the cart
 // road back up to the clerks. Only the starting time selects a carrier.
 struct SilkRun {
-    static constexpr double begin=1.187;
+    // Include the run-up in the shot. Keep machine phases independent
+    // of the rest of the route and of contact with the runner.
+    static constexpr int approach=59;
+    static constexpr double begin=1.187-approach*tick;
     static constexpr int kick=168;
     static constexpr float turn=.934f;
     int stage=0;
@@ -553,7 +558,7 @@ struct SilkRun {
         {-24.62f,0,28.931f},{-24.711f,0,-14.288f}
     };
     Input input(const Game& g){
-        auto& r=g.r;int k=int(round(g.time/tick));
+        auto& r=g.r;int k=int(round(g.time/tick))-approach;
         if(!stage){
             V along=norm(Loom::byPlate);
             V leave={sinf(turn),0,-cosf(turn)};
@@ -586,7 +591,7 @@ struct SilkRun {
                 V aim=lerp(-Z+X*.116f,leave,ease(1442.f,1504.f,float(k)));
                 aim.y=.034f-.488f*ease(1413.f,1495.f,float(k))-.378f*ease(1523.f,1637.f,float(k));
                 auto in=steer(r,dir,aim);
-                in.jump=k==1364||k==1480;
+                in.jump=k==1364||k==1474;
                 return in;
             }
             if(k>=2414){
@@ -619,7 +624,7 @@ struct SilkRun {
                 dir=rotate(v,Y,std::clamp(angle,-.6f,.6f));
                 look=lerp(look,V{.06f,-.11f,1},ease(2355.f,2409.f,t));
             }
-            auto in=steer(r,dir,look,k>=2190?1.f:0.f);
+            auto in=steer(r,dir,look,k>=2147?1.f:0.f);
             in.jump=k==2246;
             return in;
         }

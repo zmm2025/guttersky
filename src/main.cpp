@@ -8,13 +8,13 @@
 
 namespace gs {
 struct Capture {
-    bool test=false,video=false,check=false,bench=false;
+    bool test=false,video=false,check=false,bench=false,chase=false;
     std::string take="run",dir=".work/frames";
     int w=1280,h=720,fps=30,frames=225,quality=2;
     u64 seed=homeSeed;
     Cell address{};
     V camera{},target{},track{};
-    int interval=0;
+    int interval=0,replayFrom=-1;
     float elapsed=0;
     bool photo=false;
     std::ofstream rgba,audio;
@@ -37,6 +37,8 @@ struct Capture {
             else if(arg=="--frames")frames=std::clamp(atoi(val()),1,30000);
             else if(arg=="--fps")fps=std::clamp(atoi(val()),10,120);
             else if(arg=="--video")video=true;
+            else if(arg=="--chase")chase=true;
+            else if(arg=="--replay-from")replayFrom=atoi(val());
             else if(arg=="--width")w=std::clamp(atoi(val()),480,3840);
             else if(arg=="--height")h=std::clamp(atoi(val()),270,2160);
             else if(arg=="--track")track={float(atof(val())),float(atof(val())),float(atof(val()))};
@@ -101,6 +103,63 @@ struct App {
     Input queued{};
     Runner previous{},pose{};
     PoseTrack rig;
+    Courier courier;
+    Chase follow;
+    bool captureChase=false;
+    Replay reel;
+    Replay::Frame take{};
+    bool firstPerson=false,grab=false,scrub=false,held=false;
+    void startPlayback(){
+        grab=scrub=held=firstPerson=false;follow={};
+        reel.start();
+        prospect.reset(game.city.seed,reel.at(0).origin);
+        draw.prime=true;
+    }
+    void playbackInput(){
+        if(!IsWindowFocused()){
+            grab=scrub=false;reel.paused=true;
+            return;
+        }
+        if(IsKeyPressed(KEY_ESCAPE)||IsMouseButtonPressed(MOUSE_BUTTON_RIGHT)){
+            change(Screen::Pause);selected=1;
+            return;
+        }
+        bool click=IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+        if(IsKeyPressed(KEY_TAB)||(click&&ui.onButton(ui.cameraX()))){
+            firstPerson=!firstPerson;follow={};
+        }else if(IsKeyPressed(KEY_R))follow={};
+        else if(IsKeyPressed(KEY_SPACE)||(click&&ui.onButton(ui.playX())))reel.toggle();
+        else if(IsKeyPressed(KEY_H)||(click&&ui.onButton(ui.rateX())))reel.half=!reel.half;
+        else if(click&&ui.onTime()){
+            scrub=true;held=reel.paused;reel.paused=true;
+        }else if(click&&!firstPerson)grab=follow.orbit=true;
+        if(!IsMouseButtonDown(MOUSE_BUTTON_LEFT)){
+            if(scrub)reel.paused=held;
+            grab=scrub=false;
+        }
+        if(scrub){
+            double t=(GetMousePosition().x/ui.s-ui.barStart())/(ui.barEnd()-ui.barStart());
+            reel.seek(t*reel.end());follow.valid=false;
+        }else if(grab){
+            auto d=GetMouseDelta();
+            follow.drag(d.x*.0055f,d.y*.0055f,take.runner.pitch);
+        }
+        int direction=int(IsKeyPressed(KEY_RIGHT)||IsKeyPressedRepeat(KEY_RIGHT))-
+                      int(IsKeyPressed(KEY_LEFT)||IsKeyPressedRepeat(KEY_LEFT));
+        if(direction)reel.seek(reel.cursor+direction*(reel.paused?2:60));
+    }
+    void playback(float dt){
+        reel.advance(dt);
+        take=reel.read(tween);
+        if(take.origin!=prospect.origin){
+            if(follow.valid)follow.before=Fold::frame(take.origin,prospect.origin).point(follow.before);
+            prospect.origin=take.origin;
+            prospect.refresh(take.runner.p,true);
+        }else prospect.refresh(take.runner.p);
+        prospect.moving(take.runner.p,take.travel,take.travel-tick);
+        mixer.tape.replay(take.audio,reel.paused,reel.half);
+    }
+
     Lens view{};
     V track{};
     DeliveryRun delivery;
@@ -141,7 +200,7 @@ struct App {
     }
     bool photo=false,cursorTest=false;
     void init(Bundle& files,Capture &cap){
-        if(cap.test)track=cap.track;
+        if(cap.test){track=cap.track;captureChase=cap.chase;}
         if(!cap.test){
             auto epoch=std::chrono::system_clock::now().time_since_epoch();
             game.haulTime=fmod(std::chrono::duration<double>(epoch).count(),86400.);
@@ -153,6 +212,11 @@ struct App {
         // a machine that takes longer to draw than to build the next block.
         draw.stream.background=!cap.test||cap.bench;
         ui.init(files);draw.init(files);
+        if(!courier.init(files.get("art/courier.bin"))){
+            TraceLog(LOG_ERROR,"Could not read courier mesh");
+            quit=true;
+            return;
+        }
         mixer.init(files,!cap.test);
         if(cap.test){
             if(cap.take!="title")screen=Screen::Play;
@@ -271,16 +335,18 @@ struct App {
     void change(Screen next){
         if(screen==next)return;
         if(screen==Screen::Play){EnableCursor();HideCursor();}
-        if(screen==Screen::Starts){
+        if(screen==Screen::Starts||screen==Screen::Replay){
             prospect.reset(game.city.seed);
             draw.prime=true;draw.pal=Weather::mood(game.ward);
         }
         if(next==Screen::Starts){shown=-1;selectionTime=0;previewTime=0;}
+        if(next==Screen::Replay)startPlayback();
         screen=next;
         if(next==Screen::Play){
             active=true;
             DisableCursor();skipMouse=true;
-            accumulator=0;queued={};previous=pose=game.r;rig.live=false;
+            queued={};
+            if(!rig.live){accumulator=0;previous=pose=game.r;}
         }else{selected=0;setting=0;}
         game.events.emit(Cue::Select);
     }
@@ -292,24 +358,30 @@ struct App {
         bool moved=GetMouseDelta().x!=0||GetMouseDelta().y!=0;
         if(screen==Screen::Title||screen==Screen::Pause){
             if(esc&&active){change(Screen::Play);return;}
-            if(IsKeyPressed(KEY_UP)||IsKeyPressed(KEY_W))selected=(selected+5)%6;
-            if(IsKeyPressed(KEY_DOWN)||IsKeyPressed(KEY_S))selected=(selected+1)%6;
-            for(int i=0;i<6;i++)if(ui.hovered(55,316+off+i*52,270,50)){
+            bool replay=active&&reel.available();
+            int rows=replay?7:6;
+            if(IsKeyPressed(KEY_UP)||IsKeyPressed(KEY_W))selected=(selected+rows-1)%rows;
+            if(IsKeyPressed(KEY_DOWN)||IsKeyPressed(KEY_S))selected=(selected+1)%rows;
+            for(int i=0;i<rows;i++)if(ui.hovered(55,Ui::menuTop(replay)+off+i*52,270,50)){
                 if(moved||click)selected=i;
                 if(click)enter=true;
             }
             if(IsKeyPressed(KEY_F2)){
                 game.restart(10000+hash64(game.city.seed)%90000);
                 draw.prime=true;game.events.emit(Cue::Reset);
+                reel.clear();rig.live=false;selected=0;
+                previous=pose=game.r;
+                return;
             }
             if(enter){
-                if(selected==5){quit=true;return;}
+                if(selected==rows-1){quit=true;return;}
+                if(replay&&selected==1){change(Screen::Replay);return;}
                 Screen choices[]={Screen::Play,Screen::Starts,Screen::Help,Screen::Settings,Screen::Credits};
-                change(choices[selected]);
+                change(choices[selected-int(replay&&selected>1)]);
             }
         }else if(screen==Screen::Starts){
             if(esc||(click&&ui.hovered(45,ui.h-104,174,62))){
-                change(active?Screen::Pause:Screen::Title);selected=1;return;
+                change(active?Screen::Pause:Screen::Title);selected=active&&reel.available()?2:1;return;
             }
             int last=selected;
             float wheel=GetMouseWheelMove();
@@ -321,7 +393,7 @@ struct App {
                 if(ui.stopRow(i)){selected=i;break;}
             if(last!=selected)selectionTime=time+(click?0.f:.059f);
             if(!enter&&!(click&&ui.startButton()))return;
-            game.depart(selected);
+            game.depart(selected);reel.clear();rig.live=false;
             change(Screen::Play);
         }else{
             if(esc||(click&&ui.hovered(45,626+off,205,78))||((click||enter)&&screen!=Screen::Settings)){
@@ -347,30 +419,39 @@ struct App {
             if(screen!=Screen::Play){EnableCursor();HideCursor();}
             else{DisableCursor();skipMouse=true;}
         }
+        if(screen==Screen::Replay){playbackInput();return;}
         if(screen!=Screen::Play){menuInput();return;}
         if(!IsWindowFocused()||IsKeyPressed(KEY_ESCAPE)){change(Screen::Pause);return;}
         if(IsKeyPressed(KEY_F3))opts.debug=!opts.debug;
         if(IsKeyPressed(KEY_F1))opts.hud=!opts.hud;
+        if(IsKeyPressed(KEY_F4)||IsKeyPressed(KEY_T)||IsKeyPressed(KEY_F2)||IsKeyPressed(KEY_R)){
+            reel.clear();rig.live=false;queued={};accumulator=0;
+        }
         if(IsKeyPressed(KEY_F4))game.race();
         if(IsKeyPressed(KEY_T))game.reset(true);
         if(IsKeyPressed(KEY_R))game.reset();
         if(IsKeyPressed(KEY_F2)){game.restart(10000+hash64(game.city.seed)%90000);draw.prime=true;}
+        if(!rig.live)previous=game.r;
         auto delta=GetMouseDelta();
         if(!skipMouse){
-            game.r.look(delta.x*opts.sensitivity*rad,delta.y*opts.sensitivity*rad*(opts.invert?-1:1));
+            float dx=delta.x*opts.sensitivity*rad,dy=delta.y*opts.sensitivity*rad*(opts.invert?-1:1);
+            game.r.look(dx,dy);
         }
         skipMouse=false;
         queued.sideways=float(IsKeyDown(KEY_D))-float(IsKeyDown(KEY_A));
         queued.advance=float(IsKeyDown(KEY_W))-float(IsKeyDown(KEY_S));
         queued.jump|=IsKeyPressed(KEY_SPACE)||GetMouseWheelMove()!=0;
         queued.jumpDown=IsKeyDown(KEY_SPACE);
-        queued.walk=!opts.autoRun&&!IsKeyDown(KEY_LEFT_SHIFT)&&!IsKeyDown(KEY_RIGHT_SHIFT);
-        queued.duck=IsKeyDown(KEY_LEFT_CONTROL)||IsKeyDown(KEY_C)||IsKeyDown(KEY_RIGHT_CONTROL);
+        queued.walk=!opts.autoRun&&!IsKeyDown(KEY_LEFT_CONTROL)&&!IsKeyDown(KEY_RIGHT_CONTROL);
+        queued.duck=IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT);
     }
     void update(Capture &cap,float dt){
         ui.layout();
         time+=dt;
+        bool watching=screen==Screen::Replay;
         if(!cap.test)inputs();
+        if(screen==Screen::Replay)playback(watching?dt:0);
+        else mixer.tape.live(screen==Screen::Play);
         if(screen==Screen::Starts){
             if(cap.test)selected=int(time*2.f)%stopCount;
             if(shown<0||(selected!=shown&&time>=selectionTime))showStart();
@@ -445,8 +526,10 @@ struct App {
                 if(old!=game.city.origin){
                     auto turn=Fold::frame(game.city.origin,old);
                     previous.rebase(turn);rig.rebase(turn);
+                    if(follow.valid)follow.before=turn.point(follow.before);
                 }
                 rig.advance(game.r,game.city.near,game.clock);
+                reel.remember(game,rig.now,time-float(accumulator)+tick,mixer.tape.stamp());
                 queued.jump=false;
                 accumulator-=tick;
             }
@@ -455,9 +538,14 @@ struct App {
         pose=tween(previous,game.r,sat(float(accumulator/tick)));
         mixer.update(game.events,game.r,game.ward,screen!=Screen::Play,opts.volume,opts.music,opts.effects,game.chamber,game.machinery,game.enginePan,game.ventilation,game.fanPan,game.transit,game.garden);
     }
-    Lens vista(){
+    Lens vista(float dt){
         if(photo)return view;
         if(screen==Screen::Starts)return lookout;
+        if(screen==Screen::Replay){
+            if(firstPerson)return eyes(take.runner,opts.fov,opts.motion);
+            return follow.view(take.runner,prospect.near,float(GetScreenWidth())/GetScreenHeight(),
+                               opts.fov,opts.motion,dt);
+        }
         if(!active&&screen!=Screen::Play){
             float a=.097f*time;
             return {{-3.85f+2.1f*sinf(a),9.8f+1.42f*sinf(a*.72f),4.9f+cosf(a)*2.5f},
@@ -470,28 +558,27 @@ struct App {
             V offset=pose.right()*track.x+pose.forward*track.z+pose.up*track.y;
             if(len2(reject(offset,pose.up))>.0001f)return {hip+offset,-norm(offset),pose.up,48};
         }
+        if(captureChase)return follow.view(pose,game.city.near,float(GetScreenWidth())/GetScreenHeight(),
+            opts.fov,opts.motion,screen==Screen::Play?dt:0.f);
         return eyes(pose,opts.fov,opts.motion);
     }
-    void paint(float dt){
-        auto &r=pose;
+    void paint(float dt,bool capture){
+        bool watching=screen==Screen::Replay;
+        auto &r=watching?take.runner:pose;
         bool live=screen==Screen::Play;
-        Lens camera=vista();
+        Lens camera=vista(dt);
         bool preview=screen==Screen::Starts;
-        if(!preview)draw.pal.update(game.ward,dt);
+        if(!preview)draw.pal.update(watching?take.ward:game.ward,dt);
         draw.ink=opts.ink;draw.scale=opts.quality==0?.69f:opts.quality==1?.86f:1.f;
         draw.detail=opts.quality==0?.71f:opts.quality==1?.86f:1.f;
         draw.cast=opts.quality>0;draw.shadowSize=opts.quality==1?1024:2048;
         draw.begin(GetScreenWidth(),GetScreenHeight());
         draw.travel=photo||!live?game.haulTime:std::max(0.,game.haulTime+accumulator-tick);
-        if(!photo&&!preview&&(active||live)){
-            Posture runner=rig.live?rig.sample(sat(float(accumulator/tick))):Posture(r,game.city.near,game.clock);
-            Anatomy cut{draw.dynamic};
-            bool outside=len2(track)>1.e-4f;
-            if(draw.cast||outside){
-                cut.hood(r,runner);
-                if(!outside)draw.shadowOnly=int(draw.dynamic.data.size());
-            }
-            cut.draw(runner);
+        if(watching)draw.travel=take.travel;
+        if(!photo&&!preview&&(active||live||watching)){
+            Posture runner=watching?take.body:rig.live?rig.sample(sat(float(accumulator/tick))):Posture(r,game.city.near,game.clock);
+            bool outside=watching?(!firstPerson&&follow.external):len2(track)>1.e-4f||(captureChase&&follow.external);
+            draw.shadowOnly=courier.draw(draw.dynamic,runner,r,watching?take.clock:game.clock,!outside,draw.cast);
             for(int i=0;i<2;i++){
                 const auto& l=runner.legs[i];
                 const auto& a=runner.arms[i];
@@ -501,19 +588,21 @@ struct App {
         if(preview){
             draw.travel+=previewTime;
             draw.render(prospect,camera,time,0,0,0);
-        }else draw.render(game.city,camera,time,ease(11,23,r.speed())*opts.motion,r.landing*opts.motion,
-            sat(r.boost*2+r.gravity.mix*.48f+(r.floating?.28f:0.f)),live?0:screen==Screen::Title?.1f:.4f);
+        }else draw.render(watching?prospect:game.city,camera,watching?take.weather:time,
+            ease(11,23,r.speed())*opts.motion,r.landing*opts.motion,
+            sat(r.boost*2+r.gravity.mix*.48f+(r.floating?.28f:0.f)),(live||watching)?0:screen==Screen::Title?.1f:.4f);
         if(photo||len2(track)>1.e-4f)return;
         switch(screen){
             case Screen::Play:if(opts.hud||opts.debug)ui.hud(game,opts,camera,dt);break;
-            case Screen::Pause:case Screen::Title:ui.menu(screen,selected,active,game.city.seed);break;
+            case Screen::Replay:ui.timeline(reel,firstPerson,follow.orbit);break;
+            case Screen::Pause:case Screen::Title:ui.menu(screen,selected,active,game.city.seed,reel.available());break;
             case Screen::Starts:ui.starts(selected,shown,active,game.city.seed);break;
             case Screen::Settings:ui.controlsPanel(opts,setting);break;
             case Screen::Help:ui.controls(opts);break;
             case Screen::Credits:ui.credits();break;
         }
         if(cursorTest)ui.pointer({223.f*ui.s,343.f*ui.s});
-        else if(!live&&(IsWindowFocused()||IsCursorOnScreen()))ui.pointer(GetMousePosition());
+        else if(!live&&!capture&&(!watching||!grab)&&(IsWindowFocused()||IsCursorOnScreen()))ui.pointer(GetMousePosition());
     }
 };
 inline int run(Capture &cap,Bundle& files){
@@ -526,6 +615,9 @@ inline int run(Capture &cap,Bundle& files){
         auto begin=GetTime();
         float dt=cap.test?1.f/cap.fps:std::min(GetFrameTime(),.0833f);
         if(cap.test&&frame>0&&!cap.plates.empty()){cap.select(frame);app.compose(cap);}
+        if(cap.test&&frame==cap.replayFrom&&app.reel.available()){
+            app.active=true;app.startPlayback();app.screen=Screen::Replay;
+        }
         app.update(cap,dt);
         auto prepared=cap.bench?GetTime():0.;
         if(!cap.test){
@@ -533,7 +625,7 @@ inline int run(Capture &cap,Bundle& files){
             if(limit!=lastLimit){SetTargetFPS(limit);lastLimit=limit;}
         }
         BeginDrawing();ClearBackground(BLACK);
-        app.paint(dt);
+        app.paint(dt,cap.test);
         if(cap.test&&!cap.save(frame,app.mixer)){
             EndDrawing();
             std::fprintf(stderr,"Could not save frame %d\n",frame);
@@ -598,7 +690,7 @@ int main(int argc,char** argv){
     if(!files.open(executablePath(argv[0]))){std::fprintf(stderr,"Missing embedded game data.\n");return 2;}
     if(cap.check){
         Game g;g.restart(cap.seed);
-        for(int i=0;i<556;i++)g.step(rehearsal(g));
+        for(int i=0;i<612;i++)g.step(rehearsal(g));
         printf("Files %i, distance %.3f, position %.1f, %.1f, %.1f\n",files.count(),g.r.path,g.r.p.x,g.r.p.y,g.r.p.z);
         return g.r.path>43&&g.city.origin.z==-1&&files.count()>37?0:4;
     }

@@ -47,7 +47,7 @@ int main(){
             ok&=drift<.233f;
             g.reset();
             ok&=len(g.r.p-start.at)<.002f;
-            for(int j=0;j<104;j++){g.step({.advance=1});g.events.sounds.clear();}
+            for(int j=0;j<120;j++){g.step({.advance=1});g.events.sounds.clear();}
             if(!ok||g.r.path<4.f){
                 errors++;
                 if(errors<15)printf("Departure %s seed %llu drift %.3f path %.2f y %.3f %d\n",p.name,(unsigned long long)seed,drift,g.r.path,g.r.p.y,int(g.r.grounded));

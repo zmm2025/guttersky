@@ -135,7 +135,7 @@ struct SeedHouse:Stonework {
         pad(-35.57f,-33.2f,z-3.023f,z+3.023f,floor,.518f,Finish::Basalt);
         if(!id){
             // The duct keeps the flow strong out to the inner wall.
-            b.blower(core+Y*.285f,2.232f,9.82f,.896f);
+            b.blower(core+Y*.285f,2.232f,10.87f,.896f);
         }else{
             // Hanging propagation baskets in the cool shaft.
             b.tube(core,core+Y*.636f,1.782f,Kind::Tank,Intake);

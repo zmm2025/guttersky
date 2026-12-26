@@ -1,6 +1,7 @@
 #pragma once
 #include "game/runner.hpp"
 #include "files.hpp"
+#include "tape.hpp"
 #include <atomic>
 
 namespace gs {
@@ -35,9 +36,10 @@ struct Sample {
 // A single producer sends small POD events. The render thread never waits for
 // audio, and the callback has no locks, file reads, allocations or game state.
 struct Mixer {
+    ReplayAudio tape;
     static constexpr int hz=48000;
     enum Id:int {Foot=0,Grid=10,Land=20,Glove=23,Skid=25,Air=28,Click=29,
-                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Clasp,Snap=Clasp+6,Silt=Snap+6,Brook,Leaves,Splash,Conveyor=Splash+6,Ratchet,Letters,Spray,Tide,Rollers,Brine,Cutting,Bias,Jacquard,Parade,Produce,Rattle,Crate,Millrace,Scoop,WoodSoles,WetSoles,Redcast,Cardamom,Drop,CanvasSoles,Phosphor,Downdraught,Bellows,Servos,Knuckle,Sheave=Knuckle+7,Tenter,Last};
+                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Clasp,Snap=Clasp+6,Silt=Snap+6,Brook,Leaves,Splash,Conveyor=Splash+6,Ratchet,Letters,Spray,Tide,Rollers,Brine,Cutting,Bias,Jacquard,Parade,Produce,Rattle,Crate,Millrace,Scoop,WoodSoles,WetSoles,Redcast,Cardamom,Drop,CanvasSoles,Phosphor,Downdraught,Bellows,Servos,Knuckle,Sheave=Knuckle+7,Tenter,Webbing,Effort,Last};
     std::array<Sample,Last> samples;
     struct Voice { int id=-1;double pos=0;float pitch=1,gain=0,pan=0;float start=0,end=0,fade=0; };
     std::array<Voice,60> voices{};
@@ -61,7 +63,7 @@ struct Mixer {
     AudioStream stream{};
     bool enabled=false,loaded=false;
     Rng rnd{8349};
-    std::array<int,18> prev=[](){std::array<int,18> a;a.fill(-1);return a;}();
+    std::array<int,22> prev=[](){std::array<int,22> a;a.fill(-1);return a;}();
     static void callback(void* out,unsigned count){
         if(currentDevice)currentDevice->mix(static_cast<float*>(out),int(count));
     }
@@ -120,6 +122,7 @@ struct Mixer {
         samples[Redcast].load(files,"redcast");samples[Cardamom].load(files,"cardamom");
         samples[Drop].load(files,"dropforge");
         samples[Sheave].load(files,"sheave");samples[Tenter].load(files,"tenter");
+        samples[Webbing].load(files,"webbing");samples[Effort].load(files,"effort");
         samples[CanvasSoles].load(files,"canvassoles");
         samples[WoodSoles].load(files,"oaksoles");samples[WetSoles].load(files,"wetsoles");
         samples[Bias].load(files,"bias");
@@ -222,6 +225,17 @@ struct Mixer {
             bool wet=e.surface==Kind::Channel;
             int index=ceramic?Sole+variant(6,9):hollow?Sole+9+variant(7,8):
                 (steel?Grid:Foot)+variant(steel?1:0,10);
+            auto fabric=[&](bool lining,float level){
+                float at=.5f*(variant(18+lining,4)+(lining?4:0));
+                portion(Webbing,level,rnd.range(.86f,1.16f),pan*.78f,at,at+.484f,.047f);
+            };
+            auto exhale=[&](bool impact){
+                float at=.5f*(variant(20+impact,4)+(impact?4:0));
+                portion(Effort,impact?.275f:.386f,rnd.range(.905f,1.025f),pan*.24f,at,at+.489f,.038f);
+            };
+            if(e.type==Cue::Step&&speed>5.1f&&pan>0)fabric(true,.088f*gain);
+            if(e.type==Cue::Land&&gain>.94f)exhale(true);
+            if(e.type==Cue::Skid||e.type==Cue::Jump||e.type==Cue::Vault)fabric(false,.163f);
             if(wet&&(e.type==Cue::Step||e.type==Cue::Land||e.type==Cue::Jump||e.type==Cue::Skid))
                 play(Splash+variant(11,6),gain*(e.type==Cue::Step?.54f:.83f),rnd.range(.84f,1.07f),pan);
             if((e.tread==Tread::Timber||e.tread==Tread::Slate||e.tread==Tread::Canvas)&&
@@ -248,7 +262,8 @@ struct Mixer {
             case Cue::Land:play(Land+variant(2,3),.78f*gain,rnd.range(.85f,1.04f)-.105f*gain);break;
             case Cue::Skid:play(Skid+variant(3,3),.61f,rnd.range(.96f,1.21f),-.24f);break;
             case Cue::Vault:play(Push+variant(5,6),.26f,1.1f);play(Air,.31f,1.22f);break;
-            case Cue::Plant:play(Glove+variant(4,2),.48f*gain,rnd.range(.86f,1.14f),pan);break;
+            case Cue::Effort:exhale(false);break;
+            case Cue::Plant:fabric(false,.23f*gain);play(Glove+variant(4,2),.48f*gain,rnd.range(.86f,1.14f),pan);break;
             case Cue::Grip:play(Clasp+variant(9,6),.68f*gain,rnd.range(.84f,1.08f),pan);break;
             case Cue::Loose:play(Snap+variant(10,6),.53f*gain,rnd.range(.86f,1.16f),pan);break;
             case Cue::Kick:play(Push+variant(5,6),.54f,.94f,pan);play(index,.31f,.86f,pan);play(Air,.53f,1.17f,-pan);break;
@@ -324,6 +339,7 @@ struct Mixer {
     static constexpr int blockFrames=512;
     void mix(float* out,int frames){
         for(int i=0;i<frames;i+=blockFrames)block(out+2*i,std::min(frames-i,blockFrames));
+        tape.process(out,frames,current.master);
     }
     void block(float* out,int frames){
         float sendRoom[2*blockFrames]{};
