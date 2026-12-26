@@ -53,16 +53,33 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
     r.p=lerp(prev.p,next.p,f);
     r.v=lerp(prev.v,next.v,f);
     r.gait=norm(lerp(prev.gait,next.gait,f),next.gait);
-    for(int i=0;i<2;i++)if(len2(next.soles[i].at-prev.soles[i].at)<.04f){
-        r.soles[i].at=lerp(prev.soles[i].at,next.soles[i].at,f);
-        r.soles[i].weight=lerp(prev.soles[i].weight,next.soles[i].weight,f);
+    r.torso=norm(lerp(prev.torso,next.torso,f),next.torso);
+    auto pad=[&](Footprint& p,const Footprint& old){
+        if(p.surface==old.surface&&p.carrier==old.carrier&&len2(p.at-old.at)<.18f){
+            p.at=lerp(old.at,p.at,f);
+            p.normal=norm(lerp(old.normal,p.normal,f),p.normal);
+            p.along=norm(lerp(old.along,p.along,f),p.along);
+            p.weight=lerp(old.weight,p.weight,f);
+        }else p.weight*=f;
+    };
+    for(int i=0;i<2;i++){
+        pad(r.soles[i],prev.soles[i]);
+        pad(r.palms[i],prev.palms[i]);
     }
+    if(next.reach.duration==prev.reach.duration){
+        r.reach.left=lerp(prev.reach.left,next.reach.left,f);
+        r.reach.hand=lerp(prev.reach.hand,next.reach.hand,f);
+    }
+    if(next.wallTime>prev.wallTime)r.wallTime=lerp(prev.wallTime,next.wallTime,f);
+    if(next.scramble.age>prev.scramble.age)r.scramble.age=lerp(prev.scramble.age,next.scramble.age,f);
+    if(next.grip.active&&prev.grip.active)r.grip.angle=lerp(prev.grip.angle,next.grip.angle,f);
     float delta=next.stride-prev.stride;
     if(delta<-pi)delta+=tau;
-    r.stride=prev.stride+delta*f;
+    if(fabsf(delta)<.56f)r.stride=prev.stride+delta*f;
     for(auto member:{&Runner::eye,&Runner::h,&Runner::bob,&Runner::twist,&Runner::turnLean,
             &Runner::lean,&Runner::recoil,&Runner::landing,&Runner::reachArm,&Runner::compression,
-            &Runner::airPose,&Runner::vaultPose,&Runner::fovSpeed,&Runner::runTime,&Runner::swing,&Runner::ascent,&Runner::clearance})
+            &Runner::airPose,&Runner::vaultPose,&Runner::fovSpeed,&Runner::runTime,&Runner::swing,&Runner::ascent,&Runner::clearance,
+            &Runner::skid,&Runner::landingSoon})
         r.*member=lerp(prev.*member,next.*member,f);
     if(len2(prev.up-next.up)>1.e-12f){
         r.up=norm(lerp(prev.up,next.up,f),next.up);
@@ -77,8 +94,9 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     V p=r.p+r.up*std::min(r.clearance-.075f,r.eye+(r.bob+r.recoil)*motion)+r.right()*(sway*motion-.052f*r.lean);
     // Roll the eye forward about the base of the skull as the gaze lowers.
     // Keep it inside the horizontal radius used by the collision capsule.
-    p+=r.forward*(.152f*ease(.35f,1.38f,-r.pitch));
-    if(r.reach.high)p+=r.reach.dir*(r.vaultPose*.154f);
+    float down=ease(.35f,1.38f,-r.pitch);
+    p+=r.forward*((.168f+.114f*r.vaultPose)*down);
+    if(r.reach.high)p+=r.reach.dir*(r.vaultPose*.154f*(1.f-down));
     V dir=rotate(r.facing(),r.right(),(r.recoil*.135f-r.landing*.043f-(r.reach.high?.019f:.063f)*r.vaultPose+.054f*r.ascent+(r.grip.overhead?.119f:0.f)*r.swing)*motion);
     V up=rotate(norm(reject(r.up,dir),r.up),dir,bank);
     return {p,dir,up,fov+(r.fovSpeed*8.5f+1.8f*r.landing)*motion};
@@ -340,15 +358,36 @@ struct Renderer {
     std::array<MeshBuffer,3> changes;
     unsigned frame=0;
     Batch dynamic;
+    int shadowOnly=0;
+    Vector4 contact[6]{};
+    void imprint(int i,V ankle,V toe,V sole,V hand){
+        auto mark=[](V p)->Vector4{return {p.x,p.y,p.z,1.f};};
+        V heel=ankle-sole*.052f-toe*.048f;
+        contact[i*3]=mark(heel);
+        contact[i*3+1]=mark(heel+toe*.21f);
+        contact[i*3+2]=mark(hand);
+    }
     Weather pal=Weather::mood(0);
     float scale=1,detail=1,ink=1;
     double travel=0,uploadMs=0;
     bool cast=true;
     int shadowSize=2048;
     bool prime=true;
+    Texture2D silk{};
+    ~Renderer(){if(silk.id)UnloadTexture(silk);}
     ViewDepth viewDepth;
     void init(Bundle& files){
         viewDepth.init();
+        auto art=files.get("art/double-flight.png");
+        Image image=LoadImageFromMemory(".png",art.data,art.size);
+        if(image.data){
+            silk=LoadTextureFromImage(image);
+            UnloadImage(image);
+            GenTextureMipmaps(&silk);
+            SetTextureFilter(silk,TEXTURE_FILTER_TRILINEAR);
+            SetTextureFilter(silk,TEXTURE_FILTER_ANISOTROPIC_8X);
+            SetTextureWrap(silk,TEXTURE_WRAP_CLAMP);
+        }
         paint.load(files,"print");depth.load(files,"shadow");post.load(files,"printpost",true);
         bloom.load(files,"bloom",true);
         dynamic.data.reserve(85000);
@@ -360,7 +399,7 @@ struct Renderer {
             int bw=color.t.texture.width/4,bh=color.t.texture.height/4;
             lightA.reset(bw,bh);lightB.reset(bw,bh);
         }
-        dynamic.clear();
+        dynamic.clear();shadowOnly=0;contact[0].w=0;
     }
     void glint(){
         int w=lightA.t.texture.width,h=lightA.t.texture.height;
@@ -562,6 +601,8 @@ struct Renderer {
         ClearBackground(pal.air());
         paint.begin();
         lamps(city,camera);
+        int contacts=paint.loc("contact[0]");
+        if(contacts>=0)rlSetUniform(contacts,contact,RL_SHADER_UNIFORM_VEC4,6);
         int list=paint.loc("prints"),total=paint.loc("printCount");
         if(total>=0)rlSetUniform(total,&nprints,RL_SHADER_UNIFORM_INT,1);
         if(list>=0&&nprints)rlSetUniform(list,prints,RL_SHADER_UNIFORM_VEC4,nprints);
@@ -575,12 +616,15 @@ struct Renderer {
             int unit=3;rlSetUniform(paint.loc("shadowMap"),&unit,RL_SHADER_UNIFORM_INT,1);
             rlActiveTextureSlot(3);rlEnableTexture(shadow.t.depth.id);rlActiveTextureSlot(0);
         }
+        int cloth=2;
+        rlSetUniform(paint.loc("silk"),&cloth,RL_SHADER_UNIFORM_INT,1);
+        rlActiveTextureSlot(cloth);rlEnableTexture(silk.id);rlActiveTextureSlot(0);
         // An infinite reversed projection needs only one pass. Older GL
         // contexts get bounded near, street and skyline intervals instead.
         auto pass=[&](float nearClip,float farClip,bool reversed=false){
             paint.set("vp",camera.vp(w,h,nearClip,farClip,reversed));
             stream.draw(paint,false,nearClip,farClip);
-            paint.at(zero);live.draw();
+            paint.at(zero);live.draw(shadowOnly);
         };
         if(viewDepth.reversed){
             pass(.052f,1660.f,true);
@@ -595,6 +639,7 @@ struct Renderer {
             pass(.052f,1660.f);
         }
         viewDepth.end();
+        rlActiveTextureSlot(cloth);rlDisableTexture();rlActiveTextureSlot(0);
         if(cast){rlActiveTextureSlot(3);rlDisableTexture();rlActiveTextureSlot(0);}
         rlDisableShader();rlDisableDepthTest();rlEnableColorBlend();
         EndTextureMode();

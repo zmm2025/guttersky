@@ -16,6 +16,7 @@ struct GardenSound {
     float market=0,stalls=0,porters=0,cartPan=0;
     float sluice=0,rhythm=0,forge=0,beat=0,spices=0;
     float draft=0,arc=0,boiler=0,boilerPan=0;
+    float sheave=0,sheavePan=0,tenter=0,tenterPan=0;
     float silk=0,loom=0,loomPan=0,stroke=0,phrase=0;
     float salt=0,ridge=0,cutter=0,toolPan=0,toolPhase=0;
 };
@@ -46,6 +47,7 @@ public:
         return amount;
     }
     const char* location(V p)const{
+        if(origin==CZ&&Loom::inLoft(p))return "Sun Loft";
         if(!halls.empty())for(const auto& room:halls)if(room.lantern&&room.amount(room.pose.local(p))>.1f){
             auto foundation=Cradle::foundation(origin,seed);
             if(foundation)return foundation.name();
@@ -125,6 +127,7 @@ public:
                 if(s.near(q,10.5f))near.push_back(t);
             };
             for(const auto &s:ch.shapes)add(s);
+            for(const auto &s:ch.fittings)add(s);
             for(auto &road:ch.roads)road.pieces(q,27.f,add);
             for(auto f:ch.fields){
                 if(len2(reject(f.at-q,f.axis))<sq(f.silk?82.f:38.f)&&fabsf(dot(f.at-q,f.axis))<f.height+37.f){

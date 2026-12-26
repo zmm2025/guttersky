@@ -141,6 +141,22 @@ struct StopRun {
     }
 };
 
+// Starting on the upper shelf at the loom, jump toward the wall, keep
+// running alongside it, then kick back to the floor on the opposite bank.
+struct WallPass {
+    static Anchor start(){
+        return {CZ,{-25.611f,58.184f,-14.813f},norm(-X*.31f+Z),Y};
+    }
+    Input input(const Game& game)const{
+        int k=int(round(game.time/tick));
+        V aim=start().dir;
+        aim.y=.12f-.49f*ease(63.f,128.f,float(k))+.31f*ease(159.f,232.f,float(k));
+        auto in=steer(game.r,start().dir,aim,ease(336.f,290.f,float(k)));
+        in.jump=k==58||k==157;
+        return in;
+    }
+};
+
 struct RoofRun {
     bool jumped=false;
     static V approach(bool plant){return norm(plant?X+Z*.143f:-X-Z*.435f);}
@@ -517,6 +533,108 @@ struct GlassRun {
         V gaze=norm(dir)+Y*std::clamp(dot(r.v,r.up)*.043f-.051f,-.242f,.252f);
         if(rest<.762f&&!last)leg++;
         return steer(r,f.b*dir,f.b*gaze);
+    }
+};
+
+// Push off the sloping print, cross a passing roll and take the cart
+// road back up to the clerks. Only the starting time selects a carrier.
+struct SilkRun {
+    static constexpr double begin=1.187;
+    static constexpr int kick=168;
+    static constexpr float turn=.934f;
+    int stage=0;
+    bool aboard=false;
+    static constexpr V course[]={
+        {-10,0,10.998f},{-15.693f,0,10.998f},{-15.693f,0,15.41f},{-13.87f,0,18.375f},
+        {-13.03f,0,22.138f},{-10.511f,0,25.655f},{-5.074f,0,29.154f},{-2.503f,0,31.887f},
+        {-1.757f,0,34.42f},{-1.832f,0,37.97f},{-5.23f,0,37.97f},{-9.54f,0,36.996f},
+        {-14.04f,0,35.303f},{-23.942f,0,34.52f},{-23.875f,0,27.56f},{-24.39f,0,18.736f},
+        {-24.987f,0,14.581f},{-21.819f,0,14.611f},{-21.88f,0,28.925f},
+        {-24.62f,0,28.931f},{-24.711f,0,-14.288f}
+    };
+    Input input(const Game& g){
+        auto& r=g.r;int k=int(round(g.time/tick));
+        if(!stage){
+            V along=norm(Loom::byPlate);
+            V leave={sinf(turn),0,-cosf(turn)};
+            float arc=ease(kick-11.f,kick+12.f,float(k));
+            V dir=lerp(along,leave,arc);
+            V aim=lerp(along-X*.12f,leave,ease(kick-38.f,kick+24.f,float(k)));
+            float pitch=.186f*ease(0.f,63.f,float(k))-.541f*ease(68.f,137.f,float(k));
+            aim.y=pitch;
+            if(r.carrier)aboard=true;
+            if(k>kick+69){
+                float look=ease(kick+69.f,kick+101.f,float(k));
+                aim=lerp(aim,V{-1,-.64f,-.265f},look);
+                if(aboard){
+                    V v=norm(reject(r.v,Y));
+                    float steerAngle=atan2f(-v.z,-v.x);
+                    dir=rotate(v,Y,std::clamp(steerAngle,-.196f,.196f));
+                    if(dot(dir,-X)>.981f)stage=1;
+                }
+            }
+            auto in=steer(r,dir,aim);
+            in.jump=k==78||k==kick;
+            return in;
+        }
+        V p=Fold::frame(CZ,g.city.origin).point(r.p);
+        if(stage==int(std::size(course))-1&&k>=1330){
+            if(k<1650){
+                V along=norm(-Z-X*.381f);
+                V leave={sinf(1.292f),0,-cosf(1.292f)};
+                V dir=lerp(along,leave,ease(1469.f,1492.f,float(k)));
+                V aim=lerp(-Z+X*.116f,leave,ease(1442.f,1504.f,float(k)));
+                aim.y=.034f-.488f*ease(1413.f,1495.f,float(k))-.378f*ease(1523.f,1637.f,float(k));
+                auto in=steer(r,dir,aim);
+                in.jump=k==1364||k==1480;
+                return in;
+            }
+            if(k>=2414){
+                float u=ease(Loom::rimZ,80+Loom::outlet,p.z);
+                float x=lerp(Loom::tableX,Loom::drainX,u);
+                float z=80+Loom::bridgeZ;
+                float enter=ease(54.207f,61.854f,p.z);
+                V dir=norm(V{std::clamp(.394f*(x-p.x)+.106f*u, -.55f,.55f),0,1});
+                V target=norm(V{1,0,std::clamp(.373f*(z-p.z),-1.f,1.f)});
+                V garden=norm(V{std::clamp((Loom::drum.x-p.x)*.362f,-1.f,1.f),0,1});
+                if(p.x< -17)dir=norm(lerp(dir,target,enter));
+                else dir=norm(lerp(target,garden,ease(-5.61f,-.98f,p.x)));
+                float pitch=-.094f-.651f*ease(23.f,36.f,p.z)+.724f*ease(48.f,57.6f,p.z);
+                V aim=dir+Y*pitch;
+                if(p.x> -5.f)aim.y-=.384f*ease(63.f,73.f,p.z);
+                auto in=steer(r,dir,aim,p.x> -6.f?ease(71.7f,69.4f,p.z):1.f);
+                in.duck=p.z>36.253f&&p.z<46.544f;
+                return in;
+            }
+            float t=float(k);
+            float a=ease(1653.f,1931.f,t)*2.773f+1.292f;
+            V dir={-cosf(.256f),0,sinf(.256f)};
+            V look={sinf(a),-.832f-.219f*ease(1662.f,1780.f,t)+1.027f*ease(1850.f,2042.f,t),-cosf(a)};
+            look=lerp(look,dir,ease(1931.f,2093.f,t));
+            look.y+=.247f*ease(2117.f,2226.f,t)-.673f*ease(2246.f,2348.f,t);
+            if(k>2354){
+                V want=norm(V{std::clamp((-25.774f-p.x)*.397f,-.55f,.55f),0,1});
+                V v=norm(reject(r.v,Y),-X);
+                float angle=atan2f(dot(cross(v,want),Y),dot(v,want));
+                dir=rotate(v,Y,std::clamp(angle,-.6f,.6f));
+                look=lerp(look,V{.06f,-.11f,1},ease(2355.f,2409.f,t));
+            }
+            auto in=steer(r,dir,look,k>=2190?1.f:0.f);
+            in.jump=k==2246;
+            return in;
+        }
+        bool last=stage+1==int(std::size(course));
+        auto tangent=[&](int i){return norm(course[i]-course[i-1]);};
+        V d=tangent(stage);
+        V delta=reject(course[stage]-p,Y);
+        float left=dot(d,delta);
+        if(last&&left<1.4f)return steer(r,d,V{1,-.071f,-.423f},0);
+        V next=last?d:tangent(stage+1);
+        float early=stage==1?1.83f:(stage==16||stage==17)?1.885f:2.323f;
+        V dir=reject(delta,d)+d*std::clamp(left,.03f,early)+next*std::max(early-left,0.f);
+        V look=norm(dir)+Y*std::clamp(dot(r.v,Y)*.045f-.074f,-.293f,.304f);
+        if(left<.687f&&!last)stage++;
+        return steer(r,dir,look);
     }
 };
 } // namespace gs

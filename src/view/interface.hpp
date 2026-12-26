@@ -163,8 +163,8 @@ struct Ui {
     bool startButton(){
         return hovered(w-292,h-105,236,62);
     }
-    static constexpr int stopSpace=47;
-    float stopTop(int i)const{return (h-720)*.5f+174+i*stopSpace;}
+    static constexpr int stopSpace=42;
+    float stopTop(int i)const{return (h-720)*.5f+162+i*stopSpace;}
     bool stopRow(int i){return hovered(59,stopTop(i),335,stopSpace);}
     void starts(int selected,int shown,bool active,u64 seed){
         float top=(h-720)*.5f;

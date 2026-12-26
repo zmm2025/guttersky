@@ -17,10 +17,15 @@ enum Mark : unsigned {
 };
 struct Field { V at; float radius, height; unsigned type; V axis=Y; float core=.72f; bool silk=false; };
 enum class Monument:unsigned { Turbine, Fig, Flowering, Reed, Vine, Citrus, HerbBox, Sunshade, Shutter, Drying, FishShop, Glasshouse, BathSign, PantrySign, Aperture, OrchardSign, Pantry, Cuttings, PostBoxes, Express, DyeWorks, Bunting, Cataract, IntakeHall, Gazette, TypeCase, Letterpress, SaltSign,
-    Selvedge, Skein, Banner, WeaveShop, Creel, Pinion, Pattern, Jacquard,
+    Selvedge, Skein, Banner, WeaveShop, Creel, Pinion, Pattern, Jacquard, Proof, DryingBed,
     Grocer, Lightwell, Gable, Roundel, Lantern, Spillway, Landing, Furnace };
 enum class Finish:unsigned { Stucco, Glazed, Indigo, Wood, Onyx, Warm, Straw, Salt, Brick, Leafage, Tile, Clear, Basalt, Halite, StoneCap, CastIron, Copper, Skylight, Terrazzo, Fired, Plaster, Zinc, Shale, Plank, RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion };
-struct Site {Monument type;V at;Basis frame;float size;u64 key;V dims{};};
+struct Site {
+    Monument type;V at;Basis frame;float size;u64 key;V dims{};
+    // Large fitted objects have a solid public face even when the shelf
+    // detail has been culled. Measure from the rear of the cabinet.
+    static constexpr float sash=.215f,guard=1.113f;
+};
 struct Line { V a,b;float sag,width; };
 struct Enclosure {
     V center,half,light;
@@ -57,7 +62,7 @@ struct Wash {
 struct Chunk {
     Cell id{};
     u64 key{};
-    std::vector<Solid> shapes;
+    std::vector<Solid> shapes,fittings;
     std::vector<Field> fields;
     std::vector<Enclosure> halls;
     std::vector<Wash> washes;
@@ -200,8 +205,17 @@ struct Planner {
     void clad(V base,V size,Finish coat,Basis b={}){
         box(base+b.y*(size.y*.5f),size,Kind::Cladding,unsigned(coat),b);
     }
-    void prop(Monument style,V base,Basis b,float height,V dimensions={}){
+    void panel(V base,Basis b,float width,float height,float depth){
+        V center=base+b*V{0,height*.5f,depth*.5f};
+        ch.fittings.emplace_back(center,V{width,height,depth},b,Kind::Wall);
+    }
+    void trim(Monument style,V base,Basis b,float height,V dimensions={}){
         ch.sites.push_back({style,base,b,height,hash64(ch.key+(ch.sites.size()+19)*211),dimensions});
+    }
+    void prop(Monument style,V base,Basis b,float height,V dimensions={}){
+        trim(style,base,b,height,dimensions);
+        if(style==Monument::Creel)panel(base,b,dimensions.x,height,Site::guard);
+        if(style==Monument::Shutter)panel(base,b,dimensions.x,height-.215f,Site::sash);
     }
     void tree(V foot,float height,bool flowering,Basis b={}){
         tube(foot,foot+b.y*(height*.692f),.042f*height,Kind::Trunk);

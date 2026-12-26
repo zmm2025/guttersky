@@ -125,7 +125,22 @@ struct Textile:Interior {
                 }
             }
         }
-        for(float k:{-1.f,1.f})cut(w*.485f*k,.5f*h,.389f,.194f,h,.771f,Fir);
+        // The brass guards sit proud of the spindle tips. Their outer
+        // edge is the contact plane along the front of the cabinet.
+        constexpr float guard=Site::guard;
+        for(float k:{-1.f,1.f})cut((w*.5f-.072f)*k,.5f*h,.545f,.144f,h,1.09f,Fir);
+        for(int j=0;j<=rows;j++){
+            float y=.063f+(h-.126f)*float(j)/rows;
+            cut(0,y,guard-.131f,w-.032f,.126f,.262f,Bronze);
+            if(!lod)tile(0,y,guard+.003f,w-.109f,.033f,Suncloth);
+        }
+        for(int k=0;k<=rolls;k++){
+            float u=(w-.181f)*(float(k)/rolls-.5f);
+            cut(u,h*.5f,guard-.046f,.078f,h-.195f,.079f,Verdigris);
+        }
+        if(!lod)for(int j=0;j<rows;j++){
+            for(float v:{.24f,.703f})cut(0,(j+v)*pitch,guard-.022f,w-.104f,.032f,.052f,Bronze);
+        }
     }
     void shop(){
         if(lod>=2)return;
@@ -133,10 +148,16 @@ struct Textile:Interior {
         // cap. Leave the front edge clear for a hand plant.
         cut(0,h*.796f,.119f,w-.18f,h*.257f,.232f,Cinder);
         const char *shops[]={"DARN","REPAIR","LOANS","PLEAT","THREAD","SPIN"};
-        const char* label=shops[(site.key/7)%6];
+        const bool tracing=site.dims.y>0;
+        const char* label=tracing?"PROOFS":shops[(site.key/7)%6];
         Ink tint=yarn(int(site.key%7));
         lettering(m,at(-.04f,h*.801f,.252f),x,y,.532f,label,Light);
         tile(.02f,h*.683f,.258f,w-.42f,.04f,tint);
+        if(tracing){
+            float u=w*.433f;
+            m.mapped(SwiftSilk,at(-u,h*.319f,.195f),at(u,h*.319f,.195f),
+                       at(u,h*.633f,.195f),at(-u,h*.633f,.195f),.127f,.908f,.211f,.628f);
+        }
         cut(0,h*.337f,.04f,w-.19f,h*.637f,.081f,Fir);
         for(int j=-1;j<=1;j++){
             V q=at(w*.308f*j,h*.345f,.089f);
@@ -160,6 +181,74 @@ struct Textile:Interior {
             V q=at((j+.5f)*step-w*.5f,h-.134f,1.747f);
             drape(q,x*(step-.033f),-y*(j%3?.826f:.907f),z,Ink(Madder+unsigned(site.key%4)),.077f,6,2);
         }
+    }
+    // A full width silk proof and a cut from the same batch at the
+    // merchant's counter. Store the print coordinates in the dye channels.
+    void proof(){
+        const float side=.5f*w;
+        const float selvedge=side-.185f;
+        m.mapped(SwiftSilk,at(-selvedge,.129f,.009f),at(selvedge,.129f,.009f),
+                   at(selvedge,h-.135f,.009f),at(-selvedge,h-.135f,.009f));
+        // Pass the same sheet around the take-up drum. Front and back
+        // meet behind the bearing, where the next length wraps under it.
+        constexpr float radius=.384f;
+        // The free sheet meets the cylinder on its tangent, not at a
+        // secant where the two printed surfaces would intersect.
+        const float start=atan2f(-.389f,.773f)-asinf(radius/hypotf(.773f,.389f));
+        auto drum=[&](float u,float a){
+            a+=start;
+            return at(u,h+.638f+radius*sinf(a),.398f+radius*cosf(a));
+        };
+        m.mapped(SwiftSilk,at(-selvedge,h-.135f,.009f),at(selvedge,h-.135f,.009f),
+                   drum(selvedge,0),drum(-selvedge,0),0,1,.2f,.31f);
+        int pieces=lod>1?12:lod?24:48;
+        for(int j=0;j<pieces;j++){
+            float lo=tau*j/pieces,hi=tau*(j+1)/pieces;
+            float a=.2f-.4f*j/pieces,t=.2f-.4f*(j+1)/pieces;
+            if(a<=0){a+=1;t+=1;}
+            m.mapped(SwiftSilk,drum(-selvedge,lo),drum(selvedge,lo),drum(selvedge,hi),drum(-selvedge,hi),0,1,t,a);
+        }
+        if(lod>1)return;
+        for(float s:{-1.f,1.f}){
+            V q=at(s*side,h+.638f,.398f);
+            V out=x*s;
+            m.pipe(q-out*.186f,q+out*.063f,.419f,.419f,China,18);
+            m.pipe(q-out*.172f,q-out*.137f,.457f,.457f,Bronze,18);
+            m.pipe(q+out*.074f,q+out*.339f,.282f,.249f,Vermilion,15);
+            m.pipe(q+out*.347f,q+out*.417f,.151f,.139f,Suncloth,9);
+            cut(s*(side+.127f),h+.281f,.298f,.105f,.737f,.248f,Steel);
+            if(!lod)for(int j=0;j<5;j++){
+                float a=tau*j/5.f;
+                V nut=q+(y*sinf(a)+z*cosf(a))*.348f+out*.048f;
+                m.pipe(nut,nut+out*.05f,.04f,.036f,Bronze,6);
+            }
+        }
+        // Pin rails and the hand wheels that tension both ends. All the
+        // hardware that projects beyond the print sits above head height.
+        for(float sign:{-1.f,1.f}){
+            float u=sign*(side-.089f);
+            cut(u,h*.49f,.023f,.168f,h*.98f,.042f,Bronze);
+            tile(u,h*.497f,.05f,.037f,h*.942f,Lime);
+            float v=sign<0?.068f:h-.061f;
+            cut(0,v,.018f,w-.403f,.114f,.032f,Fir);
+            tile(0,v,.038f,w-.659f,.032f,Suncloth);
+            if(lod)continue;
+            for(int k=0;k<20;k++){
+                float u=lerp(-side+.366f,side-.366f,(k+.5f)/20.f);
+                cut(u,v,.038f,.089f,.151f,.028f,k%5?Bronze:Steel);
+            }
+            V axle=at(u-sign*.091f,h-.158f,.048f);
+            m.pipe(axle,axle+z*.191f,.127f,.107f,Bronze,9);
+            m.band(axle+z*.208f,x,y,.237f,.044f,Vermilion,20);
+            for(int k=0;k<3;k++){
+                V o=axle+z*.195f;
+                V ray=x*cosf(tau*k/3.f)+y*sinf(tau*k/3.f);
+                m.bar(o,o+ray*.211f,.027f,.029f,Steel,1,z);
+            }
+        }
+        if(lod)return;
+        const Ink patch[]={Ultramarine,SeaGlass,Hibiscus,Suncloth,China,Cinder};
+        for(int j=0;j<6;j++)tile(.5f*w-.577f-.219f*j,h-.066f,.055f,.192f,.082f,patch[j]);
     }
     void pattern(){
         if(lod>1)return;
@@ -255,9 +344,35 @@ struct Textile:Interior {
         cut(0,1.989f,.728f,6.221f,.124f,.27f,Steel);
         cut(0,2.712f,.713f,6.238f,.091f,.256f,Verdigris);
     }
+    void dryingBed(){
+        // The heat screens are held on the frames by short leather
+        // straps. Indicate the bays with a swatch of the dye in use.
+        V d=site.dims;
+        int j=int(h);
+        for(float side:{-1.f,1.f}){
+            V delta=X*(side*2.217f);
+            V a=p+delta,b=a+d;
+            if(!lod)for(int k=0;k<6;k++){
+                V eye=lerp(a,b,(k+.5f)/6.f);
+                float drop=.1f+(.204f*d.z)*((k+.5f)/6.f)*(1.f-(k+.5f)/6.f);
+                m.bar(eye-Y*drop,eye+Y*.092f,.094f,.099f,Fir,1,Z);
+                m.pipe(eye+X*.072f,eye-X*.079f,.101f,.1f,Bronze,8);
+            }
+            if(j%2==(side>0)){
+                V cloth=lerp(a,b,.5f)+X*side*.164f;
+                drape(cloth,d*.93f,-Y*(side>0?1.537f:3.196f),side*X,Ink(Madder+(3+j)%4),.128f,lod?7:18,lod?4:8);
+            }
+        }
+        for(int s:{-1,1}){
+            V c=p+X*(s*1.48f);
+            m.bar(c,c-Y*.377f,.079f,.087f,Bronze,1,Z);
+        }
+    }
     void decorate(){
         switch(site.type){
             case Monument::Selvedge:sign();break;
+            case Monument::Proof:proof();break;
+            case Monument::DryingBed:dryingBed();break;
             case Monument::Skein:skein();break;
             case Monument::Banner:banner();break;
             case Monument::WeaveShop:shop();break;

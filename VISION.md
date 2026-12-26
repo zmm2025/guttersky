@@ -32,6 +32,10 @@ Let people start where they want to explore. A new starting point is an address 
 
 Build the way out with as much care as the way in. From the old apartments you can follow a lift, the post office and the sound of the pumps into the Lantern. On the way back, those same lights should tell you which end of the chimney you reached. Leave a wide place to land when stepping off a moving machine. A runner carries its speed for several more strides.
 
+Watch a runner from the side as well as through their eyes. The contact that matters changes through a stride. Lock a heel as it takes weight, roll over the ball of the foot, then let the shoe peel away. A wrist can turn around a rail while the hips swing through. Check the free hand and the trailing foot on the next obstacle too.
+
+Make a wall worth looking at from both sides. In the mill the weavers can see their print from across the hall. In the narrow space behind it the clerks can carry a roll up to the drying table. One place should invite both a quick, difficult crossing and an easy way to stop and look around.
+
 Check the world in motion. The eye picks up a flickering spoke or a changing silhouette long before it picks up a tiny error in a still. Look at the painted triangles from several distances, including both sides of a change in detail. Listen from the next floor as well as beside the machine.
 
 Mirror’s Edge and Titanfall are movement references. BLAME!, Manifold Garden, industrial hive cities and hand-printed comics inform scale, rhythm, light and texture. The world, characters, routes, artwork and score should have their own identity.

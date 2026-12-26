@@ -82,7 +82,9 @@ inline constexpr Departure stops[]={
     {"Foundry","Ride the counterweight beside a working drop forge.",
         {5,0,-4},{21.61f,-15.985f,12.249f},-X,.373f,{22.f,-6.512f,6.f},{12.1f,-11.f,11.62f},false,Concourse::Foundry},
     {"The Lantern","Two cities share the walls of one immense chimney.",
-        {3,0,0},{-24.84f,55.91f,12.0648f},X,.227f,{-24.84f,57.548f,12.0648f},{74,87,24}}
+        {3,0,0},{-24.84f,55.91f,12.0648f},X,.227f,{-24.84f,57.548f,12.0648f},{74,87,24}},
+    {"Sun Loft","Silk patterns hang above the weaving floor.",
+        CZ,Loom::atPlate,Loom::byPlate,.034f,{-11.2f,57.884f,34.873f},{-19.72f,55.11f,18.42f}}
 };
 constexpr int stopCount=int(std::size(stops));
 
@@ -285,6 +287,22 @@ struct Game {
             });
             if(weight>0)garden.boilerPan=balance/weight;
         }
+        // Pan toward the closest suspended bolt, including while it
+        // rounds the headwheel. The machine has its own world clock.
+        for(const auto& spindle:city.spindles){
+            V ear=r.p+r.up*1.51f;
+            V point=spindle.pose.local(ear);
+            if(fabsf(point.x-spindle.axle.x)>20.f||fabsf(point.z-spindle.axle.z)>24.f)continue;
+            for(int i=0;i<spindle.slots;i++){
+                V delta=spindle.center(haulTime,i)-point;
+                float d=len(delta);
+                float load=ease(18.f,2.83f,d);
+                if(load>garden.sheave){
+                    garden.sheave=load;
+                    garden.sheavePan=dot(right,norm(spindle.pose.b*delta))*ease(1.2f,4.f,d);
+                }
+            }
+        }
         for(const auto& room:city.halls){
             if(room.lantern){
                 V ear=room.pose.local(r.p+r.up*1.54f)-room.center;
@@ -322,6 +340,15 @@ struct Game {
                 garden.stroke=Loom::cycle(haulTime,30);
                 garden.phrase=Loom::cycle(haulTime,248);
                 V q=ear-room.outlet;
+                V origin={Loom::tableX,Loom::ridge+3.f,Loom::rimZ};
+                V end={Loom::drainX,Loom::bale+3.f,80.f+Loom::outlet};
+                float f=sat(dot(q-origin,end-origin)/len2(end-origin));
+                V cloth=room.pose.b*(lerp(origin,end,f)-q);
+                float flutter=ease(23.f,2.16f,len(cloth))*proximity;
+                if(flutter>garden.tenter){
+                    garden.tenter=flutter;
+                    garden.tenterPan=dot(right,norm(cloth))*ease(1.f,6.f,len(cloth));
+                }
                 V delta=room.pose.b*(Loom::winding+Y*std::clamp(q.y-Loom::winding.y,0.f,Loom::travel)-q);
                 float level=ease(46.f,4.f,len(delta))*(.25f+.75f*proximity);
                 if(level>garden.loom){

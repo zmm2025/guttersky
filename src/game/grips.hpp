@@ -30,7 +30,7 @@ inline bool Runner::grab(Scene scene,Input input,Events& ev,float dt){
                     float aim=ease(.193f,.036f,eta);
                     if(aim>readyGrip){
                         readyGrip=aim;
-                        grip={};grip.overhead=true;
+                        grip={};grip.overhead=true;grip.radius=s.r.x;
                         grip.pivot=pivot;grip.along=forward;
                         grip.pole=norm(cross(forward,up));
                     }
@@ -40,7 +40,7 @@ inline bool Runner::grab(Scene scene,Input input,Events& ev,float dt){
                 V tangent=forward*cosf(angle)+up*sinf(angle);
                 float pace=std::max(dot(v,tangent),speed()*.83f);
                 if(pace<3.85f)continue;
-                hold.overhead=true;
+                hold.overhead=true;hold.radius=s.r.x;
                 hold.pivot=pivot;hold.along=forward;
                 hold.pole=norm(cross(forward,up));
                 hold.length=sqrtf(sq(y-.706f)+sq(x));
@@ -60,7 +60,7 @@ inline bool Runner::grab(Scene scene,Input input,Events& ev,float dt){
                 if(pace<speed()*.67f)continue;
                 hold.pivot=c;hold.along=outward;hold.pole=axis;hold.length=r;
                 hold.rate=pace;hold.vertical=std::clamp(dot(v,up),-2.5f,2.f);
-                hold.hand=sign(dot(c-p,right()));
+                hold.hand=sign(dot(c-p,right()));hold.radius=std::max(s.r.x,s.r.z);
                 score=r;
             }else continue;
             if(score>=best||plant>.055f||jumpAge<.064f)continue;

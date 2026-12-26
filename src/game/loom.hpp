@@ -292,7 +292,14 @@ struct Loom:Stonework {
             }
             V bearing={left,top.y,p.z};
             if(x<0){
-                strut(bearing,ear+Y*travel,.968f,.726f,F::Wood);
+                // The bearing is serviced from the middle gallery. End
+                // the timber at the edge of the walk, level with its floor.
+                constexpr float landing=64.145f,edge=-23.449f;
+                slab(edge,ear.x-.279f,p.z-.963f,p.z+.963f,landing,.881f,F::Wood);
+                for(float sign:{-1.f,1.f}){
+                    V foot={edge-.48f,landing-1.223f,p.z+sign*.577f};
+                    strut(foot,{ear.x-.25f,landing-1.067f,foot.z},.321f,.412f,F::Copper);
+                }
                 strut(bearing+Y*7.86f,ul,1.02f,1.13f,F::Glazed);
             }else strut(ear+Y*travel,ul,.684f,.757f,F::Wood,Z);
             strut(ul,{ul.x,83.68f,ul.z},1.018f,.982f,F::CastIron,Z);
@@ -481,13 +488,13 @@ struct Loom:Stonework {
             strut(c,c-outward*1.294f,.182f,.274f,F::Copper);
         }
     }
-    void stall(V foot,V normal,float w,float h,bool desk){
+    void stall(V foot,V normal,float w,float h,bool desk,bool proof=false){
         auto face=Basis::along(normal);
         V side=face.x;
         b.clad(foot-normal*.27f,{w,h,.54f},F::CastIron,face);
         b.clad(foot+Y*h+normal*.731f,{w+.16f,.371f,2.923f},F::Copper,face);
         if(!close())return;
-        b.prop(Monument::WeaveShop,foot,face,h,{w,0,0});
+        b.prop(Monument::WeaveShop,foot,face,h,{w,proof?1.f:0.f,0});
         for(float sign:{-1.f,1.f}){
             V edge=foot+side*(sign*(w*.5f-.115f));
             b.clad(edge+normal*.466f,{.221f,h,.891f},F::Wood,face);
@@ -569,15 +576,25 @@ struct Loom:Stonework {
             b.tree({18.66f,7.38f,26.77f},7.34f,false);
         }
     }
-    void balcony(V seat,V normal,float width,float depth,float tall,int levels,int type){
+    void balcony(V seat,V normal,float width,float depth,float tall,int levels,int type,bool openEnd=false){
         const Basis face=Basis::along(normal);
         auto pt=[&](float x,float y,float z){return seat+face*V{x,y,z};};
         const float spine=std::min(depth*.42f,3.9f);
-        b.clad(pt(0,0,.5f*spine),{width-.133f,tall*levels-.523f,spine},F::CastIron,face);
+        // The deep creels are recessed so their guard and the neighbouring
+        // shutters form a single wall all the way along the gallery.
+        const float back=spine-(close()?Site::guard-Site::sash:0.f);
+        b.clad(pt(0,0,.5f*back),{width-.133f,tall*levels-.529f,back},F::CastIron,face);
         for(int j=0;j<=levels;j++){
             float y=j*tall;
             const float reach=depth-(j%3==1?.589f:.03f);
-            b.clad(pt(0,y-.527f,.5f*reach),{width,.527f,reach},j%3==0?F::Wood:F::Copper,face);
+            if(openEnd&&j==0){
+                // Recess the last two bays to leave room for the return
+                // turn around the back of the press.
+                float reachBack=loftRim-left;
+                b.clad(pt(0,y-.527f,.5f*reachBack),{width,.527f,reachBack},F::Wood,face);
+                const float lip=reach-reachBack;
+                b.clad(pt(4.3f,y-.527f,reachBack+.5f*lip),{width-8.6f,.527f,lip},F::Wood,face);
+            }else b.clad(pt(0,y-.527f,.5f*reach),{width,.527f,reach},j%3==0?F::Wood:F::Copper,face);
             if(distant())continue;
             if(j==0)for(int k:{-1,1}){
                 V p=pt(k*width*.415f,0,reach*.86f);
@@ -587,21 +604,37 @@ struct Loom:Stonework {
             if(!close())continue;
             int count=std::max(2,int(width/4.323f));
             float bay=width/count;
+            b.panel(pt(0,y,back),face,width-.145f,tall-.615f,Site::guard);
             for(int i=0;i<count;i++){
                 float u=bay*(i+.5f)-.5f*width;
                 V p=pt(u,y,spine);
                 if((i+type+2*j)%7==1){
-                    b.prop(Monument::Creel,p,face,tall-.72f,{bay-.23f,0,0});
-                }else b.prop(Monument::Shutter,p,face,tall-.67f,{bay-.19f,0,0});
+                    b.trim(Monument::Creel,pt(u,y,back),face,tall-.72f,{bay-.23f,0,0});
+                }else{
+                    b.clad(pt(u,y,(back+spine)*.5f),{bay-.043f,tall-.534f,spine-back},F::CastIron,face);
+                    b.trim(Monument::Shutter,p,face,tall-.67f,{bay-.19f,0,0});
+                }
             }
             V lo=pt(-width*.5f+.31f,y,reach-.23f),hi=pt(width*.5f-.31f,y,reach-.23f);
-            if(type%2||j%2)b.railing(lo,hi,.727f);
-            if(j==0&&type%3==1)b.trough(pt(.16f*width,y,reach-.921f),width*.412f,1.173f,.647f,face,3.04f,.665f);
+            if(openEnd&&j==0)lo+=face.x*2.893f;
+            if(openEnd&&j==1){
+                hi-=face.x*3.663f;
+                b.railing(lo,{lo.x,lo.y,winding.z+1.104f},.727f);
+                b.railing({hi.x,hi.y,winding.z-1.104f},hi,.727f);
+            }else if(openEnd&&j==0){
+                V turn=pt(-width*.5f+8.767f,y,reach-.23f);
+                V delta=normal*(loftRim-left-reach);
+                b.railing(lo+delta,turn+delta,.727f);
+                b.railing(turn,hi,.727f);
+            }else if(type%2||j%2)b.railing(lo,hi,.727f);
+            if(j==0&&type%3==1)b.trough(pt(.16f*width,y,reach-(openEnd?.743f:.921f)),
+                                      width*.412f,openEnd?.856f:1.173f,.647f,face,3.04f,.665f);
             if((j+type)%3==0){
                 b.prop(Monument::Skein,pt(-.113f*width,y+tall-.83f,reach-.246f),face,tall*.582f,{width*.625f,0,0});
                 b.box(pt(0,y+tall-.7f,reach-.841f),{width*.76f,.265f,.421f},Kind::Lamp,Shelter,face);
             }
             for(float side:{-1.f,1.f}){
+                if(openEnd&&side>0)continue;
                 b.clad(pt(side*(width*.5f-.219f),y,depth-1.283f),{.294f,tall-.527f,.331f},F::Copper,face);
             }
         }
@@ -620,7 +653,7 @@ struct Loom:Stonework {
             balcony({right,44.97f,8.931f},-X,24.463f,13.02f,6.419f,3,0);
             balcony({left,25.89f,-3.961f},X,19.517f,10.38f,4.84f,4,5);
             balcony({left,36.07f,25.41f},X,23.86f,11.664f,5.51f,3,4);
-            balcony({left,58.12f,6.6f},X,47.17f,6.34f,6.025f,2,1);
+            balcony({left,58.12f,6.6f},X,47.17f,6.34f,6.025f,2,1,true);
             for(int k=0;k<3;k++){
                 float y=24.234f;
                 V p={right-8.741f,y,-4.19f+k*9.63f};
@@ -663,9 +696,11 @@ struct Loom:Stonework {
             crossDrive(17.88f,78.342f,4.51f,.634f,-1);
             crossDrive(13.17f,80.13f,6.02f,1.06f,-1);
         }else{
-            crossDrive(-9.16f,57.67f,5.08f,1.145f,-2);
+            // Keep both bearings below the gallery slab and the return
+            // shaft clear of the uppermost shops.
+            crossDrive(-9.16f,54.93f,5.08f,1.145f,0);
             crossDrive(-16.24f,53.67f,5.34f,.573f,1);
-            crossDrive(24.72f,68.27f,9.12f,1.78f,1);
+            crossDrive(24.72f,77.78f,9.12f,1.78f,1);
         }
     }
     void lines(){
@@ -774,6 +809,208 @@ struct Loom:Stonework {
         }
     }
     static constexpr float crown=50.71f,library=45.25f;
+    // The tracing room takes natural light from the west monitor. The
+    // pattern is stretched over one tilted frame, with the operator's
+    // stair behind it and the inspection bench on the high side.
+    static constexpr float tracing=52.6f,clerks=58.12f,loftRim=-23.39f;
+    static constexpr V atPlate={-18.486f,tracing+.015f,36.238f};
+    static constexpr V byPlate={-.064f,0,-1.f};
+    static bool inLoft(V p){return p.x< -12.f&&p.y>51.8f&&p.z> -17.3f&&p.z<38.f;}
+    void sunLoft(){
+        constexpr float lip=-17.566f,rim=loftRim,edge=-20.943f;
+        // A cart can turn off the winding ramp before the common landing.
+        slab(-4.8765f,1.3965f,35.85f,40.f,crown,.734f,F::Warm);
+        b.sweep({-4.8765f,crown,37.916f},{-9.317f,crown,37.916f},
+                {-11.83f,tracing,34.993f},{lip,tracing,34.993f},
+                3.812f,.562f,Laundry,0,distant()?6:19);
+        if(!distant()){
+            const auto& path=b.ch.roads.back();
+            for(int sign:{-1,1})for(size_t j=0;j+3<path.points.size();j+=3){
+                const auto &a=path.points[j],&q=path.points[j+3];
+                strut(a.point(sign*1.713f,-.83f),q.point(sign*1.713f,-.83f),.421f,.582f,F::Copper);
+                if(close())b.railing(a.point(sign*1.772f,0),q.point(sign*1.772f,0),.819f);
+            }
+            for(float z:{33.293f,36.632f}){
+                strut({lip-.14f,tracing-5.36f,z},{-12.46f,tracing-1.42f,z+.496f},.294f,.412f,F::Wood);
+            }
+        }
+        // The landing fits the gap between the old timber deck and the
+        // back of the frame. Keep this end of the gallery open to it.
+        constexpr float stairX=(rim+edge)*.5f;
+        flight({stairX,tracing,17.367f},{stairX,clerks,27.223f},edge-rim,-X);
+        slab(rim,edge,27.223f,30.185f,clerks,.476f,F::Wood);
+
+        constexpr float lo=13.687f,hi=30.158f;
+        Basis face=Basis::along({1,.257f,0});
+        V base={-19.201f,tracing,.5f*(lo+hi)};
+        float height=(clerks-tracing+.443f)/face.y.y;
+        b.clad(base-face.z*.144f,{hi-lo,height,.288f},F::BlueCanvas,face);
+        V cap=base+face.y*height;
+        b.box(cap+face.y*.106f-face.z*.18f,{hi-lo+.154f,.212f,.367f},
+              Kind::Cladding,unsigned(F::Copper),face);
+        V drum=cap+face.y*.638f+face.z*.398f;
+        b.tube(drum-face.x*8.594f,drum+face.x*8.594f,.341f,Kind::Pipe,Branch);
+        if(distant())return;
+        b.prop(Monument::Proof,base,face,height,{hi-lo,0,0});
+        for(float z:{lo+.138f,hi-.164f}){
+            strut({-19.616f,tracing,z},{-20.63f,clerks,z},.193f,.254f,F::Copper,Z);
+        }
+        for(float sign:{-1.f,1.f}){
+            V block=cap+face.x*(sign*8.481f);
+            strut(block-face.y*.118f-face.z*.093f,block+face.y*.633f+face.z*.398f,.308f,.384f,F::Copper);
+        }
+        // Lamps under the edge light the little stair behind the frame.
+        lamp(cap-face.y*.234f-face.z*.343f,{.129f,.099f,hi-lo-.326f},true);
+        b.railing({lip-.171f,tracing,36.986f},{left+.171f,tracing,36.986f},.94f);
+        b.railing({-26.202f,tracing,13.692f},{-20.321f,tracing,13.692f},.867f);
+        b.railing({-23.156f,clerks,30.032f},{-25.766f,clerks,30.032f},.791f);
+        b.trough({-26.451f,tracing,32.178f},5.473f,1.48f,.74f,Basis::along(X),0,.774f);
+        b.tree({-26.464f,tracing+.719f,32.519f},6.717f,true);
+        // Scalded copper water lines under the bridge feed the dye bench.
+        if(close()){
+            V work={-27.751f,tracing,20.625f};
+            stall(work,X,6.673f,3.681f,true,true);
+            b.conduit({{-28.583f,tracing-.46f,21.969f},{-28.583f,tracing+4.513f,21.969f},
+                       {-28.583f,tracing+4.513f,17.969f},{-29.14f,tracing+4.513f,17.969f}},.093f);
+            b.trough({-27.227f,tracing,15.387f},1.6f,1.32f,.758f,Basis::along(X),0,.712f);
+            b.lamp({-23.082f,tracing,24.111f},-X,3.256f,3.618f);
+        }
+    }
+    // The mill sends the cloth down a long inclined stretching bed to
+    // dry. One live edge faces the open shed. Below it the harvesters
+    // can take the finished rolls across to the drying garden.
+    static constexpr float ridge=70.17f,bale=54.471f;
+    static constexpr float rimZ=30.185f,tableX=-24.895f,drainX=-22.815f;
+    static constexpr float outlet=-22.208f,transfer=-19.854f;
+    static constexpr float quay=-11.743f,bay=34.29f/13.f,bridgeZ=-40.f+bay*8;
+    // One stair serves all three office floors. A shallow return along
+    // the outside of the stairwell opens into the middle gallery.
+    void dyeStair(){
+        constexpr float door=-16.985f,turn=-24.294f,mid=64.145f;
+        flight({-24.717f,clerks,door},{-24.717f,mid,turn},3.47f,-X);
+        slab(-26.452f,-16.313f,-27.24f,turn,mid,.538f,F::Plank);
+        flight({-21.123f,mid,turn},{-21.123f,ridge,door},3.396f,X);
+        slab(-22.89f,-19.425f,door,-12.826f,ridge,.622f,F::Plank);
+        slab(-19.158f,-16.313f,turn,door,mid,.538f,F::Plank);
+        slab(-23.449f,-16.313f,door,-13.218f,mid,.538f,F::Plank);
+        if(distant())return;
+        for(float z:{-26.493f,-13.667f}){
+            strut({left,mid-.93f,z},{-16.632f,mid-.93f,z},.676f,.837f,F::Wood);
+            float seat=z< -20.f?left:-22.904f;
+            strut({seat,mid-4.244f,z},{-17.19f,mid-1.097f,z},.485f,.488f,F::Copper);
+        }
+        if(!close())return;
+        for(float x:{-23.86f,-18.79f}){
+            V base={x,mid+.588f,-27.236f};
+            b.prop(Monument::Pattern,base,{},4.698f,{4.208f,0,0});
+            lamp(base+Y*4.967f+Z*.221f,{3.771f,.134f,.309f},true);
+        }
+        b.railing({-16.44f,mid,-27.08f},{-16.44f,mid,-13.39f},.969f);
+        b.railing({-16.67f,mid,-13.35f},{-23.437f,mid,-13.35f},.966f);
+        b.railing({-19.277f,mid,-23.994f},{-19.277f,mid,-17.107f},.728f);
+        b.railing({-19.531f,ridge,door+.207f},{-19.531f,ridge,-12.984f},.961f);
+        b.railing({-19.732f,ridge,-12.946f},{-22.83f,ridge,-12.946f},.958f);
+        b.railing({-26.297f,mid,-27.161f},{-26.297f,mid,-24.538f},.86f);
+        lamp({-22.211f,ridge-.725f,-14.35f},{3.619f,.17f,.246f});
+    }
+    void tenter(){
+        if(rear()){
+            // The side edge of two garden bays has been squared off below.
+            // Both skins meet it precisely at the end of this incline.
+            b.sweep({transfer,bale,bridgeZ},{transfer+2.517f,bale,bridgeZ},
+                    {quay-2.62f,crown,bridgeZ},{quay,crown,bridgeZ},
+                    2*bay,.583f,Laundry|Shelter|Shop,0,distant()?6:18);
+            // From either end of the shed a worker can reach the top
+            // of the screens. The garden path passes below this landing.
+            constexpr float gantry=bale+6.118f+.237f;
+            flight({-21.934f,bale,-8.899f},{-21.934f,gantry,-20.237f},3.528f,X);
+            slab(drainX-2.198f,-20.17f,outlet,-20.237f,gantry,.391f,F::Plank);
+            if(distant())return;
+            strut({drainX,gantry-.546f,-21.16f},{left,gantry-.548f,-21.16f},.372f,.36f,F::Wood);
+            strut({left,bale+1.813f,-21.16f},{-24.19f,gantry-.485f,-21.16f},.253f,.295f,F::Copper);
+            const auto &bridge=b.ch.roads.back();
+            for(int sign:{-1,1}){
+                float edge=sign*(bay-.153f);
+                for(size_t j=0;j+3<bridge.points.size();j+=3){
+                    const auto &a=bridge.points[j],&d=bridge.points[j+3];
+                    strut(a.point(edge,-.91f),d.point(edge,-.91f),.43f,.759f,F::Copper);
+                    if(close())b.railing(a.point(edge,0),d.point(edge,0),.824f);
+                }
+                float z=bridgeZ+sign*(bay-.187f);
+                strut({-15.825f,51.671f,z},{-20.08f,47.842f,z},.298f,.433f,F::Wood);
+            }
+            b.railing({transfer-.174f,bale,bridgeZ+bay+.147f},{transfer-.174f,bale,4.916f},.906f);
+            if(close()){
+                b.trough({-25.616f,bale,-.776f},8.156f,1.746f,.782f,Basis::along(X),3.805f,.792f);
+                b.tree({-25.626f,bale+.758f,-2.767f},6.712f,true);
+                b.tree({-25.668f,bale+.758f,.874f},5.57f,false);
+            }
+            return;
+        }
+        V a={tableX,ridge,rimZ},d={drainX,bale,80+outlet};
+        constexpr float half=2.126f;
+        b.sweep(a,a+Z*5.138f,d-Z*5.384f,d,2*half,.493f,Laundry|Band,.081f,distant()?12:36);
+        const auto& bed=b.ch.roads.back();
+        // Each bay has a tensioned sun screen. Model its upper and
+        // lower surfaces so a runner can land on top from the rafters.
+        std::array<V,7> nodes;
+        for(int k=0;k<=6;k++)nodes[k]=bed.points[k*(bed.points.size()-1)/6].p;
+        if(!distant())for(size_t j=0;j+1<bed.points.size();j+=3){
+            const auto& p=bed.points[j];const auto& q=bed.points[j+3];
+            for(float side:{-1.f,1.f}){
+                float u=side*(half-.228f);
+                strut(p.point(u,-.723f),q.point(u,-.723f),.44f,.658f,F::Copper);
+                if(close()){
+                    u=side*(half+.089f);
+                    b.tube(p.point(u,.122f),q.point(u,.122f),.109f,Kind::Pipe,Branch|Steam);
+                    b.tube(p.point(u,-.411f),p.point(u,.201f),.146f,Kind::Pipe,Branch);
+                }
+            }
+        }
+        for(int k=0;k<=6;k++){
+            auto head=[&](V base){
+                base.y=lerp(ridge,bale,(base.z-rimZ)/(d.z-rimZ))+6.118f;
+                return base;
+            };
+            V root=nodes[k],top=head(root);
+            V rightEnd=top+X*2.426f;
+            V leftEnd=top-X*2.271f;
+            b.tube(leftEnd,rightEnd,.121f,Kind::Pipe,Steam|Branch);
+            for(float side:{-1.f,1.f}){
+                V q=top+X*(side*2.207f);
+                strut(q,q-Y*(top.y-root.y+1.108f),.214f,.182f,F::Wood,Z);
+                strut(q-X*(side*.722f),q-Y*1.223f,.115f,.111f,F::Copper,Z);
+            }
+            if(k==6)continue;
+            V next=head(nodes[k+1]);
+            unsigned colour=k%3==0?Steam:(k%3==1?Shop:Plain);
+            Road shade;
+            shade.half=2.198f;shade.thick=.048f;shade.kind=Kind::Awning;
+            shade.marks=Laundry|Band|Shelter|colour;
+            V chord=next-top;
+            int parts=distant()?3:10;
+            for(int j=0;j<=parts;j++){
+                float t=float(j)/parts;
+                float sag=chord.z*.204f;
+                V location=lerp(top,next,t)+Y*(.237f-sag*t*(1-t));
+                V tangent={0,chord.y-sag*(1-2*t),chord.z};
+                shade.points.push_back({location,Basis::along(tangent)});
+            }
+            shade.finish();
+            b.ch.roads.push_back(std::move(shade));
+            strut(leftEnd,next-X*2.271f,.145f,.135f,F::Copper);
+            strut(rightEnd,next+X*2.426f,.147f,.138f,F::Copper);
+            if(close()){
+                b.prop(Monument::DryingBed,top,{},float(k),next-top);
+                lamp(top-Y*.288f,{2.79f,.107f,.162f},k%3==1);
+            }
+            if(k%2==0){
+                V foot=root-Y*.904f;
+                strut({left,foot.y,root.z},foot+X*2.197f,.361f,.399f,F::CastIron);
+                strut({left,foot.y-5.16f,root.z},foot+X*1.737f,.418f,.415f,F::Wood);
+            }
+        }
+    }
     void clerestory(){
         if(!rear()){
             // The top of the library meets the winding chain on its west
@@ -782,12 +1019,12 @@ struct Loom:Stonework {
             slab(left,-13.46f,5.798f,13.33f,library,.67f,F::Warm);
             slab(-17.23f,-10.16f,13.33f,17.48f,library,.67f,F::Warm);
             b.sweep({-13.87f,library,17.48f},{-13.87f,library,27.38f},
-                {-1.74f,crown,29.416f},{-1.74f,crown,40},6.273f,.745f,Laundry,-.125f,distant()?8:23);
+                {-1.74f,crown,28.919f},{-1.74f,crown,35.85f},6.273f,.745f,Laundry,-.125f,distant()?8:23);
             strut({-16.43f,library-1.53f,15.81f},{left,library-8.96f,15.81f},1.23f,1.61f,F::Copper);
             if(!distant()){
                 b.railing({-12.17f,library,13.527f},{-10.36f,library,13.527f},.918f);
-                b.trough({-21.22f,library,11.942f},5.965f,1.271f,.8f,{},2.6f,.77f);
-                b.tree({-21.92f,library+.794f,11.934f},7.68f,true);
+                b.trough({-23.76f,library,11.667f},5.965f,1.271f,.8f,{},2.6f,.77f);
+                b.tree({-24.368f,library+.794f,11.653f},3.973f,true);
                 for(int i:{-1,1}){
                     auto &path=b.ch.roads.back();
                     for(size_t j=0;j+2<path.points.size();j+=2){
@@ -801,7 +1038,8 @@ struct Loom:Stonework {
             gallery(13,[](float a){
                 float z=lerp(-40.f,-5.71f,a);
                 float w=3.1365f+8.11f*ease(.35f,.97f,a);
-                return std::pair{V{drum.x-w,0,z},V{drum.x+w,0,z}};
+                float edge=a>=6.9f/13&&a<=9.1f/13?quay:drum.x-w;
+                return std::pair{V{edge,0,z},V{drum.x+w,0,z}};
             },crown,.745f,F::Warm,F::Wood);
             gallery(15,[](float a){
                 float z=lerp(8.52f,17.13f,a);
@@ -959,7 +1197,10 @@ struct Loom:Stonework {
             b.ch.hub={.65f,market,-21.177f};
             entry();approach();buyingFloor();warp();weavers();marketBays();
         }
-        wings();overhead();underpass();dip();clerestory();boil();cardRoom();lines();
+        wings();overhead();underpass();dip();clerestory();boil();cardRoom();
+        if(!rear()){sunLoft();dyeStair();}
+        tenter();
+        lines();
     }
 };
 } // namespace gs

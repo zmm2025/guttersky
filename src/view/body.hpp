@@ -1,5 +1,6 @@
 #pragma once
 #include "render.hpp"
+#include "game/posture.hpp"
 
 namespace gs {
 struct Anatomy {
@@ -127,9 +128,11 @@ struct Anatomy {
         V across=norm(reject(x,norm(upper)),X);
         loft(across,{
             {a(-.164f),.046f,.052f,Uniform},
-            {a(-.066f),.08f,.085f,Uniform},
-            {a(.12f),.09f,.094f,Uniform},
-            {a(.31f),.081f,.086f,Cloth},
+            {a(-.066f),.083f,.088f,side<0?Vermilion:Chalk},
+            {a(.13f),.092f,.095f,side<0?Vermilion:Chalk},
+            {a(.251f),.087f,.089f,Deep},
+            {a(.275f),.086f,.087f,side<0?Chalk:Vermilion},
+            {a(.332f),.082f,.087f,Uniform},
             {a(.57f),.073f,.076f,Cloth},
             {a(.68f),.076f,.071f,Cloth,.78f},
             {a(.78f),.065f,.065f,Cloth},
@@ -210,7 +213,9 @@ struct Anatomy {
             m.bar(start-x*.029f,end+x*.029f,.0041f,.0023f,j?Chalk:Route,1,nrm);
             m.bar(start+x*.029f,end-x*.029f,.0041f,.0023f,j?Chalk:Route,1,nrm);
         }
-        m.bar(at(.149f,.087f,-.022f),at(.149f,.087f,.022f),.013f,.004f,Vermilion,1,up);
+        m.bar(at(.149f,.087f,-.022f),at(.149f,.087f,.022f),.013f,.005f,Vermilion,1,up);
+        V tab=at(-.054f,.122f);
+        m.bar(tab,tab+up*.036f-f*.011f,.021f,.008f,Vermilion,1,-f);
     }
     void trouser(V hip,V knee,V ankle,V x,float side){
         V thigh=knee-hip,calf=ankle-knee;
@@ -238,235 +243,134 @@ struct Anatomy {
             {b(1.03f),.034f,.036f,Rubber}
         });
         V outer=norm(reject(x*side,norm(thigh)),x*side);
-        V stripe=outer*.096f;
-        m.bar(a(.19f)+stripe,a(.57f)+stripe*.935f,.026f,.006f,Steel,1,outer);
-    }
-    void legs(const Runner& r,Scene scene,V hip,V f,V x,V y,float run,float fly,float crouch,float slide){
-        V travel=norm(reject(r.gait,y),f);
-        float airborne=sat(.51f+dot(r.v,y)*.062f);
-        for(int i=0;i<2;i++){
-            float side=i?1.f:-1.f;
-            float t=r.footPhase(side);
-            float vault=r.vaultPose;
-            V joint=hip+x*side*.097f;
-            float cycle=t<.17f?1.f-t/.085f:-1.f- .44f*ease(.17f,.32f,t)+2.45f*ease(.36f,.94f,t);
-            float heel=ease(.158f,.426f,t)*ease(.853f,.394f,t);
-            float lift=heel*.317f+ease(.41f,.72f,t)*ease(.99f,.712f,t)*.189f;
-            float reach=r.plantReach()*cycle;
-            V stance=r.p+x*side*(.116f+crouch*.036f)+f*(side*.032f-.038f*crouch);
-            V stride=r.p+x*side*.109f+travel*reach;
-            V flat=lerp(stance,stride,run);
-            V ground=y;
-            if(r.grounded&&!r.slide){
-                auto floor=ray(flat+y*.42f,-y,.74f,scene);
-                if(floor&&dot(floor.normal,y)>.68f){flat=floor.hit->treadAt(floor.point);ground=floor.hit->stairs()?floor.hit->localUp:floor.normal;}
-                auto step=r.soles[i];
-                if(step.weight>.001f){
-                    flat=lerp(flat,step.at,step.weight);
-                    ground=norm(lerp(ground,step.normal,step.weight),ground);
-                }
-            }
-            V ankle=flat+ground*.094f+y*(lift*run);
-            V foot=norm(lerp(f,travel,.24f*run)+x*(side*(.109f+.17f*crouch)),f);
-            float pitch=(-.92f*heel+.21f*ease(.74f,.91f,t)*ease(1.f,.93f,t))*run;
-            V legInAir=r.p+y*(.251f+.22f*airborne+side*.078f)+f*(side*.31f+.047f*(1-airborne))+x*side*.157f;
-            ankle=lerp(ankle,legInAir,fly);
-            pitch=lerp(pitch,-.42f+side*.23f,fly);
-            if(vault>.001f){
-                float lead=r.reach.lead;
-                float landing=ease(.66f,1.f,r.reach.phase());
-                float outward=r.reach.high?.031f:.39f;
-                V tucked=r.p+x*(side*.116f-lead*outward)+f*(side*lead*.192f+.28f*landing-.084f)
-                    +y*(.164f+.054f*side*lead);
-                ankle=lerp(ankle,tucked,vault);
-                pitch=lerp(pitch,-.25f,vault);
-            }
-            if(slide>.01f){
-                V skidding=r.p+y*(.104f+(side>0?.038f:0))+f*(side>0?.714f:.54f)+x*side*.18f;
-                ankle=lerp(ankle,skidding,slide);pitch=lerp(pitch,1.08f,slide);
-            }
-            if(r.lean*side>0){
-                V contact=joint-y*.41f+f*(cycle*.24f);
-                contact+=r.wallN*(.095f-dot(contact-r.wallPoint,r.wallN));
-                float touch=sat(fabsf(r.lean)*1.28f);
-                ankle=lerp(ankle,contact,touch);ground=norm(lerp(ground,r.wallN,touch),y);
-                pitch*=1.f-touch;
-            }
-            if(r.ascent>.01f){
-                float press=r.ascent*ease(.15f,.73f,side*cosf(r.scramble.age*17.7f)+.64f);
-                V toe=joint-y*(.461f+.137f*side*sinf(r.scramble.age*17.7f));
-                toe+=r.scramble.out*(.093f-dot(toe-r.scramble.contact,r.scramble.out));
-                ankle=lerp(ankle,toe,press);
-                ground=norm(lerp(ground,r.scramble.out,press),y);
-                foot=norm(lerp(foot,y,press),f);pitch*=1.f-press;
-            }
-            if(r.swing>.001f){
-                V sweep=r.grip.overhead?r.grip.along:f;
-                float extend=r.grip.overhead?ease(-.57f,.51f,r.grip.angle):.2f;
-                V tuck=joint+x*side*.119f+sweep*(.31f*extend+.123f*side+.113f)-y*(.401f-.04f*side);
-                ankle=lerp(ankle,tuck,r.swing);pitch=lerp(pitch,-.36f,r.swing);
-            }
-            if(r.spring>0&&side!=r.reach.lead){
-                float pressure=ease(.183f,.287f,r.spring);
-                ankle=lerp(ankle,r.reach.hand+y*.105f+x*side*.11f,pressure);pitch=lerp(pitch,.136f,pressure);
-            }
-            V pole=f+x*side*(.152f+.37f*crouch+r.ascent*.79f);
-            if(!r.reach.high)pole-=x*(r.reach.lead*vault*1.64f);
-            V knee=hinge(joint,ankle,pole,.451f,.443f);
-            foot=norm(reject(foot,ground),f);
-            V axis=norm(cross(foot,ground),x);
-            trouser(joint,knee,ankle,x,side);
-            shoes(ankle,rotate(foot,axis,pitch),rotate(ground,axis,pitch),side);
+        V stripe=outer*.099f;
+        V leg=norm(thigh,-Y);
+        V w=norm(cross(outer,leg),X);
+        V pocket=a(.411f)+stripe*.948f;
+        m.casing(pocket,{.129f,.151f,.033f},.011f,Deep,{w,-leg,outer});
+        m.casing(pocket-leg*.051f+outer*.017f,{.127f,.052f,.012f},.005f,Slate,{w,-leg,outer});
+        m.bar(pocket-w*.04f+outer*.024f-leg*.05f,pocket+w*.037f+outer*.024f-leg*.05f,
+              .009f,.003f,side<0?Chalk:Vermilion,1,outer);
+        V outside=norm(reject(x*side,norm(calf)),x*side);
+        V shin=b(.49f)+outside*.072f;
+        for(int k=0;k<3;k++){
+            V mark=shin+norm(calf)*(.023f*k);
+            m.bar(mark-w*.028f,mark+w*.028f+norm(calf)*.017f,.009f,.006f,k==2?Vermilion:Steel,1,outside);
         }
     }
-    void draw(const Runner& r,Scene scene,float clock,float motion){
-        V f=r.forward,x=r.right(),y=r.up;
-        float run=r.runTime,fly=r.airPose,duck=r.compression;
-        float slide=(r.slide||r.roll>0)?duck:0.f;
-        float look=ease(.41f,1.5f,-r.pitch);
-        float sway=sinf(r.stride)*run;
-        float breathing=.006f*sinf(2.17f*clock);
-        float vault=r.reachArm;
-        float tilt=r.vaultPose;
-        float hipHeight=.951f-.437f*duck-.174f*slide-.089f*run+.025f*run*cosf(2*r.stride)-.075f*r.landing;
-        V hip=r.p+y*hipHeight-f*(.076f+.042f*look+.078f*duck)+x*(sway*.016f);
-        V high=r.p+y*(r.eye-.236f+r.recoil*.53f+breathing)-f*(.099f+.099f*look+.059f*slide);
-        if(tilt>.001f){
-            float side=r.reach.high?0.f:r.reach.lead;
-            hip-=x*(side*.198f*tilt)+y*(.117f*tilt);
-            high+=x*(side*.024f*tilt)+f*(.121f*tilt)-y*(.156f*tilt);
+    // A textile cowl surrounds a dark wind shield. It casts into the world
+    // even when the main view is looking out through it.
+    void hood(const Runner& r,const Posture& body){
+        V spine=norm(body.chest-body.pelvis,body.y);
+        V x=r.right();
+        V f=rotate(r.forward,x,std::clamp(r.pitch*.51f,-.76f,.575f));
+        V y=norm(cross(x,f),body.y);
+        V neck=body.chest+spine*.051f-body.f*.022f;
+        V head=neck+body.y*.156f+r.forward*.072f;
+        V throat=head-y*.076f-f*.027f;
+        loft(body.shoulders,{
+            {body.chest-spine*.057f,.135f,.113f,Cloth},
+            {neck,.125f,.114f,Deep},
+            {lerp(neck,throat,.34f),.108f,.098f,Vermilion},
+            {throat,.089f,.08f,Rubber},
+            {head,.073f,.069f,Deep}
+        });
+        auto at=[&](float h,float d,float w=0.f){return head+y*h+f*d+x*w;};
+        loft(x,{
+            {at(-.123f,-.035f),.081f,.095f,Deep},
+            {at(-.105f,-.025f),.098f,.113f,Vermilion,.64f},
+            {at(-.071f,-.025f),.109f,.124f,Vermilion,.78f},
+            {at(.002f,-.029f),.116f,.131f,Vermilion},
+            {at(.068f,-.019f),.113f,.135f,Vermilion},
+            {at(.096f,-.017f),.104f,.121f,Vermilion},
+            {at(.131f,-.024f),.077f,.091f,Vermilion},
+            {at(.148f,-.03f),.036f,.051f,Vermilion},
+            {at(.151f,-.031f),.016f,.024f,Vermilion}
+        },16);
+        loft(x,{
+            {at(-.114f,.055f),.053f,.041f,Rubber},
+            {at(-.083f,.055f),.082f,.076f,Carbon},
+            {at(-.034f,.058f),.096f,.081f,Deep},
+            {at(-.027f,.058f),.104f,.082f,Rubber},
+            {at(.014f,.054f),.109f,.091f,Black},
+            {at(.053f,.051f),.104f,.085f,Carbon},
+            {at(.064f,.06f),.096f,.073f,Chalk},
+            {at(.076f,.052f),.097f,.07f,Vermilion},
+            {at(.082f,.04f),.087f,.06f,Vermilion}
+        },16);
+        for(float side:{-1.f,1.f}){
+            V ear=at(.003f,.004f,side*.109f);
+            m.pipe(ear-x*side*.018f,ear+x*side*.014f,.047f,.043f,Rubber,12);
+            m.pipe(ear+x*side*.0145f,ear+x*side*.018f,.032f,.03f,Steel,12);
+            m.pipe(ear+x*side*.0184f,ear+x*side*.021f,.024f,.022f,Deep,12);
+            m.bar(at(.035f,.143f,.009f*side),at(.036f,.126f,.064f*side),.007f,.004f,Ice,1,f);
         }
-        if(r.swing>.01f){
-            V tug=norm(r.grip.pivot-high,y);
-            high+=tug*(.162f*r.swing);
-            hip+=r.grip.along*((r.grip.overhead?.127f:-.103f)*r.swing);
-        }
+    }
+    void draw(const Posture& body){
+        V hip=body.pelvis,high=body.chest;
+        V y=norm(high-hip,body.y),x=norm(body.shoulders+body.waist,body.x);
+        V f=norm(cross(y,x),body.f);
         V chest=high-hip;
-        // The collar and shoulder yoke sweep behind the eye when the runner
-        // looks down. A single jacket shell covers the waist and hip seams.
         auto cut=[&](float t,float d=0.f){return hip+chest*t+f*d;};
         loft(x,{
-            {cut(-.202f,-.02f),.136f,.095f,Carbon},
-            {cut(-.033f,-.024f),.181f,.124f,Carbon},
-            {cut(.046f,-.022f),.175f,.122f,Rubber},
-            {cut(.093f,-.021f),.174f,.122f,Deep},
-            {cut(.126f,-.018f),.187f,.128f,Cloth},
-            {cut(.221f,-.018f),.183f,.123f,Cloth},
-            {cut(.319f,-.017f),.179f,.119f,Uniform},
-            {cut(.637f,-.033f),.185f,.122f,Uniform},
-            {cut(.868f,-.04f),.196f,.128f,Cloth},
-            {cut(.991f,-.042f),.183f,.113f,Cloth},
-            {cut(1.073f,-.05f),.119f,.09f,Rubber},
-            {cut(1.126f,-.069f),.085f,.074f,Carbon}
+            {cut(-.212f,-.014f),.132f,.103f,Carbon},
+            {cut(-.084f,-.011f),.181f,.127f,Cloth},
+            {cut(.037f,-.012f),.176f,.132f,Rubber},
+            {cut(.098f,-.012f),.175f,.129f,Deep},
+            {cut(.133f,-.008f),.188f,.136f,Cloth},
+            {cut(.214f,-.009f),.182f,.132f,Cloth},
+            {cut(.27f,-.007f),.191f,.129f,Uniform},
+            {cut(.347f,-.005f),.175f,.123f,Uniform},
+            {cut(.469f,-.006f),.169f,.116f,Cloth},
+            {cut(.691f,.001f),.181f,.127f,Uniform},
+            {cut(.82f,.002f),.199f,.131f,Uniform},
+            {cut(.895f),.196f,.125f,Vermilion},
+            {cut(.963f,-.009f),.183f,.116f,Cloth},
+            {cut(1.041f,-.023f),.127f,.094f,Carbon},
+            {cut(1.077f,-.031f),.077f,.068f,Rubber}
         },16);
-        V belt=cut(.062f,.099f);
-        m.casing(belt,{.071f,.039f,.019f},.008f,Steel,{x,y,-f});
-        m.box(belt+f*.011f,{.047f,.02f,.006f},Black,{x,y,-f});
-        m.bar(cut(.106f,.108f),cut(.429f,.105f),.014f,.006f,Deep,1,f);
-        legs(r,scene,hip,f,x,y,run,fly,duck,slide);
-        for(float side:{-1.f,1.f}){
-            float cycle=r.stride+.34f;
-            float pump=-cosf(cycle)*side;
-            float lift=std::max(0.f,pump);
-            float breath=breathing+.006f*sinf(2.31f*clock+side*.7f);
-            V shoulder=high+x*(side*.194f)+f*(pump*run*.043f)+y*(breath+.025f*run*lift);
-            // At rest the palm faces the thigh. Let the elbow and fingertips
-            // dangle in a slightly asymmetrical, relaxed posture.
-            V still=shoulder+f*(.161f+.017f*side+breath)+x*side*(.081f+breath)-y*(.565f-.009f*side);
-            // The elbow drives back while the forearm folds towards the
-            // ribs. Keep the leading wrist inside the outline of the shoulder.
-            V sprint=shoulder+x*side*(.077f-.107f*lift)+f*(.122f+.288f*pump)
-                     +y*(-.337f+.238f*lift-.059f*std::max(-pump,0.f));
-            V wrist=lerp(still,sprint,run);
-            V palm=norm(lerp(-y+f*.273f-x*side*.086f,f*.65f+y*(.077f+.448f*lift)-x*side*.207f,run),-y);
-            V back=norm(x*side+y*(.27f*run)+f*(.109f-.29f*run),x*side);
-            float open=.59f-.125f*run;
-            if(fly>.001f){
-                float apex=sat(.55f+dot(r.v,y)*.047f);
-                float lead=apex*(side>0?1.f:.54f);
-                V air=shoulder+x*side*(.21f+.055f*lead)+f*(.397f+.105f*lead)+y*(-.29f+.14f*lead-.05f*side);
-                wrist=lerp(wrist,air,fly);
-                palm=norm(lerp(palm,f-x*side*.41f+y*(.38f*lead-.28f),fly),f);
-                back=norm(lerp(back,y+x*side*.34f,fly),y);
-                open=lerp(open,.95f,fly);
-            }
-            if(duck>.01f){
-                V low=shoulder+f*(.342f+side*.061f)+x*side*.263f-y*.275f;
-                if(side<0&&slide>.01f)low+=(-y*.14f-f*.23f)*slide;
-                wrist=lerp(wrist,low,duck);
-                palm=norm(lerp(palm,f-x*side*.21f-y*.28f,duck),f);
-                back=norm(lerp(back,y+x*side*.31f,duck),y);open=lerp(open,.65f,duck);
-            }
-            if(r.lean*side>.001f){
-                float a=sat(fabsf(r.lean)*1.29f);
-                V contact=shoulder+f*(.361f-.069f*pump)-y*(.063f+.058f*cosf(cycle));
-                contact+=r.wallN*(.031f-dot(contact-r.wallPoint,r.wallN));
-                wrist=lerp(wrist,contact,a);
-                back=norm(lerp(back,r.wallN,a),r.wallN);
-                palm=norm(lerp(palm,norm(reject(f+y*.43f,r.wallN)),a),f);open=lerp(open,1,a);
-            }
-            if(vault>.01f){
-                float t=r.reach.phase();
-                bool helping=r.reach.high||side==r.reach.lead;
-                float a=vault;
-                if(helping){
-                    float release=ease(.901f,1.f,t);
-                    V grip=r.reach.hand+x*side*.226f+y*(.035f+.167f*release)-r.reach.dir*.054f;
-                    float plant=ease(.17f,.67f,t);
-                    shoulder+=(f*.037f-y*.126f)*(a*plant);
-                    wrist=lerp(wrist,grip,a);
-                    back=norm(lerp(back,y,a),y);
-                    palm=norm(lerp(palm,r.reach.dir+y*.015f,a),f);
-                    open=lerp(open,1,a);
-                }else{
-                    V balance=shoulder+x*side*.352f+f*.322f-y*.124f;
-                    wrist=lerp(wrist,balance,a);
-                    palm=norm(lerp(palm,f-x*side*.34f-y*.42f,a),f);
-                    open=lerp(open,.78f,a);
-                }
-            }
-            if(r.ascent>.01f){
-                V wall=r.scramble.out;
-                float step=sinf(r.scramble.age*17.7f)*side;
-                V touch=shoulder+y*(.231f+.192f*step)+x*side*.094f;
-                touch+=wall*(.04f-dot(touch-r.scramble.contact,wall));
-                float a=r.ascent;
-                wrist=lerp(wrist,touch,a);
-                palm=norm(lerp(palm,y+x*side*.231f,a),y);
-                back=norm(lerp(back,wall,a),wall);
-                open=lerp(open,.95f,a);
-            }
-            if(r.swing>.01f&&(r.grip.overhead||side==r.grip.hand)){
-                float a=r.swing;
-                V hold=r.grip.pivot;
-                if(r.grip.overhead)hold+=r.grip.pole*(side*.218f);
-                V reach=norm(hold-shoulder,y);
-                float extended=r.grip.active?0.f:ease(.758f,1.31f,len(hold-shoulder));
-                V hook=r.grip.overhead?norm(reject(r.grip.along,r.grip.pole),f):
-                    norm(cross(y,reach)*side,f);
-                V gripFace=norm(reject(reach,hook),y);
-                hook=norm(lerp(hook,reach,extended),y);
-                V catchAt=hold+gripFace*.043f-hook*.08f;
-                shoulder+=limit(catchAt-shoulder,.1f)*a;
-                wrist=lerp(wrist,catchAt,a);
-                palm=norm(lerp(palm,hook,a),f);
-                back=norm(lerp(back,gripFace,a),y);
-                open=lerp(open,.09f+.83f*extended,a);
-            }
-            V to=wrist-shoulder;
-            wrist=shoulder+limit(to,.621f);
-            V pole=-f*(.94f-.385f*run)+x*side*.45f-y*(.58f+.42f*run);
-            V elbow=hinge(shoulder,wrist,pole,.323f,.309f);
-            // Keep the wrist within a natural range when the free arm
-            // swings out to balance a vault. A planted palm can bend farther.
-            V axis=norm(wrist-elbow,-y);
-            float allowed=(r.swing>.21f||r.ascent>.26f||r.lean*side>.36f||((r.reach.high||side==r.reach.lead)&&vault>.46f))?1.45f:.72f;
-            float angle=acosf(std::clamp(dot(axis,palm),-1.f,1.f));
-            if(angle>allowed)palm=rotate(axis,norm(cross(axis,palm),x),allowed);
-            sleeve(shoulder,elbow,wrist,x,side);
-            hand(wrist,palm,back,side,open);
+        // Canvas dispatch pouch pulled high between the shoulders. Its
+        // outside flap repeats the three slashes on the shin and glove.
+        V bag=cut(.543f,-.127f);
+        Basis back{-x,y,f};
+        m.casing(bag,{.324f,.374f,.133f},.039f,Carbon,back);
+        m.casing(bag-f*.054f,{.29f,.329f,.082f},.024f,Slate,back);
+        V cover=bag+y*.076f-f*.093f;
+        m.casing(cover,{.302f,.141f,.031f},.013f,Vermilion,back);
+        for(int i=0;i<3;i++){
+            V start=cover-f*.018f+x*(.032f*i-.049f)-y*.036f;
+            m.bar(start,start+x*.031f+y*.071f,.019f,.003f,China,1,-f);
         }
-        (void)motion;
+        for(float side:{-1.f,1.f}){
+            V edge=x*side;
+            V strap=cut(.89f,.095f)+edge*.118f;
+            V top=cut(1.061f,-.023f)+edge*.119f;
+            V hook=cut(.652f,.115f)+edge*.083f;
+            m.bar(top,cover+edge*.099f,.044f,.024f,Carbon,1,-f);
+            m.bar(top,strap,.048f,.023f,Carbon,1,y+f);
+            m.bar(strap,hook,.042f,.021f,Rubber,1,f);
+            m.bar(hook,cut(.341f,.068f)+edge*.151f,.036f,.019f,Deep,1,f);
+            V buckle=lerp(hook,strap,.325f)+f*.011f;
+            m.casing(buckle,{.057f,.051f,.013f},.005f,Steel,back);
+            m.box(buckle+f*.007f,{.037f,.019f,.004f},Carbon,back);
+            V tape=bag+edge*.116f-f*.093f;
+            m.bar(tape,tape-y*.133f,.023f,.009f,Rubber,1,-f);
+            m.bar(tape-y*.013f,tape-y*.046f,.031f,.014f,Chalk,1,-f);
+        }
+        V belt=cut(.066f,.124f);
+        m.casing(belt,{.066f,.038f,.013f},.006f,Steel,{x,y,-f});
+        m.box(belt+f*.008f,{.046f,.019f,.006f},Black,{x,y,-f});
+        m.bar(cut(.145f,.131f),cut(.483f,.112f),.011f,.005f,Deep,1,f);
+        m.bar(cut(.493f,.112f),cut(.896f,.136f),.011f,.005f,Deep,1,f);
+        for(int i=0;i<2;i++){
+            float side=i?1.f:-1.f;
+            auto& leg=body.legs[i];
+            trouser(leg.root,leg.joint,leg.end,body.waist,side);
+            shoes(leg.end,leg.along,leg.normal,side);
+            auto& arm=body.arms[i];
+            sleeve(arm.root,arm.joint,arm.end,body.shoulders,side);
+            hand(arm.end,arm.along,arm.normal,side,arm.open);
+        }
     }
 };
 } // namespace gs

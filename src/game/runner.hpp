@@ -16,6 +16,8 @@ struct TransitSound {
 };
 enum class Tread:u8 { Default, Timber, Slate, Metal, Tile, Canvas };
 inline Tread footing(const Solid& ground){
+    if((ground.kind==Kind::Bend||ground.kind==Kind::Awning)&&
+       (ground.key&(Laundry|Band))==(Laundry|Band))return Tread::Canvas;
     if(ground.kind==Kind::Cladding){
         switch(Finish(ground.key)){
             case Finish::Wood:case Finish::Plank:return Tread::Timber;
@@ -55,21 +57,44 @@ struct Reach {
     bool planted=false;
     float approach=0,allowance=0,eyeHeight=0,incoming=0;
     bool spring=false;
+    V edge=X,normal=Y;
     float phase()const{return sat(1.f-left/duration);}
 };
 struct Gravity {float mix=0;};
+// Contacts are stored in simulation space until the limb unloads. A new
+// sample is taken at touchdown, never by following the eye down the wall.
+enum class Support:u8 { None, Floor, Wall, Climb, Ledge };
 struct Footprint {
-    V at{},normal=Y;
+    V at{},normal=Y,along=-Z;
     u32 carrier=0;
     float weight=0;
+    Support surface=Support::None;
     bool fixed=false;
+    void rebase(Frame3 frame){
+        at=frame.point(at);normal=frame.b*normal;along=frame.b*along;
+    }
+    void moveWith(const Solid& s,float dt){
+        at=s.carry(at,dt);
+        normal=s.turnWith(normal,dt);
+        along=s.turnWith(along,dt);
+    }
+    void place(const RayHit& hit,V direction,Support type){
+        const Solid& s=*hit.hit;
+        normal=s.stairs()?s.localUp:hit.normal;
+        at=s.treadAt(hit.point);
+        along=norm(reject(direction,normal),Basis::along(normal).x);
+        carrier=s.kind==Kind::Carrier?s.key:0;
+        surface=type;fixed=true;
+    }
 };
 struct Runner {
     Gravity gravity;
-    std::array<Footprint,2> soles{};
-    V gait=-Z;
+    std::array<Footprint,2> soles{},palms{};
+    V gait{},torso{};
+    float kickOff=1.f,skid=0,landingSoon=0;
     float footPhase(float side)const{return fmodf(stride+(side>0?0.f:pi),tau)/tau;}
-    float plantReach()const{return .209f+.165f*ease(1.4f,10.6f,speed());}
+    float cadence()const{return std::min(5.15f,speed()/(1.01f+ease(1,10,speed())*1.45f));}
+    float strideLength()const{return std::clamp(2.f*speed()/std::max(cadence(),.1f),1.1f,5.68f);}
     u32 carrier=0;
     V supportVelocity{};
     V p{0,.01f,3},v{},up=Y,forward=-Z,floorN=Y,wallN{},wallPoint{},lastWall{};
@@ -77,11 +102,11 @@ struct Runner {
     bool grounded=true,wall=false,slide=false,floating=false;
     Action action=Action::Idle;
     Kind groundKind=Kind::Floor;
-    Tread tread=Tread::Default;
+    Tread tread=Tread::Default,wallTread=Tread::Default;
     V stairUp{};
     float coyote=.1f,buffer=0,airTime=0,hang=0,wallTime=0,wallLock=0,wallGrace=0;
     float slideLock=0,slideTime=0,roll=0,boost=0,plant=0,landing=0,runTime=0;
-    float stride=0,stepMeter=0,eye=1.625f,bob=0,lean=0,airPose=0,reachArm=0,compression=0;
+    float stride=0,eye=1.625f,bob=0,lean=0,airPose=0,reachArm=0,compression=0;
     float recoil=0,recoilV=0,turnLean=0,strike=0,twist=0,fovSpeed=0,dropMeter=0;
     float wallSide=0,jumpAge=8,clearance=height;
     float drive=0,focus=0,underFor=0,vaultPose=0;
@@ -100,7 +125,7 @@ struct Runner {
     double path=0;
     struct Grip {
         bool active=false,overhead=false;
-        float age=0,lock=0,angle=0,rate=0,vertical=0,length=0,hand=0;
+        float age=0,lock=0,angle=0,rate=0,vertical=0,length=0,hand=0,radius=.052f;
         V pivot{},along{},pole{};
     } grip;
     float swing=0,readyGrip=0;
@@ -125,7 +150,10 @@ struct Runner {
         p=f.point(p);v=f.b*v;forward=f.b*forward;up=f.b*up;floorN=f.b*floorN;stairUp=f.b*stairUp;
         wallN=f.b*wallN;lastWall=f.b*lastWall;wallPoint=f.point(wallPoint);
         supportVelocity=f.b*supportVelocity;gait=f.b*gait;
-        for(auto &foot:soles){foot.at=f.point(foot.at);foot.normal=f.b*foot.normal;}
+        torso=f.b*torso;
+        for(auto &foot:soles)foot.rebase(f);
+        for(auto &hand:palms)hand.rebase(f);
+        reach.edge=f.b*reach.edge;reach.normal=f.b*reach.normal;
         grip.pivot=f.point(grip.pivot);grip.along=f.b*grip.along;grip.pole=f.b*grip.pole;
         scramble.out=f.b*scramble.out;scramble.contact=f.point(scramble.contact);
         reach.from=f.point(reach.from);reach.to=f.point(reach.to);reach.hand=f.point(reach.hand);reach.dir=f.b*reach.dir;
@@ -189,6 +217,20 @@ struct Runner {
         if(!clear(p+up*(rise+.055f),up,crouched+.12f,radius,scene))return false;
         reach={seconds,seconds,rise,carry,p,target,top.point,dir,high};
         reach.lead=dot(right(),dir)<-.043f?1.f:-1.f;
+        reach.edge=norm(cross(top.normal,face.normal),right());
+        reach.normal=top.normal;
+        for(int i=0;i<2;i++){
+            V at=reach.hand+reach.edge*(i?.22f:-.22f);
+            auto hold=ray(at+reach.normal*.136f,-reach.normal,.244f,scene);
+            palms[i]={};
+            if(hold&&dot(reach.normal,hold.normal)>.79f){
+                palms[i].place(hold,norm(cross(hold.normal,reach.edge),dir),Support::Ledge);
+            }
+        }
+        if(!high){
+            if(!palms[reach.lead>0].fixed&&palms[reach.lead<0].fixed)reach.lead=-reach.lead;
+            palms[reach.lead<0]={};
+        }
         reach.approach=pace;reach.eyeHeight=eye;reach.incoming=std::clamp(dot(v,up),-.5f,6.5f);
         reach.allowance=std::max(0.f,face.t-(radius+.012f)/std::max(.36f,-dot(face.normal,dir)));
         if(top.hit->kind==Kind::Carrier)reach.carrier=top.hit->key;
@@ -203,12 +245,6 @@ struct Runner {
         return true;
     }
     void doReach(Scene scene,float dt,Events& ev,Input input){
-        if(reach.carrier)for(auto &s:scene){
-            if(s.kind!=Kind::Carrier||s.key!=reach.carrier)continue;
-            reach.hand+=s.velocityAt(reach.hand)*dt;reach.to+=s.velocityAt(reach.to)*dt;
-            if(carrier==reach.carrier)reach.from+=s.velocityAt(reach.from)*dt;
-            break;
-        }
         reach.left=std::max(0.f,reach.left-dt);
         float t=reach.phase();
         V delta=reach.to-reach.from;
@@ -535,6 +571,7 @@ struct Runner {
                     wallTime=0;
                     ev.emit(Cue::Wall,1,-dot(found.n,right()),found.hit->kind);
                 }
+                wallTread=footing(*found.hit);
                 wallN=found.n;wallPoint=found.point;wallSide=-sign(dot(wallN,right()));
                 wall=true;wallGrace=.105f;touched=true;
                 wallTime+=dt;hang+=dt;
@@ -649,7 +686,7 @@ struct Runner {
                 ev.emit(Cue::Land,.31f+force*.82f,0,groundKind,tread);
                 if(falling>14.f&&!soft)v*=std::max(.53f,1-(falling-14.f)*.028f);
                 else if(soft)reward(Link::Roll,.72f);
-                stepMeter=0;
+                stride=kickOff>0?pi:0.f;
             }
             wall=false;wallGrace=0;airTime=0;dropMeter=0;
         }else{
@@ -658,40 +695,13 @@ struct Runner {
             else dropMeter=0;
         }
     }
-    void footprints(Scene scene,float dt){
-        float pace=speed();
-        V direction=norm(reject(v,up),forward);
-        gait=norm(reject(damp(gait,direction,18.f,dt),up),direction);
-        float t=footPhase(1.f);
-        for(int i=0;i<2;i++){
-            float side=i?1.f:-1.f;
-            float phase=side>0?t:footPhase(-1.f);
-            auto &foot=soles[i];
-            bool step=grounded&&!slide&&roll<=0&&pace>.94f&&phase<.17f;
-            if(step&&!foot.fixed){
-                V base=p+gait*((1.f-phase/.085f)*plantReach())+right()*(side*.109f);
-                auto floor=ray(base+up*.42f,-up,.82f,scene);
-                if(floor&&dot(floor.normal,up)>.65f){
-                    foot.at=floor.hit->treadAt(floor.point);foot.normal=floor.hit->stairs()?floor.hit->localUp:floor.normal;
-                    foot.carrier=carrier;foot.fixed=true;
-                }
-            }
-            if(!step||foot.carrier!=carrier||len2(p-foot.at)>sq(.62f))foot.fixed=false;
-            foot.weight=approach(foot.weight,foot.fixed?1.f:0.f,dt*40.f);
-        }
-    }
-    void tickState(float dt,Events &ev,Input input){
+    void footprints(Scene scene,float dt,Events& ev);
+    void tickState(float dt,Input input){
         float pace=speed();
         bool onFeet=(grounded||wall)&&!slide&&roll<=0;
         float weight=ease(1,10,pace);
         if(onFeet&&pace>.65f){
-            float rate=std::min(5.15f,pace/(1.01f+weight*1.45f));
-            stride=fmodf(stride+dt*pi*rate,tau);
-            stepMeter+=dt*rate;
-            if(stepMeter>=1.f){
-                stepMeter-=1.f;
-                ev.emit(Cue::Step,.38f+.62f*weight,wall?wallSide*.58f:sign(cosf(stride))*.22f,wall?Kind::Wall:groundKind,wall?Tread::Default:tread);
-            }
+            stride=fmodf(stride+dt*pi*cadence(),tau);
         }
         best=std::max(best,pace);
         runTime=damp(runTime,onFeet?weight:0.f,12,dt);
@@ -699,6 +709,10 @@ struct Runner {
         recoilV+=(-355*recoil-29*recoilV)*dt;recoil+=recoilV*dt;
         recoil=std::clamp(recoil,-.25f,.15f);
         float desired=h-.17f;
+        // Raising the knees to swing or vault shortens the collision shape
+        // without making the head dive when the ankle clears the obstacle.
+        if(grip.active&&grip.overhead)desired=std::clamp(dot(grip.pivot-p,up)-.426f,1.27f,1.674f);
+        else if((swing>.09f||reachArm>.07f)&&!input.duck)desired=std::max(eye,desired);
         if(reach.left>0){
             float t=reach.phase();
             // Follow the torso's arc through the catch. Pulling the knees
@@ -711,6 +725,7 @@ struct Runner {
             eye=std::clamp(reach.eyeHeight+arc-step,.837f,1.68f);
         }else eye=damp(eye,desired,downRate(),dt);
         landing=damp(landing,0,13,dt);
+        skid=damp(skid,slide||roll>0?1.f:0.f,slide?22.f:16.f,dt);
         compression=damp(compression,sat((height-h)/(height-crouched)),18,dt);
         turnLean=damp(turnLean,0,10,dt);
         swing=damp(swing,grip.active?1.f:readyGrip,grip.active?68.f:readyGrip>0?39.f:18.f,dt);
@@ -735,21 +750,40 @@ struct Runner {
                 // Advance the body and each planted heel through the same rotation.
                 p=s.carry(p,dt);
                 supportVelocity=s.velocityAt(p);
-                for(auto& foot:soles)if(foot.fixed&&foot.carrier==carrier){
-                    foot.at=s.carry(foot.at,dt);
-                    float speed=len(s.angular);
-                    if(speed>1.e-5f)foot.normal=rotate(foot.normal,s.angular/speed,speed*dt);
-                }
                 present=true;
                 break;
             }
             if(!present){carrier=0;supportVelocity=zero;}
         }
+        // Transport existing contacts before probing for new ones. A hand
+        // that just touched a moving edge is already in this tick's frame.
+        auto transport=[&](Footprint& pad){
+            if(!pad.fixed||!pad.carrier)return;
+            for(const auto& s:scene)if(s.kind==Kind::Carrier&&s.key==pad.carrier){
+                pad.moveWith(s,dt);return;
+            }
+            pad.fixed=false;
+        };
+        for(auto& foot:soles)transport(foot);
+        for(auto& hand:palms)transport(hand);
+        if(reach.left>0&&reach.carrier)for(const auto& s:scene){
+            if(s.kind!=Kind::Carrier||s.key!=reach.carrier)continue;
+            reach.hand=s.carry(reach.hand,dt);reach.to=s.carry(reach.to,dt);
+            if(carrier==reach.carrier)reach.from=s.carry(reach.from,dt);
+            reach.normal=s.turnWith(reach.normal,dt);
+            reach.edge=s.turnWith(reach.edge,dt);
+            reach.dir=norm(reject(s.turnWith(reach.dir,dt),up),reach.dir);
+            break;
+        }
         look(in.lookX,in.lookY);align(pull);V prev=p;
+        bool standing=grounded,onWall=wall;
+        float lastStep=footPhase(1.f);
         tickMotion(scene,fields,in,dt,ev);
+        if(standing&&!grounded)kickOff=lastStep<.5f?1.f:-1.f;
+        if(wall&&!onWall)stride=wallSide>0?0.f:pi;
         path+=len(p-prev);
-        tickState(dt,ev,in);
-        footprints(scene,dt);
+        tickState(dt,in);
+        footprints(scene,dt,ev);
         clearance=height;
         if(h<height-.001f){
             auto roof=ray(p+up*.29f,up,height-.28f,scene);
@@ -762,3 +796,4 @@ struct Runner {
 } // namespace gs
 
 #include "grips.hpp"
+#include "contacts.hpp"
