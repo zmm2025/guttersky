@@ -1,0 +1,114 @@
+#pragma once
+#include "runner.hpp"
+#include <string>
+namespace gs {
+struct Options {
+    float fov=71.f,sensitivity=.105f,motion=.84f;
+    float volume=.77f,music=.65f,effects=.81f,ink=1.f;
+    int quality=2,limit=144;
+    bool hints=true,debug=false,invert=false;
+};
+struct Anchor {
+    Cell cell{};
+    V at{0,.015f,3.5f},dir=-Z;
+};
+struct Game {
+    City city;
+    Runner r;
+    Events events;
+    Anchor safe;
+    Cell checkpoint{};
+    float clock=0,resetFlash=0,signal=0,delta=0;
+    double time=0,firstTime=0,best=0;
+    int ward=0,visits=0;
+    bool running=false,finished=false,valid=true;
+    void restart(u64 seed){
+        double pb=city.seed==seed?best:0;
+        city.reset(seed);
+        safe=Anchor{};r=Runner{};r.p=safe.at;checkpoint={};clock=0;signal=0;
+        time=0;firstTime=0;visits=0;ward=0;running=false;finished=false;valid=true;best=pb;
+        city.refresh(r.p,true);
+    }
+    void reset(bool full=false){
+        if(full){restart(city.seed);}
+        else{
+            if(!finished)valid=false;
+            city.origin=safe.cell;double path=r.path;float peak=r.best;
+            r=Runner{};r.p=safe.at;r.forward=safe.dir;r.path=path;r.best=peak;
+            city.refresh(r.p,true);
+        }
+        resetFlash=1;events.emit(Cue::Reset);
+    }
+    void step(Input input){
+        V before=r.p;
+        if(!running&&(input.jump||input.advance!=0||input.sideways!=0))running=true;
+        clock+=tick;resetFlash=std::max(0.f,resetFlash-tick*3.4f);signal=std::max(0.f,signal-tick);
+        if(running)time+=tick;
+        city.refresh(before);
+        r.tick(city.near,city.fields,input,events);
+        if(len2(r.p)>sq(245.f)){
+            Cell shift=sector(r.p);r.shift(offset(shift));city.origin=city.origin+shift;
+            city.refresh(r.p,true);
+        }
+        Cell cell=city.origin+sector(r.p);
+        ward=district(cell,city.seed);
+        V loc=hubLocal(cell,city.origin,city.seed);
+        V away=r.p-loc;
+        if(!finished&&cell== -CZ&&fabsf(away.x)<8.f&&fabsf(away.y)<4.f&&fabsf(away.z)<7.25f){
+            finished=true;firstTime=time;delta=best>0?float(time-best):0.f;
+            if(valid&&(best<=0||time<best))best=time;
+            events.emit(Cue::Finish);signal=4.5f;
+        }
+        if(r.grounded&&cell!=checkpoint&&len2(away)<sq(6.3f)&&fabsf(away.y)<1.6f){
+            checkpoint=cell;visits++;safe={cell,hubOffset(cell,city.seed)+Y*.1f,r.forward};
+            if(signal<=0){signal=1.84f;events.emit(Cue::Check);}
+        }else if(r.grounded&&r.speed()>=1.f&&r.h>1.55f&&r.reach.left<=0&&!r.slide && r.roll<=0){
+            if(r.groundKind==Kind::Concrete||r.groundKind==Kind::Plate||r.groundKind==Kind::Floor){
+                V test=r.p+r.forward*1.3f;
+                auto solid=ray(test+Y*.51f,-Y,1.04f,city.near);
+                if(solid&&dot(solid.normal,Y)>.8f&&clear(r.p+Y*.056f,Y,height,radius,city.near))
+                    safe={city.origin,r.p+Y*.045f,r.forward};
+            }
+        }
+        if(r.dropMeter>31.f&&!input.duck)reset();
+        if(r.dropMeter>180.f)reset();
+    }
+    const char *hint()const{
+        Cell here=city.origin+sector(r.p);
+        V at=r.p+offset(city.origin);
+        if(r.wall)return "SPACE    Kick off the wall";
+        if(r.dropMeter>6)return "R    Recover      Hold C    Drop a level";
+        if(r.floating&&!r.grounded)return "Low gravity    /    Extend your jump";
+        for(auto &f:city.fields){
+            float y=r.p.y-f.at.y;
+            if(f.type==0&&len2(reject(r.p-f.at,Y))<sq(f.radius)&&fabsf(y)<1.6f)return "SPACE    Ride the updraft";
+        }
+        if(!finished&&here.y==0&&here.x==0&&fabsf(at.x)<5&&at.z<9.f){
+            float pos=-at.z;
+            if(pos<4.f)return "W A S D    Run      MOUSE    Look";
+            if(pos<18.8f)return r.grounded?"SPACE    Jump the gap":"SPACE    Air step";
+            if(pos<23.2f)return "Keep running to vault";
+            if(pos<34.5f)return "Hold C or CTRL    Slide under";
+            if(pos<40.f)return "Jump toward the left wall";
+            if(pos<53.f)return "SPACE    Air step";
+            if(pos<72.f)return "Pass the marked crossing";
+        }
+        if(visits<2&&finished&&signal<1.f&&time-firstTime<15)return "Explore freely      T    Retry the crossing";
+        if(!r.grounded&&r.airStep&&r.airTime>.44f)return "SPACE    Air step";
+        return "";
+    }
+};
+inline Input rehearsal(const Game &g){
+    Input input{};
+    float z=-g.r.p.z;
+    input.advance=z<76.3f?1.f:0.f;
+    input.jump=(z>12.3f&&z<13&&g.r.grounded)||(z>38&&z<39&&g.r.grounded)||
+               (g.r.wall&&z>49&&z<51);
+    input.jumpDown=input.jump;
+    input.duck=z>29&&z<35.5f;
+    input.sideways=z>35.7f&&z<42?-.25f:z>49&&z<55?-.27f:0;
+    float aim= z<34?-.154f:z<53?-.091f:z<65?-.21f:-.055f;
+    input.lookY=(g.r.pitch-aim)*.06f;
+    return input;
+}
+} // namespace gs
