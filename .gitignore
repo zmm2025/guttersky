@@ -1,0 +1,17 @@
+.work/
+play/
+build/
+*.pdb
+*.ilk
+*.obj
+*.o
+*.user
+*.dat
+*.wav
+*.exe
+*.zip
+*.tar.gz
+.vs/
+.vscode/
+.idea/
+.DS_Store
