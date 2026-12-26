@@ -190,7 +190,7 @@ struct PostHouse:Stonework {
             Basis face=Basis::along(q-p);
             b.clad((p+q)*.5f-face.y*.437f,{6.94f,.437f,len(q-p)},k>0?Finish::Brick:Finish::Glazed,face);
             for(float end:{1.f,-1.f}){
-                V mount={x+k*3.331f,high,p.z+end*2.384f};
+                V mount={x+(k<0?-5.53f:3.331f),high,p.z+end*2.384f};
                 V hinge=mount+Y*3.78f;
                 b.clad(mount,{.27f,3.789f,.27f},Finish::Onyx);
                 b.bar(hinge,p+Z*(end*2.384f)-Y*.51f,.233f,.235f,Kind::Girder);

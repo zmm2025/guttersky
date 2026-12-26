@@ -8,9 +8,10 @@ struct Input {
     float sideways=0,advance=0,lookX=0,lookY=0;
     bool jump=false,jumpDown=false,duck=false,walk=false,use=false;
 };
-enum class Cue:u8 { Step,Jump,Land,Skid,Vault,Kick,Wall,Boost,Reset,Check,Finish,Select,Flip,Plant,Stride,Pass,Drift,Servo,Couple,Vent,Arrival,Departure,Brake,Depart,Grip,Loose };
+enum class Cue:u8 { Step,Jump,Land,Skid,Vault,Kick,Wall,Boost,Reset,Check,Finish,Select,Flip,Plant,Stride,Pass,Drift,Servo,Couple,Vent,Arrival,Departure,Brake,Depart,Grip,Loose,Tray };
 struct TransitSound {
     float lift=0,liftPan=0,train=0,trainPan=0,pitch=1;
+    float mail=0,mailPan=0,sorting=0;
 };
 struct SoundEvent {Cue type;float amount,pan;Kind surface;};
 struct Events {

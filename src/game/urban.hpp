@@ -272,7 +272,7 @@ struct Borough : Planner {
         unit({-6.88f,-1.12f,-24.3f},{8.81f,4.36f,8.79f},Kind::Cabin,Steam,X);
         nursery();
         if(broad())return;
-        unit({-6.67f,0,-2.33f},{1.44f,1.14f,2.16f},Kind::Vent);
+        unit({-6.392f,0,-2.33f},{1.44f,1.14f,2.16f},Kind::Vent);
         unit({-6.77f,0,2.19f},{1.21f,.87f,1.91f},Kind::Vent);
         unit({-10.f,0,-6.82f},{3.63f,.71f,3.24f},Kind::Vent,Steam);
         unit({6.47f,0,-3.7f},{5.72f,.88f,2.1f},Kind::Vent);
@@ -296,7 +296,7 @@ struct Borough : Planner {
         ch.hub={0,0,3.5f};
     }
     static bool yard(Cell c,u64 seed){
-        return c==-CZ||c==Cell{2,0,-9}||(c.x!=0&&c!=CX&&c!=-CX&&c!=Cell{1,0,-9}&&hashCell(c,seed+805)%17==0);
+        return c==-CZ||c==Cell{2,0,-9}||(c.x!=0&&c!=CX&&c!=-CX&&c!=CX-CZ&&c!=Cell{1,0,-9}&&hashCell(c,seed+805)%17==0);
     }
     static Hauler worker(Cell c,u64 seed){
         bool main=c==-CZ;
@@ -332,16 +332,16 @@ struct Borough : Planner {
                     unit({side*6.34f,top,end-sign*2.46f},{.11f,2.42f,.11f},Kind::Lamp,Overlook);
                 box({13.24f,h.rise-6.11f,z},{3.6f,.57f,3.71f},Kind::Support);
                 unit({-23.f,top,z},{5.12f,4.5f,7.5f},Kind::Cabin,Steam,X);
-                unit({-20.f,top,z+sign*6.37f},{4.21f,.92f,1.64f},Kind::Load);
+                unit({ch.id==-CZ?-23.88f:-20.f,top,z+sign*6.37f},{4.21f,.92f,1.64f},Kind::Load);
                 steps({15.12f,top,sign*30.1f},{15.12f,top+3.27f,sign*24.26f},2.98f);
                 unit({8.1f,top,end},{1.13f,.96f,1.44f},Kind::Load);
-                unit({-9.17f,top,end},{1.13f,.73f,2.37f},Kind::Counter);
+                unit({-9.17f,top,ch.id==-CZ?sign*27.58f:end},{1.13f,.73f,2.37f},Kind::Counter);
             }
             float x=sign*h.rail();
             box({x,h.bed-1.71f,0},{3.74f,3.42f,53.7f},Kind::Plate,Track);
             for(float dz:{-21.f,0.f,21.f})pier(x,dz,base,h.bed-3.12f,2.17f,3.7f);
         }
-        sweep({18.36f,top+3.27f,-6.86f},{15.77f,top+4.11f,-1.71f},
+        if(ch.id!=-CZ)sweep({18.36f,top+3.27f,-6.86f},{15.77f,top+4.11f,-1.71f},
             {15.77f,top+4.11f,1.71f},{18.36f,top+3.27f,6.86f},3.11f,.92f,Side|Bay,-.122f,14);
         // The weighbridge projects over the street. It gives a runner a
         // generous landing when leaving a loaded worker at full stride.
@@ -352,7 +352,7 @@ struct Borough : Planner {
         // The west shed overhangs a pipe trench. Its roof is uninterrupted.
         volume(-27.46f,-15.89f,-6.74f,6.74f,base,top,Kind::Workshop,Steam,X);
         for(int i=0;i<3;i++){
-            V q={-24.23f+2.86f*i,top,0};
+            V q={ch.id==-CZ?-25.41f+2.6f*i:-24.23f+2.86f*i,top,0};
             tube(q,q+Y*(14.f+i*1.38f),1.06f,Kind::Pipe,Steam);
         }
         if(!broad()){

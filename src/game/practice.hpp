@@ -246,4 +246,47 @@ struct SpillRun {
     }
 };
 
+
+// The line through the indoor blocks doubles as a reproducible sprint test.
+// Only forward input, mouse motion and the initial rooftop vault are used.
+struct ArcadeRun {
+    static constexpr V dyeWorks[]={
+        {1.5f,-1,40.f},{1.5f,-1,29.82f},{Exchange::west,-1,29.82f},
+        {Exchange::west,16.64f,-28.14f},{16.26f,31.82f,-28.14f},
+        {16.26f,31.82f,29.518f},{19.23f,31.82f,30.17f},{19.23f,31.82f,80.1f},
+        {18.946f,31.82f,102.44f}};
+    static constexpr V cistern[]={
+        {-36.46f,-16,0},{-26.93f,-16,0},{-26.93f,-6.66f,26.26f},
+        {25.43f,2.27f,26.26f},{25.43f,16.64f,-25.44f},{-25.4f,16.64f,-25.44f},
+        {-25.4f,31.82f,26.24f},{22.41f,53.72f,26.24f}};
+    int corner=1;
+    bool done=false;
+    void atTram(Game& g){
+        g.city.origin=CX-CZ;
+        g.r.p=cistern[0]+Y*.002f;g.r.forward=X;g.r.pitch=.146f;
+        g.city.refresh(g.r.p,true);
+    }
+    Input follow(const Game& g,Cell cell,std::span<const V> course,float early){
+        const auto& r=g.r;
+        V here=Fold::frame(cell,g.city.origin).point(r.p);
+        V delta=reject(course[corner]-here,Y);
+        V d=norm(reject(course[corner]-course[corner-1],Y));
+        float rest=dot(delta,d);
+        bool last=corner+1==int(course.size());
+        if(last&&rest<.62f)done=true;
+        if(done)return {};
+        V next=last?d:norm(reject(course[corner+1]-course[corner],Y));
+        V aim=reject(delta,d)+d*std::clamp(rest,0.f,early)+next*std::max(early-rest,0.f);
+        float yaw=atan2f(dot(aim,r.right()),dot(aim,r.forward));
+        float pitch=std::clamp(dot(r.v,Y)*.059f-.078f,-.24f,.29f);
+        if(rest<.715f&&!last)corner++;
+        return Input{.advance=1,.lookX=std::clamp(yaw,-.064f,.064f),.lookY=(r.pitch-pitch)*.051f};
+    }
+    Input input(const Game& g,bool rainwell){
+        if(rainwell)return follow(g,CX-CZ,cistern,2.41f);
+        if(corner==1&&g.city.origin==Cell{})return rehearsal(g);
+        return follow(g,-CZ,dyeWorks,2.41f);
+    }
+};
+
 } // namespace gs

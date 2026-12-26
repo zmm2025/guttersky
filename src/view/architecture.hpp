@@ -351,6 +351,18 @@ struct Architecture {
                 V p=a.point(pos-width*.5f,lift);
                 m.quad(p,b.point(pos-width*.5f,lift),b.point(pos+width*.5f,lift),a.point(pos+width*.5f,lift),k);
             };
+            if(path.marks&Laundry){
+                path.walls(int(i),[&](V p,V q,V r,V s,int wall){
+                    m.quad(p,q,r,s,wall==0?Sandstone:wall==1?Cinder:Enamel);
+                });
+                if(lod<2){
+                    for(float side:{-1.f,1.f}){
+                        ribbon(side*(h-.162f),.317f,.016f,Enamel);
+                        ribbon(side*(h-.421f),.069f,.021f,Hibiscus);
+                    }
+                }
+                continue;
+            }
             if((path.marks&(Roof|Courtyard))==(Roof|Courtyard)){
                 path.walls(int(i),[&](V p,V q,V r,V s,int wall){
                     Ink color=wall==0?(path.marks&Shelter?SeaGlass:Moss):wall==1?Fir:Enamel;
@@ -654,6 +666,12 @@ struct Architecture {
             if(!lod){
                 for(float k=-r.z+.2f;k<r.z;k+=1.64f)m.box(p+w*k,{r.x*2+.07f,r.y*2+.07f,.11f},Carbon,s.b);
             }
+        }else if(s.kind==Kind::Lamp&&(s.key&Shelter)){
+            if(s.key&Branch){m.box(p,r*2,s.key&Reverse?Ice:Light,s.b);return;}
+            m.casing(p,r*2,.115f,Deep,s.b);
+            m.box(p-v*(r.y*.78f),{2*r.x-.35f,.123f,2*r.z-.061f},s.key&Reverse?Ice:Light,s.b);
+            if(!lod)for(float side:{-1.f,1.f})
+                m.box(p+u*(side*(r.x-.113f)),{.114f,2*r.y+.024f,2*r.z+.031f},Yellow,s.b);
         }else if(s.kind==Kind::Lamp&&s.key&Overlook){
             m.pipe(p-v*r.y,top,r.x,r.x,Deep,7);
             m.casing(top+v*.08f,{.401f,.22f,.406f},.064f,Vermilion,s.b);

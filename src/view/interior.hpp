@@ -39,7 +39,7 @@ struct Interior {
             cut(center-.5f*pitch,high*.5f+.19f,.118f,.055f,high,.076f,Fir);
             cut(center,high*.74f+.19f,.122f,pitch-.045f,.037f,.052f,Fir);
             if(i==0||i+1==leaves){
-                float shutter=center+pitch*(i?-.146f:.146f);
+                float shutter=center+(pitch*.125f-.068f)*(i?-1.f:1.f);
                 float tall=high*.731f;
                 cut(shutter,.21f+tall*.5f,.162f,pitch*.75f,tall,.091f,accent);
                 for(float k=.299f;k<tall+.16f;k+=.161f)
@@ -56,7 +56,7 @@ struct Interior {
         for(int i:{-1,1})cut((span+.049f)*.5f*i,h*.447f,.153f,.123f,high+.089f,.193f,Lime);
         if(!lod){
             cut(w*.37f,h-.225f,.281f,.73f,.121f,.096f,Cinder);
-            tile(w*.37f,h-.235f,.331f,.581f,.058f,Light);
+            tile(w*.37f,h-.235f,.342f,.581f,.058f,Light);
         }
     }
     void washing(){
@@ -230,7 +230,7 @@ struct Interior {
         const int n=floor==4?13:10;
         float pitch=(w-.29f)/n;
         float start=-(n-1)*pitch*.5f;
-        cut(0,2.168f,.214f,w-.132f,1.934f,.26f,Fir);
+        cut(0,2.144f,.214f,w-.132f,1.968f,.26f,Fir);
         for(int i=0;i<=n;i++)cut(start+(i-.5f)*pitch,2.16f,.422f,.038f,1.914f,.286f,Sandstone);
         for(int j=0;j<=5;j++){
             float base=1.221f+j*.374f;
@@ -242,7 +242,7 @@ struct Interior {
                 if(rng.chance(.31f)){
                     cut(a,base+.154f,.518f,pitch-.077f,.263f,.287f,rng.chance()?Enamel:Hibiscus);
                     tile(a,base+.179f,.668f,pitch*.593f,.102f,Lime);
-                    tile(a,base+.179f,.67f,pitch*.352f,.036f,Cinder);
+                    tile(a,base+.179f,.681f,pitch*.352f,.036f,Cinder);
                 }else{
                     float v=base+.019f;
                     for(int k=0,n=rng.pick(4)+1;k<n;k++){
@@ -340,8 +340,118 @@ struct Interior {
             m.bar(q-x*.107f-y*.21f,q+x*.107f+y*.21f,.102f,.021f,Suncloth,1,z);
         }
     }
+    // A stoneware dial records the water level, with three indigo waves
+    // beneath a brass shuttle. Its face sits proud of the brickwork.
+    void exchange(){
+        V c=at(0,0,.698f);
+        int n=lod?18:38;
+        m.pipe(c-z*.69f,c-z*.14f,h,h,Cinder,n);
+        m.pipe(c-z*.12f,c,h*.95f,h*.93f,Enamel,n);
+        m.band(c+z*.018f,x,y,h*.887f,h*.021f,Lime,n);
+        m.band(c+z*.024f,x,y,h*.811f,h*.042f,Suncloth,n);
+        V center=c+z*.056f;
+        for(int i=-4;i<=4;i++){
+            float a=1.12f*float(i)/4.f;
+            V dir=y*cosf(a)+x*sinf(a);
+            float step=i%2?.075f:.142f;
+            m.rect(center+dir*(h*(.69f-step*.5f)),(x*cosf(a)-y*sinf(a))*(h*.021f),dir*(h*step*.5f),Lime);
+        }
+        m.quad(center-x*.14f*h,center-y*.106f*h,center+(y*.371f+x*.53f)*h,center+y*h*.1f,Suncloth);
+        for(int i=-1;i<2;i++){
+            V q=c+z*.064f-y*h*(.377f+i*.128f);
+            float a=(.222f-.025f*i)*h;
+            for(int j=-1;j<=1;j++){
+                float scale=1-j*j*.09f;
+                m.band(q+x*(a*j*1.653f),x,y,scale*a,h*.053f,SeaGlass,8,.68f,pi-1.36f);
+            }
+        }
+        for(float s:{-1.f,1.f}){
+            V anchor=at(s*5.543f,0,.247f);
+            m.casing(anchor,{7.181f,1.714f,.48f},.468f,Fir,site.frame);
+            m.casing(anchor+z*.256f,{6.96f,1.495f,.066f},.374f,Cinder,site.frame);
+            lettering(m,anchor+z*.312f,x,y,1.012f,s<0?"DYE":"WORKS",Lime);
+        }
+    }
+    // Cloth hangs in shallow pleats from a pole under the galleries.
+    // Build both sides in physical folds so they read from the floor too.
+    void bunting(){
+        if(lod>=2)return;
+        float depth=.078f*w;
+        auto point=[&](float u,float v){
+            float a=u*tau*2.5f;
+            float sag=h*(.95f+.047f*cosf(u*tau));
+            float zoff=sinf(a)*depth*(.26f+.74f*v)+.337f*v*v;
+            return at((u-.5f)*w+.053f*w*sinf(v*3.61f),-sag*v,zoff);
+        };
+        auto patch=[&](V a,V b,V c,V d,Ink col){
+            m.quad(a,b,c,d,col);
+            m.quad(d,c,b,a,col,.79f);
+        };
+        constexpr float rows[]={0,.04f,.084f,.646f,.688f,.719f,.925f,.958f,1};
+        int n=lod?7:14;
+        Ink field=site.key%3==0?Hibiscus:site.key%3==1?Ultramarine:Enamel;
+        for(int i=0;i<n;++i){
+            float t=i/float(n),u=(i+1)/float(n);
+            for(int j=0;j<8;++j){
+                Ink ink=j==1||j==4||j==6?(j==4?Suncloth:Lime):field;
+                patch(point(t,rows[j]),point(t,rows[j+1]),point(u,rows[j+1]),point(u,rows[j]),ink);
+            }
+        }
+    }
+    void cataract(){
+        // Broken falls frame the hollow eye of the tower. The individual
+        // strands stay open between them, including from inside the shaft.
+        int pieces=lod>1?12:lod?23:39;
+        int sections=lod>1?3:lod?6:10;
+        float offset=rng.range(.3f,.73f);
+        for(int j=0;j<pieces;j++){
+            float a=(j+offset)*tau/pieces;
+            float delta=tau/pieces*rng.range(.38f,.98f);
+            float pull=rng.range(-.29f,.29f);
+            float ring=w-rng.range(.027f,.53f);
+            float size=rng.range(.712f,1.18f);
+            auto point=[&](float u,float v){
+                float angle=a+pull*v+delta*u;
+                V normal=x*cosf(angle)+z*sinf(angle);
+                float r=ring-.481f*std::min(1.f,5.21f*v)+.36f*v*v+.019f*sinf(17.f*v+a);
+                return p+y*h*(1.f-v)+normal*r;
+            };
+            V left=point(0,0),right=point(1,0);
+            for(int i=1;i<=sections;i++){
+                float v=i/float(sections);
+                V c=point(1,v),d=point(0,v);
+                m.quad(left,right,c,d,Runoff,size);m.quad(d,c,right,left,Runoff,size*.864f);
+                left=d;right=c;
+            }
+        }
+        // Copper lip under the catch basin. The recess stays open all
+        // the way through for cooling air to rise between the curtains.
+        m.pipe(p+y*(h-2.31f),p+y*(h-1.33f),4.62f,4.97f,Oxide,36,false);
+        m.pipe(p+y*(h-1.33f),p+y*(h-2.31f),4.94f,4.58f,Cinder,36,false);
+        m.band(p+y*(h-2.36f),x,z,4.68f,.682f,Ice,36);
+        if(lod>1)return;
+        for(int i=0;i<13;i++){
+            float a=tau*i/13;
+            m.band(p+y*(.028f+.016f*(i%3)),x,-z,5.46f+(i%4)*.473f,.117f,SeaGlass,6,a,.368f);
+        }
+    }
+    void intakeSign(){
+        m.casing(at(0,0,.23f),{w,h,.457f},.38f,Fir,site.frame);
+        m.casing(at(0,0,.468f),{w-.34f,h-.272f,.12f},.33f,Enamel,site.frame);
+        lettering(m,at(0,0,.553f),x,y,h*.59f,"RAINWELL",Light);
+        for(float s:{-1.f,1.f}){
+            for(int i=0;i<3;i++){
+                V q=at(s*(4.68f+i*.497f),0,.553f);
+                m.band(q,x,y,.267f,.094f,SeaGlass,13);
+            }
+        }
+    }
     void decorate(){
         switch(site.type){
+            case Monument::Cataract:cataract();break;
+            case Monument::IntakeHall:intakeSign();break;
+            case Monument::DyeWorks:exchange();break;
+            case Monument::Bunting:bunting();break;
             case Monument::PostBoxes:boxes();break;
             case Monument::Express:express();break;
             case Monument::Cuttings:cuttings();break;

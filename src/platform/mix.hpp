@@ -37,10 +37,10 @@ struct Sample {
 struct Mixer {
     static constexpr int hz=48000;
     enum Id:int {Foot=0,Grid=10,Land=20,Glove=23,Skid=25,Air=28,Click=29,
-                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Clasp,Snap=Clasp+6,Silt=Snap+6,Brook,Leaves,Splash,Last=Splash+6};
+                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Clasp,Snap=Clasp+6,Silt=Snap+6,Brook,Leaves,Splash,Conveyor=Splash+6,Ratchet,Letters,Spray,Tide,Last};
     std::array<Sample,Last> samples;
     struct Voice { int id=-1;double pos=0;float pitch=1,gain=0,pan=0;float start=0,end=0,fade=0; };
-    std::array<Voice,36> voices{};
+    std::array<Voice,40> voices{};
     struct Mix {float master=.7f,fx=.85f,music=.62f,rush=0,air=0,yard=0,quiet=1,duct=0,rain=0,speedway=0,depth=0,inside=0,motor=0,side=0,fan=0,fanSide=0,chain=0;TransitSound transit{};GardenSound garden{};};
     struct Message {Mix mix{};Voice cue{};};
     std::array<Message,256> queue{};
@@ -48,11 +48,14 @@ struct Mixer {
     Mix dest{},current{};
     double elapsed=0;
     float lpfL=0,lpfR=0;
-    std::array<float,13793> echoA{};
-    std::array<float,20173> echoB{};
+    std::array<float,1733> earlyL{};
+    std::array<float,2477> earlyR{};
+    int frontL=0,frontR=0;
+    std::array<float,7901> echoA{};
+    std::array<float,10949> echoB{};
     int delayA=0,delayB=0;
     float tailA=0,tailB=0;
-    static constexpr int beds=17;
+    static constexpr int beds=21;
     static inline Mixer* currentDevice=nullptr;
     AudioStream stream{};
     bool enabled=false,loaded=false;
@@ -97,6 +100,11 @@ struct Mixer {
         samples[Silt].load(files,"silt");
         samples[Brook].load(files,"brook");
         samples[Leaves].load(files,"garden");
+        samples[Conveyor].load(files,"chain");
+        samples[Ratchet].load(files,"ratchet");
+        samples[Letters].load(files,"letters");
+        samples[Spray].load(files,"spray");
+        samples[Tide].load(files,"tide");
         for(int i=0;i<17;i++)samples[Sole+i].load(files,"sole"+std::to_string(i));
         samples[Winch].load(files,"drum");
         samples[Catch].load(files,"catch");
@@ -115,6 +123,8 @@ struct Mixer {
         voices[11].id=Intake;
         voices[12].id=Winch;voices[13].id=Train;
         voices[14].id=Silt;voices[15].id=Brook;voices[16].id=Leaves;
+        voices[17].id=Conveyor;voices[18].id=Letters;
+        voices[19].id=Spray;voices[20].id=Tide;
         voices[14].pos=samples[Silt].frames*.34;
         voices[3].pos=samples[Strings].frames*.116;
         voices[7].pos=samples[Undertow].frames*.084;
@@ -216,6 +226,7 @@ struct Mixer {
             case Cue::Departure:play(Pawl,.48f*gain,rnd.range(.85f,.96f),pan);break;
             case Cue::Brake:play(Brake,.73f*gain,rnd.range(.91f,1.01f),pan);break;
             case Cue::Depart:play(Release,.62f*gain,rnd.range(.94f,1.08f),pan);break;
+            case Cue::Tray:play(Ratchet,.51f*gain,rnd.range(.932f,1.054f),pan);break;
             case Cue::Pass:play(Walker+2,.71f*gain,rnd.range(.81f,1.24f),pan);break;
             case Cue::Check:play(Click,.37f,.95f);play(Shift,.23f,1.31f);break;
             case Cue::Finish:play(Click+1,.48f,.85f);play(Shift+1,.38f,1.49f);break;
@@ -243,7 +254,12 @@ struct Mixer {
         }
         popped.store(i,std::memory_order_release);
     }
+    static constexpr int blockFrames=512;
     void mix(float* out,int frames){
+        for(int i=0;i<frames;i+=blockFrames)block(out+2*i,std::min(frames-i,blockFrames));
+    }
+    void block(float* out,int frames){
+        float sendRoom[2*blockFrames]{};
         accept();
         std::fill(out,out+frames*2,0.f);
         float dt=frames/float(hz);
@@ -262,6 +278,8 @@ struct Mixer {
         smoothGain(s.lift,d.lift,6.f);smoothGain(s.liftPan,d.liftPan,7.f);
         smoothGain(s.train,d.train,5.f);smoothGain(s.trainPan,d.trainPan,7.8f);
         smoothGain(s.pitch,d.pitch,6.2f);
+        smoothGain(s.mail,d.mail,4.8f);smoothGain(s.mailPan,d.mailPan,7.3f);
+        smoothGain(s.sorting,d.sorting,d.sorting>s.sorting?.89f:.36f);
         smoothGain(current.chain,dest.chain,2.46f);
         float t=sat(current.rush+.19f*current.chain);
         float deep=current.depth,iron=current.speedway;
@@ -269,20 +287,26 @@ struct Mixer {
         smoothGain(place.water,arrive.water,4.7f);smoothGain(place.waterPan,arrive.waterPan,6.1f);
         smoothGain(place.leaves,arrive.leaves,3.3f);smoothGain(place.leafPan,arrive.leafPan,4.9f);
         smoothGain(place.growth,arrive.growth,arrive.growth>place.growth?.76f:.34f);
+        smoothGain(place.spray,arrive.spray,4.17f);smoothGain(place.sprayPan,arrive.sprayPan,5.63f);
+        smoothGain(place.reservoir,arrive.reservoir,arrive.reservoir>place.reservoir?.811f:.46f);
+        float tide=ease(.119f,.819f,place.reservoir);
         float orchard=ease(.208f,.86f,place.growth);
-        float musical=current.music*(1.f-current.duct*.21f)*(1.f-orchard);
+        float letters=ease(.088f,.817f,s.sorting);
+        float district=current.music*(1.f-tide);
+        float musical=district*(1.f-current.duct*.21f)*(1.f-orchard)*(1.f-letters);
         float drive=ease(.25f,.90f,t);
         float sweep=ease(-.66f,.66f,sinf(float(elapsed)*.057f-1.1f));
         auto loop=[&](int k,float gain,float pitch){
             auto &v=voices[k];v.gain=gain;v.pitch=pitch;
         };
-        loop(0,.25f*current.air*current.fx,.72f+.51f*current.air);
-        loop(1,.39f*current.fx,.95f+.03f*current.air);
+        float open=1.f-.72f*current.inside;
+        loop(0,.25f*current.air*current.fx*(.825f+.175f*open),.72f+.51f*current.air);
+        loop(1,.39f*current.fx*open,.95f+.03f*current.air);
         loop(2,.51f*current.yard*current.fx,.97f+.04f*current.yard);
         // Each pair has room to breathe before another district takes over.
         loop(3,(.80f-.45f*drive)*musical*(1.f-deep)*(1.f-iron),1);
         loop(4,(.91f*drive)*musical*(1.f-iron)*(1.f-.42f*deep),1);
-        loop(5,.8f*current.rain*current.fx,1);
+        loop(5,.8f*current.rain*current.fx*open,1);
         loop(6,(.27f+.14f*deep)*current.fx,.97f+.07f*current.duct);
         loop(7,deep*(.89f-.31f*drive)*musical,1);
         loop(8,iron*(.69f+.17f*drive)*(1.f-sweep)*musical,1);
@@ -295,11 +319,17 @@ struct Mixer {
         voices[12].pan=s.liftPan*.79f;
         loop(13,.82f*s.train*current.fx,s.pitch);
         voices[13].pan=s.trainPan*.884f;
-        loop(14,current.music*orchard*(.77f+.14f*drive),1.f);
+        loop(14,district*orchard*(1.f-letters)*(.77f+.14f*drive),1.f);
         loop(15,current.fx*place.water*.711f,.96f);
         voices[15].pan=place.waterPan*.78f;
         loop(16,current.fx*place.leaves*.489f,.977f+.062f*current.air);
         voices[16].pan=place.leafPan*.544f;
+        loop(17,current.fx*s.mail*.46f,1.f);
+        voices[17].pan=s.mailPan*.82f;
+        loop(18,district*letters*(.805f+.12f*drive),1.f);
+        loop(19,current.fx*place.spray*.737f,.832f);
+        voices[19].pan=place.sprayPan*.667f;
+        loop(20,current.music*tide*(.787f+.18f*drive),1.f);
         for(int k=0;k<int(voices.size());k++){
             auto &voice=voices[k];if(voice.id<0)continue;
             auto &s=samples[voice.id];if(!s.frames)continue;
@@ -307,6 +337,7 @@ struct Mixer {
             float l=g*sqrtf(1-voice.pan),r=g*sqrtf(1+voice.pan);
             double step=voice.pitch*s.step;
             if(g<.0001f&&k<beds){voice.pos=fmod(voice.pos+step*frames,s.frames);continue;}
+            bool inRoom=k>=beds||(k>=10&&k<=13)||k==15||k==17||k==19;
             int last=voice.end>0?std::min(s.frames,int(voice.end)):s.frames;
             for(int i=0;i<frames;i++){
                 if(voice.pos>=last){
@@ -320,21 +351,36 @@ struct Mixer {
                     v.x*=f;v.y*=f;
                 }
                 voice.pos+=step;
-                out[2*i]+=v.x*l;out[2*i+1]+=v.y*r;
+                float vl=v.x*l,vr=v.y*r;
+                out[2*i]+=vl;out[2*i+1]+=vr;
+                if(inRoom){
+                    sendRoom[2*i]+=vl;
+                    sendRoom[2*i+1]+=vr;
+                }
             }
         }
+        // Two short cross-fed reflections and a diffuse pair after them.
+        // Only the sound in the room drives the tail, so the orchestra
+        // stays in focus during a fast transition through a doorway.
         float room=current.inside;
-        float mix=.078f+room*.21f;
+        float mix=.058f+room*.224f;
         float filter=1.f-.6f*current.duct;
         auto soft=[](float f){return f/(1.f+std::max(0.f,fabsf(f)-.8f)*1.32f);};
         for(int i=0;i<frames;i++){
             float l=out[2*i],r=out[2*i+1];
+            float directL=sendRoom[2*i],directR=sendRoom[2*i+1];
+            float front=earlyL[frontL],side=earlyR[frontR];
+            earlyL[frontL]=.74f*directL+.228f*directR+side*.21f;
+            earlyR[frontR]=.71f*directR+.25f*directL-front*.19f;
+            if(++frontL==int(earlyL.size()))frontL=0;
+            if(++frontR==int(earlyR.size()))frontR=0;
             tailA=lerp(tailA,echoA[delayA],.29f);tailB=lerp(tailB,echoB[delayB],.32f);
-            echoA[delayA]=.74f*l+.18f*r+tailB*(.37f+.18f*room);
-            echoB[delayB]=.19f*l+.68f*r+tailA*(.36f+.19f*room);
+            echoA[delayA]=.41f*directL+.18f*directR+.416f*side+tailB*(.37f+.22f*room);
+            echoB[delayB]=.23f*directL+.39f*directR+.53f*front+tailA*(.36f+.23f*room);
             if(++delayA==int(echoA.size()))delayA=0;
             if(++delayB==int(echoB.size()))delayB=0;
-            lpfL=lerp(lpfL,l+tailA*mix,filter);lpfR=lerp(lpfR,r+tailB*mix,filter);
+            lpfL=lerp(lpfL,l+(tailA+.57f*front)*mix,filter);
+            lpfR=lerp(lpfR,r+(tailB+.54f*side)*mix,filter);
             out[2*i]=soft(lpfL);out[2*i+1]=soft(lpfR);
         }
     }

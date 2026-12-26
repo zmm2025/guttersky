@@ -3,7 +3,9 @@
 #include "headgate.hpp"
 #include "riverside.hpp"
 #include "seedhouse.hpp"
+#include "exchange.hpp"
 #include "posthouse.hpp"
+#include "rainwell.hpp"
 namespace gs {
 
 enum class Place {Street, Habitats, Purifier, Substation, Causeway, Switchworks, Kilns};
@@ -68,6 +70,7 @@ struct Land {
         float level=r.range(-21.74f,15.31f);
         if(c==Cell{}){x=0;z=-3.1f;level=0;}
         else if(c==-CZ){x=0;z=0;level=-1.f;}
+        else if(c==CX-CZ){x=-23.61f;level=-16.f;z=0;}
         else if(c.x==0&&c.z==-2){x=-3.22f;z=3.11f;level=-5.6f;}
         else if(c.x==0&&c.z==-3){x=-8.51f;level=-18.f;}
         else if(c.x==0&&c.z==-4){x=-7.3f;level=-8.f;}
@@ -602,6 +605,9 @@ struct Fabric : Borough {
         if(ch.id==-CX){
             ch.hub=at;
             Headgate{{*this}}.make();
+        }else if(ch.id==CX-CZ){
+            serviceStreet();
+            Rainwell{{*this}}.make();
         }else if(wharf){
             ch.hub={0,street,0};
             Quay{{*this},wharf}.make();
@@ -611,11 +617,18 @@ struct Fabric : Borough {
                 centre();
                 SeedHouse{{*this}}.make();
                 PostHouse{{*this}}.make();
+                Exchange{{*this}}.intake();
                 headworks();
                 postLift();
                 highStreet();
             }
-            else if(yard(ch.id,seed))refinery();
+            else if(yard(ch.id,seed)){
+                refinery();
+                if(ch.id==-CZ){
+                    Exchange{{*this}}.make();
+                    elevator(Exchange::lift,Exchange::street-Exchange::hot,{},2.38f,street+.13f);
+                }
+            }
             else blocks();
             if(!broad())access();
         }else{
@@ -633,7 +646,7 @@ struct Fabric : Borough {
         }
         if(!wharf){
             tramStop();
-            bank();
+            if(ch.id!=CX-CZ)bank();
             if(ch.id==Cell{0,0,-9})waterTower();
             if(!broad())facades();
             undercity();

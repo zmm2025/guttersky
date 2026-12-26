@@ -143,6 +143,7 @@ struct Crossing {
 inline void Fabric::link(Cell target){
     Cell id=ch.id;
     if(home&&target==-CZ)return;
+    if(id==-CZ&&target==CX-CZ)return; // Three connected floors span this avenue.
     Land next=Land::at(target,seed);
     if(next.empty||(land.place==Place::Street&&next.place==Place::Street&&!yard(id,seed)&&!yard(target,seed)))return;
     // Thin galleries disappear at the last detail level. The foundations

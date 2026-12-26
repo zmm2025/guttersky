@@ -316,6 +316,38 @@ struct Renderer {
         pass(lightA,lightB,{1.f/w,0},0);
         pass(lightB,lightA,{0,1.f/h},0);
     }
+    void interiors(const City& city,V eye){
+        // Fold frames rotate about the east-west axis. A single pair of
+        // sine and cosine values transforms a world point into the room.
+        struct Candidate {const Placed<Enclosure>* room;float range;};
+        constexpr int limit=6;
+        Candidate closest[limit];
+        int found=0;
+        for(const auto& space:city.halls){
+            V gap=abs3(space.pose.local(eye)-space.center)-space.half;
+            float range=std::max({gap.x,gap.y,gap.z});
+            if(range>=78.f)continue;
+            if(found==limit&&range>=closest[limit-1].range)continue;
+            int i=std::min(found,limit-1);
+            for(;i>0&&closest[i-1].range>range;--i)closest[i]=closest[i-1];
+            closest[i]={&space,range};
+            found=std::min(found+1,limit);
+        }
+        Vector4 bounds[limit*4];
+        int count=0;
+        for(int i=0;i<found;i++){
+            const auto& space=*closest[i].room;
+            V c=space.pose.point(space.center),h=space.half;
+            V mouth=space.outlet-space.center;
+            float gain=ease(78,49,closest[i].range);
+            bounds[count++]={c.x,c.y,c.z,space.pose.b.y.y};
+            bounds[count++]={h.x,h.y,h.z,space.pose.b.y.z};
+            bounds[count++]={space.light.x,space.light.y,space.light.z,gain};
+            bounds[count++]={mouth.x,mouth.y,mouth.z,space.radius};
+        }
+        if(count)rlSetUniform(paint.loc("chambers[0]"),bounds,RL_SHADER_UNIFORM_VEC4,count);
+        rlSetUniform(paint.loc("boundsCount"),&count,RL_SHADER_UNIFORM_INT,1);
+    }
     void lamps(const City& city,Lens camera){
         // Keep a short list of lights from physical fixtures. Their intensity
         // fades out before the collision neighbourhood is recycled.
@@ -337,7 +369,8 @@ struct Renderer {
         };
         for(const auto &s:city.targets){
             if(s.kind==Kind::Lamp){
-                if(s.key&Overlook)add(s.c+Y*(s.r.y-.19f),6.08f);
+                if(s.key&Shelter)add(s.c-s.b.y*(s.r.y+.33f),s.key&Reverse?-9.7f:10.67f);
+                else if(s.key&Overlook)add(s.c+s.b.y*(s.r.y-.19f),6.08f);
                 else if(s.key&Station)add(s.c+Y*.5f,4.86f);
             }else if(s.kind==Kind::Shopfront&&s.key!=12){
                 add(s.c+s.b.z*.79f+s.b.y*.38f,3.7f);
@@ -392,8 +425,11 @@ struct Renderer {
             Survey{dynamic}.draw(s,travel,s.pose.local(camera.p));
         });
         Air drift{dynamic,time};
-        drift.air(camera.p,city.origin,district(city.origin+sector(camera.p),city.seed),detail);
-        for(const Field &f:city.fields)if(len2(f.at-camera.p)<sq(46.f))drift.zone(f,camera.p);
+        drift.air(camera.p,city.origin,district(city.origin+sector(camera.p),city.seed),detail,city);
+        for(const Field &f:city.fields){
+            V along=f.axis*std::clamp(dot(camera.p-f.at,f.axis),0.f,f.height);
+            if(len2(f.at+along-camera.p)<sq(46.f))drift.zone(f,camera.p);
+        }
         auto& live=changes[frame++%changes.size()];
         live.upload(dynamic,true);
         Basis axes=Weir::read(city.origin,camera.p,city.seed).axes;
@@ -426,6 +462,7 @@ struct Renderer {
         ClearBackground(pal.air());
         paint.begin();
         lamps(city,camera);
+        interiors(city,camera.p);
         paint.set("shadowProjection",2.f*halfMap*halfMap/(lightFar-lightNear));
         paint.set("lightVP",light);paint.set("eye",camera.p);paint.set("sun",sun);paint.set("gravityUp",zenith);
         paint.set("haze",pal.haze);paint.set("shade",pal.shade);paint.set("warm",pal.warm);paint.set("accent",pal.accent);

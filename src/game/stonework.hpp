@@ -6,6 +6,26 @@ namespace gs {
 // lining and the tread on top share the same vertices as the contact mesh.
 struct Stonework {
     Borough& b;
+    using F=Finish;
+    void slab(float l,float r,float n,float s,float top,float depth,F material){
+        b.clad({.5f*(l+r),top-depth,.5f*(n+s)},{r-l,depth,s-n},material);
+    }
+    void room(float l,float r,float n,float s,float low,float high,F material){
+        slab(l,r,n,s,high,high-low,material);
+    }
+    void flight(V p,V q,float width,V side){
+        V d=q-p;
+        Basis f=Basis::along(d);
+        b.steps(p,q,width);
+        b.clad((p+q)*.5f-f.y*1.021f,{width+.014f,.53f,len(d)},F::Basalt,f);
+        if(b.broad())return;
+        V outside=side*(.5f*width-.131f);
+        b.railing(p+outside,q+outside,.876f);
+        for(float t:{.057f,.354f,.661f,.949f}){
+            V girder=lerp(p,q,t)-f.y*.89f;
+            b.bar(girder-f.x*(.5f*width+.07f),girder+f.x*(.5f*width+.07f),.276f,.283f,Kind::Girder,Bay);
+        }
+    }
     void facet(V a,V q,V r,Finish skin){
         b.ch.shapes.push_back(Solid::face(a,q,r,Kind::Cladding,unsigned(skin)));
     }

@@ -15,10 +15,27 @@ enum Mark : unsigned {
     Avenue=268435456, Main=536870912, Roof=1073741824, Relief=2147483648u
 };
 struct Field { V at; float radius, height; unsigned type; V axis=Y; float core=.72f; };
-enum class Monument:unsigned { Turbine, Fig, Flowering, Reed, Vine, HerbBox, Sunshade, Shutter, Drying, FishShop, Glasshouse, BathSign, PantrySign, Aperture, OrchardSign, Pantry, Cuttings, PostBoxes, Express };
+enum class Monument:unsigned { Turbine, Fig, Flowering, Reed, Vine, HerbBox, Sunshade, Shutter, Drying, FishShop, Glasshouse, BathSign, PantrySign, Aperture, OrchardSign, Pantry, Cuttings, PostBoxes, Express, DyeWorks, Bunting, Cataract, IntakeHall };
 enum class Finish:unsigned { Stucco, Glazed, Indigo, Wood, Onyx, Warm, Straw, Salt, Brick, Leafage, Tile, Clear, Basalt };
 struct Site {Monument type;V at;Basis frame;float size;u64 key;V dims{};};
 struct Line { V a,b;float sag,width; };
+struct Enclosure {
+    V center,half,light;
+    float resonance;
+    V outlet{};
+    float radius=0;
+    float amount(V p)const{
+        V d=half-abs3(p-center);
+        if(radius>0&&p.y>outlet.y-8.f){
+            float r=len(reject(p-outlet,Y));
+            float rel=std::max(0.f,1.f-std::max(0.f,r-radius)/15.6f);
+            d.y=std::min(d.y,center.y+half.y-p.y-(center.y+half.y-outlet.y)*rel*rel);
+            if(r<radius)d.y=std::min(d.y,(outlet.y-p.y)*.21f);
+        }
+        float horizon=std::min(d.x,d.z);
+        return ease(-.35f,5.92f,horizon)*ease(0.f,1.21f,d.y);
+    }
+};
 struct Pigment {
     u8 value=0,edge=0;
     static Pigment make(float value,float edge){
@@ -34,6 +51,7 @@ struct Chunk {
     u64 key{};
     std::vector<Solid> shapes;
     std::vector<Field> fields;
+    std::vector<Enclosure> halls;
     std::vector<Wash> washes;
     std::vector<LiftCar> lifts;
     std::vector<ParcelHoist> sorters;

@@ -105,6 +105,10 @@ struct Game {
                 if(ear)chamber+=ease(16,1,ear.t)*.29f;
             }
             chamber=sat(chamber-.16f);
+            for(const auto& space:city.halls){
+                float weight=space.amount(space.pose.local(head));
+                chamber=std::max(chamber,space.resonance*weight);
+            }
         }
         if(r.dropMeter>31.f&&!input.duck)reset();
         if(r.dropMeter>180.f)reset();
@@ -117,6 +121,11 @@ struct Game {
             bool stream=s.kind==Kind::Channel;
             if(!stream&&s.kind!=Kind::Trunk&&s.kind!=Kind::Garden)continue;
             V d=s.c-r.p-r.up*1.42f;
+            if(stream&&s.form!=Solid::Form::Face){
+                // The near bank may be many metres from the pool centre.
+                V local=s.b.local(-d);
+                d+=s.b*(s.form==Solid::Form::Box?clamp3(local,s.r):capped(local,s.r));
+            }
             float dist2=len2(d);
             if(dist2>sq(32.f))continue;
             float dist=sqrtf(dist2);
@@ -129,6 +138,29 @@ struct Game {
                 canopy+=gain;
                 if(gain>garden.leaves){garden.leaves=gain;garden.leafPan=pan;}
             }
+        }
+        for(const auto& room:city.halls){
+            if(room.radius<=0)continue;
+            V ear=r.p+r.up*1.46f;
+            V mouth=room.outlet;
+            V q=room.pose.local(ear);
+            V foot=mouth;
+            foot.y=room.center.y-room.half.y+.39f;
+            V closest={mouth.x,std::clamp(q.y,foot.y,mouth.y),mouth.z};
+            V horizontal=reject(q-closest,Y);
+            V direction=norm(horizontal);
+            V source=room.pose.point(closest+direction*room.radius)-ear;
+            float open=ease(mouth.y-5.f,mouth.y+5.7f,q.y);
+            float splash=ease(32.f,1.51f,len(source))*(1.f-.73f*open);
+            float lower=ease(23.3f,1.68f,len(foot-q));
+            splash=std::max(splash*.783f,lower);
+            if(splash>garden.spray){
+                garden.spray=splash;
+                // The middle of the column is surrounded by water.
+                garden.sprayPan=dot(right,norm(source))*ease(room.radius,room.radius+2.2f,len(horizontal));
+            }
+            float threshold=room.amount(q)*ease(48.f,25.f,len(horizontal));
+            garden.reservoir=std::max(garden.reservoir,std::max(threshold,.94f*splash));
         }
         // Let an isolated trough make a little sound without changing
         // the whole score. An orchard, an open bath or the weir can.
@@ -151,6 +183,31 @@ struct Game {
                 transit.train=level;
                 transit.trainPan=pan;
                 transit.pitch=std::clamp(.66f+motion*.41f-approach*.0032f,.61f,1.15f);
+            }
+        }
+        for(const auto& mail:city.sorters){
+            V head=r.p+r.up*std::min(1.5f,r.h-.12f);
+            V local=mail.pose.local(head)-mail.axle;
+            float y=std::clamp(local.y,0.f,mail.rise);
+            V toChain=mail.pose.b*(V{0,y,0}-local);
+            float range=len(toChain);
+            float gain=ease(22.46f,2.34f,range);
+            transit.sorting=std::max(transit.sorting,ease(26.61f,8.4f,range));
+            if(gain<=0)continue;
+            if(gain>transit.mail){
+                transit.mail=gain;
+                transit.mailPan=dot(r.right(),toChain)/std::max(range,2.94f);
+            }
+            // Opposing trays pass the centres of the two end wheels at
+            // the same time. Hear the closer wheel at the actual handoff.
+            auto notch=[&](double t){
+                double travel=t*mail.pace-mail.rise-.5*pi*mail.radius;
+                return std::floor(travel*mail.slots/mail.length());
+            };
+            if(notch(last)!=notch(haulTime)){
+                V source=mail.pose.b*(Y*(local.y>mail.rise*.5f?mail.rise:0.f)-local);
+                float click=ease(19.8f,1.82f,len(source));
+                if(click>.016f)events.emit(Cue::Tray,click,dot(r.right(),norm(source)));
             }
         }
         for(auto &car:city.lifts){

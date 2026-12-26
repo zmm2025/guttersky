@@ -46,6 +46,7 @@ inline void Fabric::undercity(){
     plinth.finish();
     ch.roads.push_back(std::move(plinth));
 
+    if(ch.id==CX-CZ)return;
     bool town=land.place==Place::Street;
     // Houses at the waterline can be reached along the lower promenade.
     // Masts, façades and roofs climb in steps towards the service street.

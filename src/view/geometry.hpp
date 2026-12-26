@@ -8,7 +8,7 @@ enum Ink:u8 {
     Route, Glass, Coral, DarkPlate, Stone, Metal, Grating, Panel, Cloth, Rubber, Skin,
     Flats, Kiln, Offices, Oxide, Canvas, Porcelain, Louver, Tarmac, Tint, Uniform,
     Evergreen, Herb, Leaf, Petal, Apricot, Bark, Fir, Lime, Enamel, Ultramarine,
-    Sandstone, Moss, Lagoon, Foam, SlateGlass, Suncloth, Mosaic, Hibiscus, Cinder, SeaGlass, Fieldstone
+    Sandstone, Moss, Lagoon, Foam, SlateGlass, Suncloth, Mosaic, Hibiscus, Cinder, SeaGlass, Fieldstone, Runoff
 };
 struct Vertex { V pos,normal;Color rgba; };
 struct Batch {

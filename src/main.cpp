@@ -89,6 +89,7 @@ struct App {
     DeliveryRun delivery;
     RoofRun roof;
     GardenRun gardens;
+    ArcadeRun hall;
     SpillRun spill;
     StopRun stop;
     bool photo=false,cursorTest=false;
@@ -111,6 +112,9 @@ struct App {
                 game.r.forward=RoofRun::approach(cap.take=="crossarm");
                 game.r.pitch=.118f;
                 pose=previous=game.r;
+            }
+            if(cap.take=="rainwell"){
+                hall.atTram(game);pose=previous=game.r;
             }
             if(cap.take=="fireescape"){
                 atFactory(game);
@@ -247,6 +251,7 @@ struct App {
                         in.lookY=(game.r.pitch-(.31f+.235f*sinf(float(game.time)*.278f)))*.027f;
                     }
                     else if(cap.take=="crossarm"||cap.take=="wallstep")in=roof.input(game,cap.take=="crossarm");
+                    else if(cap.take=="exchange"||cap.take=="rainwell")in=hall.input(game,cap.take=="rainwell");
                     else if(cap.take=="garden")in=gardens.input(game);
                     else if(cap.take=="waters")in=spill.input(game);
                     else if(cap.take=="falls")in=spill.input(game,SpillRun::Water);

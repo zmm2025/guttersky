@@ -11,6 +11,7 @@ template<class T>struct Placed : T {
 };
 struct GardenSound {
     float water=0,waterPan=0,leaves=0,leafPan=0,growth=0;
+    float spray=0,sprayPan=0,reservoir=0;
 };
 class City {
 public:
@@ -25,6 +26,13 @@ public:
     std::vector<Tramway::Car> cars;
     size_t staticNear=0,staticTargets=0;
     std::vector<Field> fields;
+    std::vector<Placed<Enclosure>> halls;
+    float cover(V at)const{
+        float amount=0;
+        for(const auto& room:halls)
+            amount=std::max(amount,room.amount(room.pose.local(at)));
+        return amount;
+    }
     V sampled{1.e9f,0,0};
     static Chunk build(Cell p,u64 seed,int level=0){
         return p.y?Sluice(p,seed,level).make():Fabric(p,seed,level).make();
@@ -35,7 +43,7 @@ public:
         return it->second;
     }
     void reset(u64 k,Cell base={}){
-        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();freight.clear();scouts.clear();lifts.clear();sorters.clear();
+        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();halls.clear();freight.clear();scouts.clear();lifts.clear();sorters.clear();
         cars.clear();staticNear=staticTargets=0;sampled={1.e9f,0,0};
     }
     void moving(V pos,double clock,double last){
@@ -64,11 +72,12 @@ public:
     void refresh(V pos,bool force=false){
         if(!force && len2(pos-sampled)<sq(4.f))return;
         sampled=pos;
-        near.clear();targets.clear();fields.clear();freight.clear();scouts.clear();lifts.clear();sorters.clear();
+        near.clear();targets.clear();fields.clear();halls.clear();freight.clear();scouts.clear();lifts.clear();sorters.clear();
         auto visit=[&](Cell id,Frame3 frame){
             V q=frame.local(pos);
             if(fabsf(q.x)>112||fabsf(q.z)>144)return;
             auto &ch=get(id);
+            for(const auto& room:ch.halls)halls.emplace_back(room,frame);
             if(ch.hasScout&&len2(ch.hub-q)<sq(48.f))scouts.emplace_back(makeScout(ch.hub,id,seed),frame);
             for(const auto& chain:ch.sorters)sorters.emplace_back(chain,frame);
             for(const auto &lift:ch.lifts)lifts.emplace_back(lift,frame);

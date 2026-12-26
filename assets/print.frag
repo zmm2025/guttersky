@@ -23,6 +23,8 @@ uniform float focusRange;
 uniform float shadows;
 uniform int fixtureCount;
 uniform vec4 fixture[10];
+uniform int boundsCount;
+uniform vec4 chambers[24];
 
 float hash(vec2 v) {
     vec3 r=fract(vec3(v.xyx)*vec3(.1031,.1030,.0973));
@@ -214,8 +216,32 @@ void main(){
     }
     if(ink==30)a=.84;
     if(ink==31)a=.25;
-    float key=dot(sun,n);
-    float vis=lighting(n);
+    // Enclose the surface being shaded. A sunlit street through a
+    // doorway must stay bright when the viewer moves into the building.
+    float cover=0.;
+    vec3 interior=vec3(0.);
+    if(dist<157.)for(int i=0;i<boundsCount;i+=4){
+        vec3 d=p-chambers[i].xyz;
+        vec2 turn=vec2(chambers[i].w,chambers[i+1].w);
+        d.yz=vec2(dot(d.yz,turn),dot(d.yz,vec2(-turn.y,turn.x)));
+        vec3 gaps=chambers[i+1].xyz-abs(d);
+        vec4 mouth=chambers[i+3];
+        if(mouth.w>0. && d.y>mouth.y-8.){
+            float r=length(d.xz-mouth.xz);
+            float rel=max(0.,1.-max(0.,r-mouth.w)/15.6);
+            float top=chambers[i+1].y;
+            gaps.y=min(gaps.y,top-d.y-(top-mouth.y)*rel*rel);
+            if(r<mouth.w)gaps.y=min(gaps.y,(mouth.y-d.y)*.21);
+        }
+        float inside=smoothstep(-.16,6.24,min(gaps.x,gaps.z))*smoothstep(.036,1.02,gaps.y);
+        float weight=inside*chambers[i+2].w*(1.-smoothstep(104.,157.,dist));
+        if(weight>cover){
+            cover=weight;
+            interior=chambers[i+2].rgb;
+        }
+    }
+    float key=dot(sun,n)*(1.-.52*cover);
+    float vis=lighting(n)*(1.-.96*cover);
     float face=clamp(.47+.40*key+.21*ny+.06*n.x,0.,1.);
     float lit=max(0.,key)*vis;
     float value=clamp(.06+face*.58+lit*.62,.0,1.);
@@ -371,6 +397,29 @@ void main(){
             base+=warm*(.086+.49*glint*vis)*max(.4,rim);
         }
     }
+    if(ink==53){
+        // Water accelerates away from the copper lips. Use the local
+        // height so a running strand never swims when the origin shifts.
+        vec2 surface=local.xz;
+        float column=dot(surface,vec2(.886,.619))+sin(dot(surface,vec2(-1.7,1.3)))*.32;
+        float strands=column*12.8;
+        float striation=mix(hash(vec2(floor(strands),.78)),hash(vec2(floor(strands)+1.,.78)),smoothstep(.18,.92,fract(strands)));
+        striation=mix(striation,.53,smoothstep(.016,.14,pixel));
+        float fall=local.y*.49+clockTime*(2.33+striation*.742);
+        float flicker=(1.-smoothstep(.19,.62,pixel))*sin(column*12.01+sin(fall*1.771)*.774)+sin(fall+column*2.13);
+        float foam=smoothstep(1.1,1.89,flicker)+.43*striation;
+        float nearWater=1.-smoothstep(.38,1.84,dist);
+        float shape=.18+.51*striation+.19*flicker;
+        vec3 aqueous=mix(vec3(.031,.386,.502),vec3(.33,.832,.866),clamp(shape,.04,.94));
+        base=mix(aqueous,vec3(.782,1.,.97),clamp(.25*rim+.47*foam,.02,.85))*tone;
+        base*=1.-.12*nearWater;
+    }
+    if(cover>0. && ink!=9 && ink!=10 && ink!=13){
+        float indirect=.53+.21*up+.14*rim;
+        vec3 pigment=base*(vec3(.7,.772,.85)+interior*.72);
+        vec3 wallLight=interior*indirect*(.148+.26*a);
+        base=mix(base,pigment+wallLight,cover*(1.-.72*emitting));
+    }
     if(dist<27.){
         vec3 light=vec3(0.);
         for(int i=0;i<fixtureCount;i++){
@@ -388,12 +437,12 @@ void main(){
         base+=light*(.11+.56*a)*(1.-clamp(base,0.,1.));
     }
     float glow=pow(max(0.,dot(ray,sun)),12.);
-    vec3 air=mist(ray);
+    vec3 air=mix(mist(ray),interior*.79,cover);
     float fog=1.-exp(-max(0.,dist-5.)*(.00171+.0022*max(0.,-dot(ray,gravityUp)))*(850./focusRange));
     fog*=.88+.12*smoothstep(21.,237.,dist);
     fog=mix(fog,1.,smoothstep(focusRange*.78,focusRange,dist));
     vec3 color=mix(base,air,fog);
-    color+=warm*glow*min(.27,dist*.0017);
+    color+=warm*glow*min(.27,dist*.0017)*(1.-cover);
     float high=1.-smoothstep(0.,1.,abs(n.y));
     color+=air*high*.012;
     color+=warm*(pow(max(.0,dot(ray,normalize(sun*vec3(1.,.57,1.)))),9.))*.076*smoothstep(7.,65.,dist);

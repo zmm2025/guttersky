@@ -22,7 +22,7 @@ inline void Borough::access(){
         bool open=home&&sign<0;
         if(!open)volume(left,right,z,z+2.92f*sign,upper-.38f,upper,Kind::Grate,Side);
         float railSide=gs::sign(edge-x);
-        V hand=X*((wd*.5f-.066f)*railSide);
+        V hand=X*((wd*.5f-.099f)*railSide);
         if(!broad()){
             railing(bottom+hand,post+hand,.88f);
             railing(post+hand,resume+hand,.88f);
