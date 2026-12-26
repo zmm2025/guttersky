@@ -184,9 +184,16 @@ struct Runner {
         };
         for(int k=0;k<4;k++){
             bool contact=false;
+            Contact floor{};
             for(auto &s:scene){
                 Contact col=collide(p,up,h,radius,s);
                 if(!col)continue;
+                // A capsule can touch an internal edge as well as the flat face
+                // under it. Only the deepest floor contact supports its weight.
+                if(dot(col.n,up)>.68f){
+                    if(col.depth>floor.depth)floor=col;
+                    continue;
+                }
                 // Rise over a running seam, but never auto-step a high barrier.
                 if(k==0&&snapping&&dot(col.n,up)<.65f&&dot(col.n,up)>-.1f&&dot(col.point-previous,up)<.29f){
                     V raised=p+up*.301f;
@@ -204,6 +211,10 @@ struct Runner {
                     }
                 }
                 resolve(s,col);contact=true;
+            }
+            if(floor){
+                if(contact)floor=collide(p,up,h,radius,*floor.hit);
+                if(floor){resolve(*floor.hit,floor);contact=true;}
             }
             if(!contact)break;
         }
