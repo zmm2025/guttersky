@@ -46,7 +46,7 @@ inline void Borough::nursery(){
         trough({5.96f,0,-6.03f},2.29f,.91f,.716f,west,0,.64f);
         trough({7.31f,5.72f,9.08f},2.63f,1.32f,.68f,west,0,.73f);
         trough({-8.21f,0,8.49f},6.01f,1.72f,.58f,{},0,.83f);
-        trough({-2.38f,0,13.64f},3.37f,1.44f,.88f,Basis::along(Z),3.22f,.51f);
+        trough({-4.361f,0,13.64f},3.37f,1.44f,.88f,Basis::along(Z),3.22f,.51f);
         // A narrow irrigation header with a maintenance step.
         clad({-7.48f,0,6.34f},{8.95f,.448f,1.19f},Finish::Glazed);
         box({-7.48f,.47f,6.34f},{8.62f,.085f,.97f},Kind::Channel);

@@ -101,6 +101,7 @@ struct App {
     RoofRun roof;
     GardenRun gardens;
     ArcadeRun hall;
+    MillRun mill;
     SpillRun spill;
     StopRun stop;
     bool photo=false,cursorTest=false;
@@ -112,6 +113,9 @@ struct App {
         game.restart(cap.seed);
         if(!cap.test){loadOptions(opts,game);HideCursor();}else opts.quality=cap.quality;
         previous=pose=game.r;
+        // A recorded frame must always contain the same scenery, even on
+        // a machine that takes longer to draw than to build the next block.
+        draw.stream.background=!cap.test||cap.bench;
         ui.init(files);draw.init(files);
         mixer.init(files,!cap.test);
         if(cap.test){
@@ -122,6 +126,24 @@ struct App {
             if(cap.take=="crossarm"||cap.take=="wallstep"){
                 game.r.forward=RoofRun::approach(cap.take=="crossarm");
                 game.r.pitch=.118f;
+                pose=previous=game.r;
+            }
+            if(cap.take=="hoist"){
+                game.city.origin=CZ;
+                game.haulTime=MillRun::boardTime;
+                game.r.p=MillRun::dock;game.r.forward=X;
+                game.city.refresh(game.r.p,true);
+                pose=previous=game.r;
+            }
+            if(cap.take=="draft"){
+                game.city.origin=CZ+CZ;
+                game.r.p=MillRun::start;
+                game.r.forward=X;
+                game.city.refresh(game.r.p,true);
+                pose=previous=game.r;
+            }
+            if(cap.take=="loom"){
+                game.r.forward=norm(V{.65f,0,60.77f});
                 pose=previous=game.r;
             }
             if(cap.take=="salt"){
@@ -157,7 +179,7 @@ struct App {
             if(cap.take=="down"||cap.take=="legs")game.r.pitch=previous.pitch=pose.pitch=-1.465f;
             if(cap.photo)compose(cap);
             time=cap.elapsed;
-            if(cap.take!="delivery"&&cap.take!="commute")game.haulTime=time;
+            if(cap.take!="delivery"&&cap.take!="commute"&&cap.take!="hoist")game.haulTime=time;
         }
     }
     void compose(const Capture& cap){
@@ -270,6 +292,9 @@ struct App {
                     }
                     else if(cap.take=="crossarm"||cap.take=="wallstep")in=roof.input(game,cap.take=="crossarm");
                     else if(cap.take=="exchange"||cap.take=="rainwell")in=hall.input(game,cap.take=="rainwell");
+                    else if(cap.take=="draft")in=mill.air(game);
+                    else if(cap.take=="hoist")in=mill.ride(game);
+                    else if(cap.take=="loom")in=hall.follow(game,CZ,ArcadeRun::rotary,2.41f);
                     else if(cap.take=="salt")in=hall.follow(game,ArcadeRun::cutting,ArcadeRun::salt,2.41f);
                     else if(cap.take=="print")in=hall.follow(game,{},ArcadeRun::printWorks,2.41f);
                     else if(cap.take=="garden")in=gardens.input(game);
@@ -345,7 +370,7 @@ inline int run(Capture &cap,Bundle& files){
     App app;
     app.init(files,cap);
     std::vector<double> timings,simulation,streaming,drawCalls,presentation;
-    int maxPending=0,gaps=0,tiles=0;
+    int maxPending=0,gaps=0,tiles=0,upgrading=0;
     int frame=0,lastLimit=-1;
     while(!app.quit&&(cap.test?frame<cap.frames:!WindowShouldClose())){
         auto begin=GetTime();
@@ -375,6 +400,7 @@ inline int run(Capture &cap,Bundle& files){
                 drawCalls.push_back((ready-prepared)*1000.-app.draw.uploadMs);
                 presentation.push_back((finish-ready)*1000.);
                 maxPending=std::max(maxPending,app.draw.stream.pending);
+                upgrading=std::max(upgrading,app.draw.stream.upgrades);
                 gaps+=app.draw.stream.pending>0;
                 tiles+=app.draw.stream.made;
             }
@@ -392,6 +418,8 @@ inline int run(Capture &cap,Bundle& files){
                     s[s.size()*95/100],s[s.size()*99/100],s.back());
             };
             if(cap.bench){
+                std::printf("peak %d queued upgrades, %td frames above 16.67 ms\n",upgrading,
+                    std::count_if(timings.begin(),timings.end(),[](double ms){return ms>1000./60;}));
                 report("simulation",simulation);report("stream",streaming);
                 report("draw+mix",drawCalls);report("present",presentation);
                 std::printf("%d tiles built, %d frames backlogged, peak %d tiles, %s depth\n",tiles,gaps,maxPending,

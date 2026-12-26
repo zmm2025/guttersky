@@ -150,6 +150,21 @@ struct Game {
             }
         }
         for(const auto& room:city.halls){
+            if(room.mill){
+                V ear=room.pose.local(r.p+r.up*1.51f);
+                V d=room.half-abs3(ear-room.center);
+                float proximity=ease(-14.f,5.76f,std::min({d.x,d.y,d.z}));
+                garden.silk=std::max(garden.silk,proximity);
+                garden.stroke=Loom::cycle(haulTime,30);
+                garden.phrase=Loom::cycle(haulTime,248);
+                V q=ear-room.outlet;
+                V delta=room.pose.b*(Loom::winding+Y*std::clamp(q.y-Loom::winding.y,0.f,Loom::travel)-q);
+                float level=ease(46.f,4.f,len(delta))*(.25f+.75f*proximity);
+                if(level>garden.loom){
+                    garden.loom=level;
+                    garden.loomPan=dot(right,norm(delta))*ease(.35f,4.17f,len(delta));
+                }
+            }
             if(room.quarry){
                 // Let the music carry the runner out of the mine and across
                 // its roof. Only the acoustic reflections stop at the hatch.
@@ -258,7 +273,13 @@ struct Game {
             V source=fan.at-r.p;
             float dist=len(source);
             float gain=ease(24.f,2.6f,dist)*(fan.type?.62f:1.f);
-            if(gain>ventilation){ventilation=gain;fanPan=dot(r.right(),norm(source));}
+            if(fan.silk){
+                // The roar follows the column. Keep the rotor loudest at the grille.
+                V jet=source+fan.axis*std::clamp(-dot(source,fan.axis),0.f,fan.height);
+                float rush=.675f*ease(26.f,fan.radius*.675f,len(jet));
+                if(rush>gain){gain=rush;source=jet;}
+            }
+            if(gain>ventilation){ventilation=gain;fanPan=dot(r.right(),source)/std::max(len(source),1.361f);}
         }
         for(auto &drone:city.scouts){
             if(!drone.activeAt(last)&&drone.activeAt(haulTime)){

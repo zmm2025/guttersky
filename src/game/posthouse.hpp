@@ -203,7 +203,7 @@ struct PostHouse:Stonework {
         b.tree({16.86f,high+.71f,13.884f},5.09f,false);
         b.railing({15.32f,high,18.48f},{18.133f,high,18.48f},.82f);
         b.railing({15.32f,high,26.11f},{18.25f,high,26.11f},.82f);
-        b.railing({18.34f,high,26.19f},{28.44f,high,26.19f},.96f);
+        b.railing({23.536f,high,26.19f},{28.44f,high,26.19f},.96f);
         b.railing({30.071f,high,17.14f},{30.071f,high,25.72f},.96f);
         b.unit({16.22f,high,25.67f},{.154f,3.15f,.154f},Kind::Lamp,Overlook);
     }

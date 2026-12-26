@@ -68,7 +68,8 @@ inline void Fabric::undercity(){
         // Project the turned block and its projecting intake onto the lot.
         // Adjacent roofs can share a water level, never a patch of paving.
         V reach=abs3(front.x)*(.5f*w+1.38f)+abs3(front.z)*(.5f*depth+.496f);
-        x=std::clamp(x,reach.x-39.93f,39.93f-reach.x);
+        float verge=Loom::ward(id-CX)?37.63f:39.93f;
+        x=std::clamp(x,reach.x-verge,39.93f-reach.x);
         float bank=std::min(Fold::side(id,end,low),Fold::side(id,end,top+1.5f));
         z=end*std::max(0.f,std::min(fabsf(z),bank-reach.z-.16f));
         V q={x,y,z};

@@ -14,7 +14,7 @@ struct Air {
         V tangent=norm(reject(fabsf(vertical.x)>.8f?Z:X,vertical));
         V across=cross(tangent,vertical);
         const bool wind=!f.type;
-        const int count=wind?67:68;
+        const int count=f.silk?381:wind?67:68;
         {
             V center=f.at-vertical*.121f;
             for(int j=0;j<10;j++){
@@ -29,6 +29,34 @@ struct Air {
         Rng rnd{4712};
         float span=wind?f.height:std::min(f.height,7.2f);
         float rate=wind?13.4f:.43f;
+        if(f.silk){
+            // Strips shed by the dryer twist around the edge of the same
+            // column that carries the runner. The core stays easy to see through.
+            for(int i=0;i<34;i++){
+                float lead=fmodf(span*(i+.37f)/34.f+t*(7.751f+.842f*(i%7)),span);
+                float theta=t*.82f+i*2.397f;
+                float length=3.8f+1.013f*(i%5);
+                float radius=f.radius*(.754f+.042f*(i%5));
+                float phase=3.12f*t+i*1.68f;
+                Ink k=i%7==0?Light:i%3==1?Suncloth:i%3==2?Hibiscus:Ice;
+                V l{},r{};
+                for(int j=0;j<=13;j++){
+                    float u=j/13.f,tail=u*length;
+                    float h=lead-tail;
+                    float a=theta-tail*.0672f+.086f*sinf(phase+tail*1.26f);
+                    V out=tangent*cosf(a)+across*sinf(a);
+                    V p=f.at+vertical*std::max(.01f,h)+out*(radius+.16f*sinf(phase+tail*1.94f));
+                    float width=(.082f+.024f*(i%3))*ease(.032f,1.7f,h)*ease(span,span-3.7f,h)*(.973f-u*.657f);
+                    float twist=phase*.74f+tail*1.086f;
+                    V f=(cross(vertical,out)*cosf(twist)+out*sinf(twist))*width;
+                    if(j&&h>0){
+                        m.quad(l,r,p+f,p-f,k);
+                        m.quad(p-f,p+f,r,l,k);
+                    }
+                    l=p-f;r=p+f;
+                }
+            }
+        }
         for(int i=0;i<count;i++){
             float d=f.radius*rnd.range(.64f,1.03f);
             float a=i*tau/count+(wind?.32f:.046f)*t;
@@ -37,7 +65,17 @@ struct Air {
             V along=tangent*cosf(a)+across*sinf(a);
             V p=f.at+vertical*h+along*d;
             V dir=norm(vertical+cross(along,vertical)*(wind?.17f:.46f));
-            if(wind)fleck(p,dir,.26f*w,.011f*w,i%4?Ice:Light,eye);
+            if(f.silk&&i%4==0){
+                // Loose ends of coloured thread lift from the screens.
+                float a=t*4.f+i*1.47f;
+                V prior=p;
+                Ink dye=(i%16)==0?Hibiscus:i%16==4?Suncloth:i%16==8?Ice:Lime;
+                for(int j=1;j<=5;j++){
+                    V next=p-dir*(j*.177f*w)+along*((sinf(a+j*.863f)-sinf(a))*.066f*w);
+                    fleck(prior,norm(next-prior),len(next-prior),.023f*w,dye,eye);
+                    prior=next;
+                }
+            }else if(wind)fleck(p,dir,.26f*w,.011f*w,i%4?Ice:Light,eye);
             else{
                 float angle=rnd.range(-1,1)+t*rnd.range(-.63f,.57f);
                 float s=.048f*w;

@@ -15,9 +15,10 @@ enum Mark : unsigned {
     Shelter=16777216, Circulation=33554432, Branch=67108864, Courtyard=134217728,
     Avenue=268435456, Main=536870912, Roof=1073741824, Relief=2147483648u
 };
-struct Field { V at; float radius, height; unsigned type; V axis=Y; float core=.72f; };
-enum class Monument:unsigned { Turbine, Fig, Flowering, Reed, Vine, HerbBox, Sunshade, Shutter, Drying, FishShop, Glasshouse, BathSign, PantrySign, Aperture, OrchardSign, Pantry, Cuttings, PostBoxes, Express, DyeWorks, Bunting, Cataract, IntakeHall, Gazette, TypeCase, Letterpress, SaltSign };
-enum class Finish:unsigned { Stucco, Glazed, Indigo, Wood, Onyx, Warm, Straw, Salt, Brick, Leafage, Tile, Clear, Basalt, Halite, StoneCap };
+struct Field { V at; float radius, height; unsigned type; V axis=Y; float core=.72f; bool silk=false; };
+enum class Monument:unsigned { Turbine, Fig, Flowering, Reed, Vine, HerbBox, Sunshade, Shutter, Drying, FishShop, Glasshouse, BathSign, PantrySign, Aperture, OrchardSign, Pantry, Cuttings, PostBoxes, Express, DyeWorks, Bunting, Cataract, IntakeHall, Gazette, TypeCase, Letterpress, SaltSign,
+    Selvedge, Skein, Banner, WeaveShop, Creel, Pinion, Pattern, Jacquard };
+enum class Finish:unsigned { Stucco, Glazed, Indigo, Wood, Onyx, Warm, Straw, Salt, Brick, Leafage, Tile, Clear, Basalt, Halite, StoneCap, CastIron, Copper };
 struct Site {Monument type;V at;Basis frame;float size;u64 key;V dims{};};
 struct Line { V a,b;float sag,width; };
 struct Enclosure {
@@ -25,7 +26,7 @@ struct Enclosure {
     float resonance;
     V outlet{};
     float radius=0;
-    bool quarry=false;
+    bool quarry=false,mill=false;
     float amount(V p)const{
         V d=half-abs3(p-center);
         if(radius>0&&p.y>outlet.y-8.f){
@@ -59,6 +60,7 @@ struct Chunk {
     std::vector<Cutter> cutters;
     const char* name=nullptr;
     std::vector<ParcelHoist> sorters;
+    std::vector<WarpHoist> spindles;
     std::vector<Site> sites;
     std::vector<Road> roads;
     std::vector<Line> cables;

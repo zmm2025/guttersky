@@ -287,7 +287,7 @@ struct Borough : Planner {
         for(int k:{-1,1})
             tube(tank+Y*15.77f+X*(k*1.74f),tank+Y*(25.f+k*2.16f)+X*(k*1.74f),1.22f,Kind::Pipe,Steam);
         airway();
-        unit({4.36f,0,11.68f},{9.81f,5.72f,8.08f},Kind::Cabin,Steam,-Z);
+        unit({7.05f,0,11.68f},{5.25f,5.72f,8.08f},Kind::Cabin,Steam,-Z);
         unit({-6.88f,-1.12f,-24.3f},{8.81f,4.36f,8.79f},Kind::Cabin,Steam,X);
         nursery();
         if(broad())return;

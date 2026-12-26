@@ -117,7 +117,7 @@ struct TransitArt {
         for(int k:{-1,1}){
             V n=X*k,u=-Z*k;
             V p=n*(a+.01f);
-            m.rect(p+Y*1.93f,u*(c-.11f),Y*.64f,Carbon);
+            m.rect(p+Y*1.9f,u*(c-.11f),Y*.61f,Carbon);
             m.rect(p+Y*.87f,u*(c-.096f),Y*.184f,trim);
             m.rect(p+Y*2.56f,u*(c-.12f),Y*.047f,trim);
             for(int i=-2;i<=2;i++){
@@ -182,12 +182,90 @@ struct TransitArt {
         for(float k:{-1.f,1.f}){
             m.rect(top+Y*.012f+X*.964f*k,X*.047f,-Z*3.84f,Chalk);
             m.rect(top+Y*.009f+Z*1.82f*k,X*.684f,-Z*.687f,Grating);
-            m.rect(top+Y*.012f+Z*3.423f*k,X*1.019f,-Z*.061f,Yellow);
+            m.rect(top+Y*.012f+Z*3.423f*k,X*.91f,-Z*.061f,Yellow);
         }
         m.rect(top+Y*.012f,X*.685f,-Z*.681f,Deep);
         numeral(m,top+Y*.014f,X,-Z,.795f,car.n+1,Chalk);
     }
 
+    void winder(const WarpHoist& line,double time,V eye){
+        // The travelling cases carry a bolt of fabric. The flat lid is
+        // supported by the two cheek plates, clear of the turning axle.
+        // Each stroke finishes on the impact in the mill recording.
+        // A short dwell lets the comb beat the weft down at the selvage.
+        float angle=tau*Loom::cycle(time-.087,2);
+        float c=cosf(angle),position=c*(1.382f-.382f*c*c);
+        float stroke=ease(.74f,1.f,fabsf(c));
+        for(float level:Loom::frames){
+            V base={line.axle.x,level,line.axle.z};
+            if(len2(base-eye)>sq(69.f))continue;
+            for(float sign:{-1.f,1.f}){
+                V n=Z*sign;
+                V p=base+n*1.362f+Y*2.352f;
+                V s=p+X*(2.365f*position*sign);
+                m.casing(s,{1.22f,.405f,.223f},.098f,Hibiscus);
+                m.pipe(s-X*.511f+n*.124f,s+X*.511f+n*.124f,.08f,.08f,Light,6);
+                V reed=p+n*.192f+Y*(.936f-.52f*stroke);
+                m.box(reed,{6.23f,.182f,.113f},Bronze);
+                for(float k:{-1.f,1.f})
+                    m.box(reed+X*(2.867f*k)+Y*.299f,{.122f,.617f,.096f},Apricot);
+            }
+        }
+        float phase=line.angle(time);
+        for(float sign:{1.f,-1.f}){
+            V origin=line.axle+X*(sign*line.gauge);
+            for(float h:{0.f,line.rise}){
+                V p=origin+Y*h;
+                if(len2(p-eye)>sq(131.f))continue;
+                V out=X*sign;
+                for(int j=0;j<6;j++){
+                    float t=phase+j*tau/6;
+                    V spoke=Y*sinf(t)-Z*cosf(t);
+                    m.bar(p+spoke*.676f,p+spoke*(line.radius-.11f),.286f,.283f,Bronze,.91f,X);
+                }
+                for(float side:{1.f,-1.f}){
+                    V c=p+out*(side*.21f);
+                    m.band(c,Y,Z*(side*sign),line.radius+.187f,.649f,Verdigris,26);
+                    m.band(c+out*(side*.021f),Y,Z*(side*sign),line.radius-.229f,.062f,Light,26);
+                }
+                m.pipe(p-out*.327f,p+out*.352f,.914f,.815f,Bronze,14);
+            }
+        }
+        for(int j=0;j<line.slots;j++){
+            V p=line.center(time,j);
+            float distance=len(p-eye);
+            if(distance>154.f)continue;
+            Ink dye=j%6==0?Hibiscus:j%6==1?Ultramarine:j%6==2?Enamel:j%6==3?Apricot:j%6==4?SeaGlass:Petal;
+            V deck=p+Y*(line.tray.y*.5f),base=p-Y*1.744f;
+            m.casing(deck-Y*.226f,{line.tray.x,.452f,line.tray.z},.127f,Verdigris);
+            m.casing(base+Y*.14f,{5.971f,.352f,3.428f},.149f,Bronze);
+            m.pipe(p-X*2.37f,p+X*2.37f,1.254f,1.254f,dye,distance<50?18:9);
+            for(float sign:{-1.f,1.f}){
+                V side=X*sign,q=p+side*2.651f;
+                m.casing(q-Y*.084f,{.53f,2.893f,3.172f},.132f,Cinder);
+                m.pipe(q+side*.219f,q+side*.482f,.84f,.785f,Bronze,10);
+                if(distance>=65.f)continue;
+                m.pipe(q+side*.484f,q+side*.635f,.584f,.583f,Slate,12);
+                V spin=Y*cosf(phase*.582f+j)+Z*sinf(phase*.582f+j);
+                m.bar(q+side*.661f-spin*.318f,q+side*.661f+spin*.318f,.073f,.038f,Light,1,side);
+                V rim=p+Z*(sign*1.825f)+Y*1.555f;
+                m.rect(rim,X*(sign*2.564f),Y*.085f,dye);
+                m.rect(rim+Z*(sign*.012f),X*(sign*.73f),Y*.043f,Light);
+                m.pipe(p+side*2.199f,p+side*2.31f,1.29f,1.29f,Chalk,18);
+            }
+            if(distance>=49.f)continue;
+            for(int i=-8;i<=8;i++){
+                V q=p+X*(i*.24f);
+                m.pipe(q-X*.025f,q+X*.025f,1.262f,1.262f,i%5?dye:Suncloth,18,false,i%3?.805f:1.131f);
+            }
+            m.rect(deck+Y*.006f,X*2.86f,-Z*1.513f,Grating);
+            for(float k:{-1.f,1.f}){
+                V q=deck+Y*.019f+Z*(k*1.622f);
+                m.rect(q,X*2.581f,-Z*.046f,Suncloth);
+                m.rect(deck+Y*.013f+X*(k*1.692f),X*.39f,-Z*1.215f,Bronze);
+            }
+        }
+    }
     void mail(const ParcelHoist& chain,double t,V eye){
         V mid=chain.axle+Y*(chain.rise*.5f);
         float d=len(eye-mid);
@@ -250,9 +328,9 @@ struct TransitArt {
         bool near=len2(base-eye)<sq(71.f);
         bool stopped=lift.still(t);
         Ink coat=lift.phase==0.f?Vermilion:Yellow;
-        m.casing(mid,{2*a,2*b,2*c},.19f,coat,lift.face);
+        m.casing(mid-y*.052f,{2*a,2*b-.104f,2*c-.065f},.19f,coat,lift.face);
         m.box(base-y*.088f,{2*a,.176f,2*c},Steel,lift.face);
-        m.box(mid-y*(b-.17f),{2*a,.28f,2*c+.09f},Deep,lift.face);
+        m.box(mid-y*(b-.17f),{2*a+.072f,.28f,2*c+.09f},Deep,lift.face);
         m.box(weight,{2.44f,4.21f,.89f},Metal,lift.face);
         for(float k:{-1.f,1.f}){
             V face=mid+x*(k*(a+.018f));
@@ -279,7 +357,7 @@ struct TransitArt {
             V up=head+z*(k*2.21f);
             for(float j:{-1.f,1.f}){
                 m.pipe(bottom+x*(j*.55f),up+x*(j*.55f),.049f,.049f,Black,5);
-                m.pipe(weight+x*j,head+z*3.17f+x*j,.063f,.063f,Carbon,5);
+                if(k>0)m.pipe(weight+x*j,head+z*3.17f+x*j,.063f,.063f,Carbon,5);
             }
         }
         if(!near)return;

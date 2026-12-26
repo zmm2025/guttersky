@@ -3,7 +3,7 @@
 #include "transit.hpp"
 #include "air.hpp"
 #include "depth.hpp"
-#include "panels.hpp"
+#include "tile.hpp"
 #include "platform/files.hpp"
 #include "game/runner.hpp"
 #define RAYMATH_DISABLE_CPP_OPERATORS
@@ -135,17 +135,10 @@ struct Tile {
     MeshBuffer mesh;
     int lod=4;
     V center{},half{};
-    void upload(const Batch& batch,int detail){
+    void upload(const TileGeometry& geometry,int detail){
         lod=detail;
-        if(batch.data.empty()){mesh.release();return;}
-        V lo=batch.data.front().pos,hi=lo;
-        for(const auto &v:batch.data){
-            V p=v.pos;
-            lo={std::min(p.x,lo.x),std::min(p.y,lo.y),std::min(p.z,lo.z)};
-            hi={std::max(p.x,hi.x),std::max(p.y,hi.y),std::max(p.z,hi.z)};
-        }
-        center=(lo+hi)*.5f;half=(hi-lo)*.5f;
-        mesh.upload(batch);
+        center=geometry.center;half=geometry.half;
+        mesh.upload(geometry.mesh);
     }
     bool visible(Frame3 pose,V eye,const std::array<V,5>& planes)const{
         if(!mesh.vertices())return false;
@@ -169,14 +162,17 @@ struct Stream {
     std::vector<Placed<Cutter>> cutters;
     std::vector<Placed<LiftCar>> lifts;
     std::vector<Placed<ParcelHoist>> sorters;
-    Batch scratch;
+    std::vector<Placed<WarpHoist>> spindles;
+    TileGeometry scratch;
+    TileWorker prep;
     PanelCuts panels;
     u64 seed=0;
     Cell focus{};
     float radius=0;
-    int made=0,vertices=0,pending=0,live=0;
+    int made=0,vertices=0,pending=0,live=0,upgrades=0;
+    bool background=true;
     void update(City &city,Lens cam,float aspect,float range,bool prime){
-        draws.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();sorters.clear();order.clear();
+        draws.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();sorters.clear();spindles.clear();order.clear();
         if(city.seed!=seed){seed=city.seed;tiles.clear();}
         Cell mid=Fold::nearest(city.origin,cam.p);
         V x=cam.right(),y=norm(cross(x,cam.dir));
@@ -226,30 +222,40 @@ struct Stream {
         });
         std::sort(order.begin(),order.end(),[](auto &a,auto &b){return a.depth<b.depth;});
         int work=0;
-        made=vertices=pending=0;
+        made=vertices=pending=upgrades=0;
+        prep.collect([&](Cell id,u64 key,int lod,const TileGeometry& prepared,Chunk& chunk){
+            auto entry=tiles.find(id);
+            if(key!=seed||entry==tiles.end()||entry->second.lod==lod)return;
+            auto want=std::find_if(order.begin(),order.end(),[&](const Need& n){return n.id==id;});
+            if(want==order.end()||want->lod!=lod)return;
+            if(lod<2)city.chunks.try_emplace(id,std::move(chunk));
+            entry->second.upload(prepared,lod);
+            made++;
+        });
         for(auto &n:order){
             auto &tile=tiles[n.id];
             float limit=tile.lod==0?nearDetail:tile.lod==1?midDetail:range*.31f;
             bool generate=n.lod<tile.lod || (n.lod>tile.lod&&n.depth>limit+21);
             if(generate){
-                if(prime||work<45||n.depth<92){
-                    auto bake=[&](const Chunk &ch){
-                        scratch.clear();
-                        Architecture arch{scratch,Rng{ch.key},n.lod,ch.district};
-                        arch.build(ch);
-                        if(!ch.id.y)TransitArt{scratch}.tracks(ch.id,city.seed,n.lod);
-                        panels.solve(scratch);
-                        tile.upload(scratch,n.lod);
-                    };
-                    if(n.lod<2)bake(city.get(n.id));
-                    else bake(City::build(n.id,city.seed,n.lod));
-                    work+=n.lod==0?14:n.lod==1?5:1;made++;
+                bool urgent=n.depth<nearDetail-16.f&&tile.lod>1;
+                if(background&&tile.lod<4&&!prime&&!urgent){
+                    if(tile.lod>n.lod)upgrades++;
+                    if(!prep.occupied())prep.submit(n.id,seed,n.lod);
+                }else if(prime||work<45||urgent){
+                    // A new view always gets a silhouette. Promote its
+                    // existing geometry incrementally as the runner nears.
+                    int lod=background&&!prime&&!urgent&&tile.lod==4?std::max(n.lod,2):n.lod;
+                    if(lod<2)scratch.bake(city.get(n.id),seed,lod,panels);
+                    else scratch.bake(City::build(n.id,seed,lod),seed,lod,panels);
+                    tile.upload(scratch,lod);
+                    work+=lod==0?14:lod==1?5:1;made++;
                 }else pending++;
             }
             if(tile.lod>3)continue;
             if(tile.lod<2){
                 const auto &ch=city.get(n.id);
                 for(auto& mill:ch.cutters)cutters.emplace_back(mill,n.pose);
+                for(auto& chain:ch.spindles)spindles.emplace_back(chain,n.pose);
                 for(auto& chain:ch.sorters)sorters.emplace_back(chain,n.pose);
                 for(auto& car:ch.lifts)lifts.emplace_back(car,n.pose);
                 if(ch.hasScout)scouts.emplace_back(makeScout(ch.hub,n.id,city.seed),n.pose);
@@ -345,7 +351,7 @@ struct Renderer {
             bounds[count++]={c.x,c.y,c.z,space.pose.b.y.y};
             bounds[count++]={h.x,h.y,h.z,space.pose.b.y.z};
             bounds[count++]={space.light.x,space.light.y,space.light.z,gain};
-            bounds[count++]={mouth.x,mouth.y,mouth.z,space.radius};
+            bounds[count++]={mouth.x,mouth.y,mouth.z,space.mill?-1.f:space.radius};
         }
         if(count)rlSetUniform(paint.loc("chambers[0]"),bounds,RL_SHADER_UNIFORM_VEC4,count);
         rlSetUniform(paint.loc("boundsCount"),&count,RL_SHADER_UNIFORM_INT,1);
@@ -417,6 +423,9 @@ struct Renderer {
                 TransitArt{dynamic}.coach(car,len(camera.p-car.frame.p)/detail);
             });
         });
+        for(auto& chain:stream.spindles)place(chain.pose,[&]{
+            TransitArt{dynamic}.winder(chain,travel,chain.pose.local(camera.p));
+        });
         for(auto& sorter:stream.sorters)place(sorter.pose,[&]{
             TransitArt{dynamic}.mail(sorter,travel,sorter.pose.local(camera.p));
         });
@@ -433,7 +442,7 @@ struct Renderer {
         drift.air(camera.p,city.origin,district(city.origin+sector(camera.p),city.seed),detail,city);
         for(const Field &f:city.fields){
             V along=f.axis*std::clamp(dot(camera.p-f.at,f.axis),0.f,f.height);
-            if(len2(f.at+along-camera.p)<sq(46.f))drift.zone(f,camera.p);
+            if(len2(f.at+along-camera.p)<sq(f.silk?78.f:46.f))drift.zone(f,camera.p);
         }
         auto& live=changes[frame++%changes.size()];
         live.upload(dynamic,true);

@@ -48,7 +48,7 @@ inline void lettering(Batch& m,V p,V u,V v,float h,const char* word,Ink ink){
     }
 }
 } // namespace gs
-#include "interior.hpp"
+#include "textile.hpp"
 
 namespace gs {
 struct Architecture {
@@ -407,7 +407,7 @@ struct Architecture {
         }
     }
     static Ink cover(const Solid& s){
-        constexpr Ink treatments[]={Lime,Enamel,Ultramarine,Fir,Cinder,Sandstone,Suncloth,SeaGlass,Hibiscus,Moss,Mosaic,SlateGlass,Fieldstone,SaltVein,Crust};
+        constexpr Ink treatments[]={Lime,Enamel,Ultramarine,Fir,Cinder,Sandstone,Suncloth,SeaGlass,Hibiscus,Moss,Mosaic,SlateGlass,Fieldstone,SaltVein,Crust,Verdigris,Bronze};
         return treatments[s.key];
     }
     void planted(const Solid& s){
@@ -777,6 +777,7 @@ struct Architecture {
         for(const Site& s:ch.sites){
             if(s.type==Monument::Turbine)Landmark(m,s,lod).bake();
             else if(s.type<=Monument::HerbBox)Botany(m,s,lod).grow();
+            else if(s.type>=Monument::Selvedge)Textile(m,s,lod).decorate();
             else Interior(m,s,lod).decorate();
         }
         if(lod<2){

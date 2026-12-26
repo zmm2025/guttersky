@@ -107,7 +107,7 @@ struct Hauler {
         part(-Y*3.83f,{width()*1.64f,4.63f,length()*1.68f});
         // The rear cabin can be vaulted onto, with a clear lane on either side.
         part({1.46f,1.02f,1.96f},{2.51f,2.04f,5.55f});
-        part({1.46f,.42f,-1.54f},{2.51f,.84f,1.51f});
+        part({1.46f,.42f,-1.555f},{2.51f,.84f,1.48f});
         part({-width()-.51f,-2.19f,0},{1.45f,1.07f,2*length()*.76f});
         part({width()+.51f,-2.19f,0},{1.45f,1.07f,2*length()*.76f});
     }
