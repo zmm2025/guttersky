@@ -13,7 +13,7 @@ struct Solid {
     Basis b;
     Kind kind=Kind::Concrete;
     unsigned key=0;
-    V speed{}, bound{};
+    V speed{}, bound{},angular{};
     enum class Form:u8 { Box,Face,Cylinder } form=Form::Box;
     Solid(V p,V size,Basis frame={},Kind k=Kind::Concrete,unsigned id=0)
         : c(p), r(size*.5f), b(frame), kind(k), key(id) {
@@ -36,6 +36,7 @@ struct Solid {
         return s;
     }
     V point(V q) const{return c+b*q;}
+    V velocityAt(V q)const{return speed+cross(angular,q-c);}
     bool near(V p,float margin) const{
         V d=abs3(p-c)-bound;
         return d.x<margin && d.y<margin && d.z<margin;

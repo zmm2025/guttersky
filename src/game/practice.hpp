@@ -35,6 +35,20 @@ inline Input inversion(const Game& g){
     V gaze=norm(lerp(V{.45f,-.13f,-1},V{1,-.16f,-.15f},ease(67,76,n)));
     return steer(r,goal-p,gaze,p.x<-1.8f?1.f:0.f);
 }
+inline Input shaftRun(const Game& g){
+    auto &r=g.r;
+    V p=r.p+offset(g.city.origin);
+    float top=span.y+hubOffset(CY,g.city.seed).y;
+    V target=p.y>top-.88f?V{3.31f,0,4.7f}:V{13.48f,0,8.41f};
+    V direction=reject(target-p,Y);
+    float strength=sat((len(direction)-.49f)*.54f);
+    if(!r.grounded&&p.y<top-.88f)strength=0;
+    V face=lerp(V{1,-.21f,.37f},V{.03f,.48f,-1.f},ease(0.f,12.f,p.y));
+    face=lerp(face,V{-.94f,-.42f,-.36f},ease(top-13.f,top+2.f,p.y));
+    auto in=steer(r,direction,face,strength);
+    in.jump=r.grounded&&p.y<1&&p.x>11.92f;
+    return in;
+}
 inline Input freightRun(const Game& g){
     auto &r=g.r;V p=r.p;
     auto load=hauler({},g.city.seed);

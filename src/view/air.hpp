@@ -11,10 +11,21 @@ struct Air {
     }
     void zone(Field f,V eye){
         const bool wind=!f.type;
-        const int count=wind?32:68;
+        const int count=wind?67:68;
+        if(wind){
+            V center=f.at-Y*.121f;
+            for(int j=0;j<10;j++){
+                float angle=t*5.33f+j*tau/10;
+                V a=X*cosf(angle)-Z*sinf(angle),b=cross(Y,a);
+                m.quad(center+a*.29f-b*.11f,center+a*(f.radius*.78f)-b*.13f,
+                    center+a*(f.radius*.77f)+b*.57f,center+a*.38f+b*.09f,j%3?Steel:Yellow);
+            }
+            m.pipe(center-Y*.036f,center+Y*.074f,.43f,.36f,Deep,12);
+            m.band(center+Y*.08f,X,-Z,.28f,.062f,Ice,16);
+        }
         Rng rnd{4712};
-        float span=std::min(f.height,wind?22.f:7.2f);
-        float rate=wind?6.9f:.43f;
+        float span=std::min(f.height,wind?50.f:7.2f);
+        float rate=wind?13.4f:.43f;
         for(int i=0;i<count;i++){
             float d=f.radius*rnd.range(.64f,1.03f);
             float a=i*tau/count+(wind?.32f:.046f)*t;

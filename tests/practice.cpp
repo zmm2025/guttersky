@@ -25,5 +25,20 @@ int main(){
             g.city.seed,wall,ceiling,soft,exit,g.valid,g.finished,g.r.p.x,g.r.p.y,g.r.p.z);
     }
     printf("Full left route %d/%d\n",count,trials);
-    return count==trials?0:1;
+    int ascents=0;
+    for(int k=0;k<trials;k++){
+        Game g;
+        g.restart(k?hash64(k)%100000:homeSeed);
+        float top=span.y+hubOffset(CY,g.city.seed).y;
+        bool stream=false;
+        for(int i=0;i<1060;++i){
+            g.step(shaftRun(g));
+            auto &r=g.r;
+            if(k==0&&i%84==0)printf("shaft %d %.2f %.2f %.2f  %.2f m/s\n",i,r.p.x,r.p.y,r.p.z,r.v.y);
+            stream|=r.boost>0.f;
+            if(stream&&r.grounded&&fabsf(r.p.y-top)<.26f&&g.valid){ascents++;break;}
+        }
+    }
+    printf("Air shaft %d/%d\n",ascents,trials);
+    return count==trials&&ascents==trials?0:1;
 }

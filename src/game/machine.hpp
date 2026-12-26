@@ -59,6 +59,53 @@ struct Hauler {
         V p=local(side*rail(),bed+height,-20.f+center-travel);
         return {p,q,swing==0||swing==1};
     }
+    struct Linkage {V hip,knee,ankle;};
+    Linkage linkage(double sec,int j,float side)const{
+        V ankle=foot(sec,j,side).p+Y*.65f;
+        float lane=(j-.5f*(legs-1))/(legs-1);
+        V socket=at(sec)+X*(side*width()*.78f)-Y*(4.28f+.29f*sinf(j*1.48f))+Z*(lane*length()*1.55f);
+        float L=sqrtf(sq((rise-bed-4.6f)*.5f)+sq(4.5f)+2.3f);
+        V knee=hinge(socket,ankle,X*side+Z*(lane*.52f),L*.91f,L*1.12f);
+        return {socket,knee,ankle};
+    }
+    V connector(double sec)const{
+        float s=progress(sec);
+        return local(9.56f,rise-3.98f,s<.5f?-20.f:-51.f);
+    }
+    float charge(double sec)const{
+        double phase=fmod((sec+delay)/tempo,2.);
+        if(phase<0)phase+=2.;
+        if(phase>1.96)return ease(1.96f,2.038f,float(phase));
+        if(phase<.04)return ease(-.04f,.038f,float(phase));
+        return ease(1.046f,.958f,float(phase));
+    }
+    template<class F> void joints(double t,double prev,F emit)const{
+        float rate=t>prev?1.f/float(t-prev):0;
+        int k=0;
+        for(float side:{-1.f,1.f})for(int j=0;j<legs;j++){
+            auto leg=linkage(t,j,side),was=linkage(prev,j,side);
+            auto arm=[&](V a,V b,V u,V v,float radius){
+                auto item=Solid::cylinder(a,b,radius,Kind::Carrier,u32(hash64(key+200+(++k)))|1u);
+                item.speed=(item.c-(u+v)*.5f)*rate;
+                item.angular=cross(norm(v-u),norm(b-a))*rate;
+                emit(item);
+            };
+            arm(leg.hip,leg.knee,was.hip,was.knee,.902f);
+            arm(leg.knee,leg.ankle,was.knee,was.ankle,.654f);
+            auto pad=Solid(leg.ankle-Y*.218f,{2.4f,.87f,3.08f},{},Kind::Carrier,u32(hash64(key+200+(++k)))|1u);
+            pad.speed=(leg.ankle-was.ankle)*rate;emit(pad);
+        }
+        V station=connector(t);
+        float extension=working(t);
+        if(extension>.006f){
+            V inner=at(t)+V{width()+.17f,-3.98f,0};
+            V plug=lerp(station,inner,extension);
+            auto hose=Solid::cylinder(plug,station,.893f,Kind::Carrier,u32(hash64(key+999))|1u);
+            V prevPlug=lerp(station,at(prev)+V{width()+.17f,-3.98f,0},working(prev));
+            hose.speed=(plug-prevPlug)*(.5f*rate);
+            emit(hose);
+        }
+    }
     template<class F> void solidParts(double t,double prev,F emit)const{
         const V p=at(t);
         V velocity=t>prev?(p-at(prev))/float(t-prev):zero;
@@ -95,11 +142,29 @@ struct Scout {
         float swing=t*1.5f;
         float scan=ease(.23f,.88f,cosf(t));
         float dip=.6f+.4f*sinf(t*4.5f);
-        V center=from+V{4.18f*sinf(swing),3.15f+.69f*sinf(t*2)+dip*.18f,2.6f*cosf(swing)};
-        center.y-=scan*1.2f;
+        V center=from+V{3.57f*sinf(swing),3.76f+.54f*sinf(t*2)+dip*.18f,2.6f*cosf(swing)};
+        center.y-=scan*.72f;
         V gaze=norm(V{cosf(swing),-.061f,-sinf(swing)});
         V reading=norm(V{.37f*cosf(t*3),-1.f,.57f*sinf(t*2)});
         return {center,norm(lerp(gaze,reading,scan),gaze),.21f*sinf(swing)*cosf(.5f*t),scan};
+    }
+    template<class F> void parts(double t,double prev,F emit)const{
+        Pose pose=at(t),was=at(prev);
+        float rate=t>prev?1.f/float(t-prev):0;
+        V velocity=(pose.p-was.p)*rate;
+        Basis frame=Basis::along(pose.dir).turn(pose.dir,pose.tilt);
+        V center=pose.p+frame.y*(.13f*size);
+        Solid body(center,V{.86f,.77f,1.04f}*size,frame,Kind::Carrier,u32(key)|1u);
+        body.speed=velocity;
+        body.angular=cross(was.dir,pose.dir)*rate;
+        emit(body);
+        for(float side:{-1.f,1.f}){
+            V offset=frame.x*(side*.92f*size)-frame.z*(.12f*size);
+            Solid wing(center+offset,V{.67f,.35f,1.01f}*size,frame,Kind::Carrier,
+                u32(hash64(key+(side>0?1:2)))|1u);
+            wing.speed=velocity+cross(body.angular,offset);wing.angular=body.angular;
+            emit(wing);
+        }
     }
     bool activeAt(double t)const{
         return cosf(float(fmod(t*.67+phase,tau)))>.875f;

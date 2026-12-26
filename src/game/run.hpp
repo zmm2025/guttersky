@@ -20,7 +20,7 @@ struct Game {
     Cell checkpoint{};
     float clock=0,resetFlash=0,signal=0,delta=0;
     double time=0,firstTime=0,best=0,haulTime=0;
-    float machinery=0,enginePan=0;
+    float machinery=0,enginePan=0,ventilation=0,fanPan=0;
     int ward=0,visits=0;
     float chamber=0,sense=0;
     bool running=false,finished=false,valid=true;
@@ -92,7 +92,13 @@ struct Game {
         if(r.dropMeter>180.f)reset();
     }
     void listenToFreight(double last){
-        machinery=0;
+        machinery=0;ventilation=0;fanPan=0;
+        for(const Field& fan:city.fields)if(!fan.type){
+            V source=fan.at-r.p;
+            float dist=len(source);
+            float gain=ease(24.f,2.6f,dist);
+            if(gain>ventilation){ventilation=gain;fanPan=dot(r.right(),norm(source));}
+        }
         for(auto &drone:city.scouts){
             if(!drone.activeAt(last)&&drone.activeAt(haulTime)){
                 V source=drone.at(haulTime).p-r.p;
@@ -107,6 +113,11 @@ struct Game {
             float near=ease(72.f,3.f,distance);
             float pan=dot(r.right(),norm(source));
             if(near>machinery){machinery=near;enginePan=pan;}
+            bool wasCoupled=path.working(last)>.86f,nowCoupled=path.working(haulTime)>.86f;
+            if(wasCoupled!=nowCoupled){
+                V connection=source+X*8.f+Y*2.1f;
+                events.emit(nowCoupled?Cue::Couple:Cue::Vent,ease(64.f,3.f,len(connection)),dot(r.right(),norm(connection)));
+            }
             // Opposing tripods touch down together. Sound the far pair once.
             for(float side:{1.f,-1.f}){
                 auto foot=path.foot(haulTime,0,side);

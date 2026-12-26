@@ -35,13 +35,7 @@ struct Foundry {
     }
     void leg(float s,int j){
         auto foot=h.foot(t,j,s);
-        V ankle=foot.p+Y*.65f;
-        float lane=(j-.5f*(h.legs-1))/(h.legs-1);
-        V socket=p+X*(s*a*.78f)-Y*(4.28f+.29f*sinf(j*1.48f))+Z*(lane*b*1.55f);
-        float rise=h.rise-h.bed-4.6f;
-        V pole=X*s+Z*(lane*.52f);
-        float L=sqrtf(sq(rise*.5f)+sq(4.5f)+2.3f);
-        V knee=hinge(socket,ankle,pole,L*.91f,L*1.12f);
+        auto [socket,knee,ankle]=h.linkage(t,j,s);
         V f=norm(ankle-knee);
         if(lod>1){
             m.bar(socket,knee,1.38f,1.51f,Deep);
@@ -111,6 +105,53 @@ struct Foundry {
             m.bar(q,q-Y*.82f+n*.45f,.141f,.36f,Steel);
         }
     }
+    void transfer(){
+        float fraction=h.charge(t);
+        float reach=h.working(t);
+        V tank=p+V{a+.17f,-3.98f,0};
+        V station=h.connector(t);
+        V plug=lerp(station,tank,reach);
+        m.pipe(tank-X*1.14f,tank+X*.15f,1.43f,1.36f,Deep,16);
+        m.pipe(tank+X*.154f,tank+X*.32f,1.13f,1.06f,Steel,16);
+        m.pipe(tank+X*.318f,tank+X*.35f,.78f,.78f,Black,14);
+        m.band(tank+X*.358f,Y,Z,.71f,.092f,fraction>.4f?Coral:Ice,16);
+        if(reach>.005f){
+            V dir=norm(plug-station,-X);
+            m.pipe(station,plug,1.02f,.77f,DarkPlate,14);
+            for(int i=1;i<=6;++i){
+                V q=lerp(station,plug,i/7.f);
+                float radius=1.04f-i*.031f;
+                m.pipe(q-dir*.038f,q+dir*.038f,radius,radius,i==4?Yellow:Steel,12);
+            }
+            m.pipe(plug-dir*.25f,plug,1.046f,1.036f,paint,16);
+        }
+        if(lod==0){
+            for(int i=0;i<12;i++){
+                float t=float(i)*tau/12.f;
+                V normal=Y*cosf(t)+Z*sinf(t);
+                V q=tank+normal*1.15f+X*.34f;
+                m.bar(q,q+normal*.21f,.13f,.126f,reach>.87f?Light:Yellow,1,X);
+            }
+            // The cargo temperature is visible on both flanks and the deck.
+            for(float s:{-1.f,1.f}){
+                V q=p+X*(s*(a+1.25f))-Y*2.08f;
+                for(int i=0;i<11;i++){
+                    V at=q+Z*((i-5)*.54f);
+                    m.box(at,{.15f,.28f,.41f},fraction*11>i?Coral:Deep);
+                }
+            }
+            float mist=4*reach*(1-reach);
+            if(mist>.02f){
+                for(int i=0;i<18;i++){
+                    float k=fmodf(float(fmod(t,12.))*2.8f+i*.441f,1.f);
+                    V d=norm(V{-.32f+sinf(i*3.81f),.7f+k,cosf(i*1.32f)});
+                    V q=plug+d*(1.04f+k*1.74f);
+                    float radius=.109f*mist*(1-k);
+                    m.bar(q,q+d*radius*6,radius,radius,i%3==0?Light:Chalk);
+                }
+            }
+        }
+    }
     void roof(){
         V deck=p+Y*.021f;
         V booth=p+V{1.46f,1.02f,1.96f};
@@ -138,6 +179,9 @@ struct Foundry {
             arrow(m,x,X*k,-Z*k,.72f,Route);
         }
         m.rect(deck+V{-1.74f,0,0},X*1.27f,-Z*2.28f,Slate);
+        V gauge=booth-X*1.27f+Y*.335f;
+        m.rect(gauge,Z*.9f,Y*.226f,Carbon);
+        for(int j=0;j<8;j++)m.rect(gauge-X*.011f+Z*(.204f*(j-3.5f)),Z*.082f,Y*.15f,h.charge(t)*8>j?Coral:Steel);
         int code=int(h.key%89+10);
         for(int i=0;i<2;i++)
             numeral(m,deck+V{-2.32f+1.16f*i,.002f,0},X,-Z,1.5f,i?code%10:code/10,China);
@@ -180,7 +224,7 @@ struct Foundry {
                 m.cable(q+Z*(b*.76f),q-Z*(b*.76f),1.5f+r.range(.5f,4.5f),.22f,Carbon);
             }
         }
-        if(lod<2)roof();
+        if(lod<2){roof();transfer();}
     }
 };
 // Inspection units read seam alignment on their own circuit.

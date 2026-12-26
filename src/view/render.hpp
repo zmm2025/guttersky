@@ -57,7 +57,7 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
     r.stride=prev.stride+delta*f;
     for(auto member:{&Runner::eye,&Runner::h,&Runner::bob,&Runner::twist,&Runner::turnLean,
             &Runner::lean,&Runner::recoil,&Runner::landing,&Runner::reachArm,&Runner::compression,
-            &Runner::airPose,&Runner::fovSpeed,&Runner::runTime,&Runner::clearance})
+            &Runner::airPose,&Runner::vaultPose,&Runner::fovSpeed,&Runner::runTime,&Runner::clearance})
         r.*member=lerp(prev.*member,next.*member,f);
     if(prev.gravity.live||next.gravity.live||prev.up.y<.999f||next.up.y<.999f){
         r.up=norm(lerp(prev.up,next.up,f),next.up);
@@ -68,12 +68,12 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
 }
 inline Lens eyes(const Runner& r,float fov,float motion){
     float sway=sinf(r.stride)*r.runTime*.019f;
-    float bank=(-r.twist*.041f+r.lean*.182f+r.compression*.052f+sway*.62f+ease(0,.41f,r.roll)*.18f)*motion;
+    float bank=(-r.twist*.041f+r.lean*.182f+r.compression*.052f+sway*.62f+(r.reach.high?0.f:r.vaultPose*r.reach.lead*.184f)+ease(0,.41f,r.roll)*.18f)*motion;
     V p=r.p+r.up*std::min(r.clearance-.075f,r.eye+(r.bob+r.recoil)*motion)+r.right()*(sway*motion-.052f*r.lean);
     // Roll the eye forward about the base of the skull as the gaze lowers.
     // Keep it inside the horizontal radius used by the collision capsule.
     p+=r.forward*(.152f*ease(.35f,1.38f,-r.pitch));
-    V dir=rotate(r.facing(),r.right(),(r.recoil*.135f-r.landing*.043f)*motion);
+    V dir=rotate(r.facing(),r.right(),(r.recoil*.135f-r.landing*.043f-.079f*r.vaultPose)*motion);
     V up=rotate(norm(reject(r.up,dir),r.up),dir,bank);
     return {p,dir,up,fov+(r.fovSpeed*8.5f+1.8f*r.landing)*motion};
 }

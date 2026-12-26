@@ -29,13 +29,16 @@ public:
     void moving(V pos,double clock,double last){
         near.erase(near.begin()+staticNear,near.end());
         targets.erase(targets.begin()+staticTargets,targets.end());
+        auto add=[&](Solid piece){
+            if(piece.near(pos,24.f))targets.push_back(piece);
+            if(piece.near(pos,9.f))near.push_back(piece);
+        };
         for(const auto &route:freight){
             if(len2(route.at(clock)-pos)>sq(50.f))continue;
-            route.solidParts(clock,last,[&](Solid piece){
-                if(piece.near(pos,24.f))targets.push_back(piece);
-                if(piece.near(pos,9.f))near.push_back(piece);
-            });
+            route.solidParts(clock,last,add);
+            route.joints(clock,last,add);
         }
+        for(const auto &unit:scouts)unit.parts(clock,last,add);
     }
     void refresh(V pos,bool force=false){
         if(!force && len2(pos-sampled)<sq(4.f))return;

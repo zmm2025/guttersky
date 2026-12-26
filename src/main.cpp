@@ -193,7 +193,8 @@ struct App {
             while(accumulator+1e-8>=tick){
                 Input in=queued;
                 if(cap.test){
-                    if(cap.take=="coil")in=inversion(game);
+                    if(cap.take=="shaft")in=shaftRun(game);
+                    else if(cap.take=="coil")in=inversion(game);
                     else if(cap.take=="freight")in=freightRun(game);
                     else if(cap.take=="down")in={};
                     else {in=rehearsal(game);if(cap.take=="legs")in.lookY=0;}
@@ -206,7 +207,7 @@ struct App {
         }
         if(!photo&&!active&&screen!=Screen::Play)game.haulTime+=dt;
         pose=tween(previous,game.r,sat(float(accumulator/tick)));
-        mixer.update(game.events,game.r,game.ward,screen!=Screen::Play,opts.volume,opts.music,opts.effects,game.chamber,game.machinery,game.enginePan);
+        mixer.update(game.events,game.r,game.ward,screen!=Screen::Play,opts.volume,opts.music,opts.effects,game.chamber,game.machinery,game.enginePan,game.ventilation,game.fanPan);
     }
     Lens vista(){
         if(photo)return view;

@@ -37,11 +37,11 @@ struct Sample {
 struct Mixer {
     static constexpr int hz=48000;
     enum Id:int {Foot=0,Grid=10,Land=20,Glove=23,Skid=25,Air=28,Click=29,
-                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Last=Push+6};
+                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Last=Sole+17};
     std::array<Sample,Last> samples;
     struct Voice { int id=-1;double pos=0;float pitch=1,gain=0,pan=0;float start=0,end=0,fade=0; };
     std::array<Voice,36> voices{};
-    struct Mix {float master=.7f,fx=.85f,music=.62f,rush=0,air=0,yard=0,quiet=1,duct=0,rain=0,speedway=0,depth=0,inside=0,motor=0,side=0;};
+    struct Mix {float master=.7f,fx=.85f,music=.62f,rush=0,air=0,yard=0,quiet=1,duct=0,rain=0,speedway=0,depth=0,inside=0,motor=0,side=0,fan=0,fanSide=0,chain=0;};
     struct Message {Mix mix{};Voice cue{};};
     std::array<Message,256> queue{};
     std::atomic<unsigned> pushed{},popped{};
@@ -52,12 +52,12 @@ struct Mixer {
     std::array<float,20173> echoB{};
     int delayA=0,delayB=0;
     float tailA=0,tailB=0;
-    static constexpr int beds=11;
+    static constexpr int beds=12;
     static inline Mixer* currentDevice=nullptr;
     AudioStream stream{};
     bool enabled=false,loaded=false;
     Rng rnd{8349};
-    int prev[6]={-1,-1,-1,-1,-1,-1};
+    int prev[9]={-1,-1,-1,-1,-1,-1,-1,-1,-1};
     static void callback(void* out,unsigned count){
         if(currentDevice)currentDevice->mix(static_cast<float*>(out),int(count));
     }
@@ -90,9 +90,15 @@ struct Mixer {
         for(int i=0;i<4;i++)samples[Walker+i].load(files,"walker"+std::to_string(i));
         for(int i=0;i<3;i++)samples[Shift+i].load(files,"shift"+std::to_string(i));
         for(int i=0;i<6;i++)samples[Push+i].load(files,"push"+std::to_string(i));
+        samples[Intake].load(files,"intake");
+        samples[Engage].load(files,"engage");
+        samples[Venting].load(files,"vent");
+        samples[Pressure].load(files,"pressure");
+        for(int i=0;i<17;i++)samples[Sole+i].load(files,"sole"+std::to_string(i));
         for(int i=0;i<Last;i++)if(samples[i].frames==0)std::fprintf(stderr,"Audio missing at %d\n",i);
         for(int k=0;k<beds;k++)voices[k].id=Wind+k;
         voices[10].id=Walker+3;
+        voices[11].id=Intake;
         voices[3].pos=samples[Strings].frames*.116;
         voices[7].pos=samples[Undertow].frames*.084;
         voices[4].pos=samples[Pulse].frames*.283;
@@ -128,7 +134,7 @@ struct Mixer {
         else if(pick>=prev[group])pick++;
         return prev[group]=pick;
     }
-    void update(Events& ev,const Runner& r,int district,bool quiet,float volume,float music,float effects,float chamber=0,float machine=0,float direction=0){
+    void update(Events& ev,const Runner& r,int district,bool quiet,float volume,float music,float effects,float chamber=0,float machine=0,float direction=0,float fan=0,float fanSide=0){
         if(!loaded){ev.sounds.clear();return;}
         float speed=r.speed();
         float drive=ease(5.5f,15.75f,speed);
@@ -140,15 +146,24 @@ struct Mixer {
         now.depth=(district==2||district==3||district==5)?1.f:(dot(r.up,Y)<.96f?.78f:0.f);
         now.inside=sat(chamber*.85f+(r.floating?.16f:.04f));
         now.motor=machine;now.side=direction;
+        now.fan=fan;now.fanSide=fanSide;
+        now.chain=sat(r.focus*(.4f+.18f*r.chain));
         send({now,{}});
         for(auto e:ev.sounds){
             float gain=e.amount,pan=e.pan;
-            bool steel=e.surface==Kind::Carrier||e.surface==Kind::Grate||e.surface==Kind::Plate||e.surface==Kind::Wall;
-            int index=(steel?Grid:Foot)+variant(steel?1:0,10);
+            bool steel=e.surface==Kind::Carrier||e.surface==Kind::Grate||e.surface==Kind::Plate||
+                e.surface==Kind::Wall||e.surface==Kind::Vent||e.surface==Kind::Hatch||
+                e.surface==Kind::Rail||e.surface==Kind::Stair||e.surface==Kind::Duct;
+            bool hollow=e.surface==Kind::Tank||e.surface==Kind::Pipe||e.surface==Kind::Power;
+            bool ceramic=e.surface==Kind::Coil||e.surface==Kind::Housing;
+            int index=ceramic?Sole+variant(6,9):hollow?Sole+9+variant(7,8):
+                (steel?Grid:Foot)+variant(steel?1:0,10);
             switch(e.type){
             case Cue::Step:
-                play(index,.34f*gain,rnd.range(.86f,1.015f)+speed*.007f,pan);
-                if(steel)play(Foot+variant(0,10),.12f*gain,rnd.range(.68f,.83f),pan);
+                play(index,(ceramic?.53f:hollow?.61f:steel?.31f:.284f)*gain,
+                    rnd.range(.89f,1.011f)+speed*.006f-(hollow?.24f:0.f),pan);
+                if(steel)play(Sole+9+variant(7,8),.14f*gain,rnd.range(.76f,.96f),pan);
+                if(ceramic)play(Foot+variant(0,10),.073f*gain,rnd.range(1.14f,1.29f),pan);
                 break;
             case Cue::Jump:
                 play(Push+variant(5,6),.58f,rnd.range(.92f,1.12f));
@@ -157,15 +172,17 @@ struct Mixer {
                 break;
             case Cue::Land:play(Land+variant(2,3),.78f*gain,rnd.range(.85f,1.04f)-.105f*gain);break;
             case Cue::Skid:play(Skid+variant(3,3),.61f,rnd.range(.96f,1.21f),-.24f);break;
-            case Cue::Vault:play(Glove+variant(4,2),.4f,rnd.range(.82f,1.04f),-.19f);play(Air,.31f,1.22f);break;
+            case Cue::Vault:play(Push+variant(5,6),.26f,1.1f);play(Air,.31f,1.22f);break;
+            case Cue::Plant:play(Glove+variant(4,2),.48f*gain,rnd.range(.86f,1.14f),pan);break;
             case Cue::Kick:play(Push+variant(5,6),.54f,.94f,pan);play(index,.31f,.86f,pan);play(Air,.53f,1.17f,-pan);break;
             case Cue::Wall:play(index,.48f,.76f,pan*.69f);play(Glove+variant(4,2),.35f,.76f,pan*.62f);break;
-            case Cue::Boost:play(Click+4,.51f,1.24f);break;
+            case Cue::Boost:play(Pressure,.35f,1.15f);break;
             case Cue::Flip:play(Shift+1,.86f,rnd.range(.97f,1.16f));play(Shift+2,.38f,1.28f);break;
             case Cue::Drift:play(Shift,.39f,.81f);break;
-            case Cue::Fail:play(Shift+2,.22f,.82f);break;
+            case Cue::Couple:play(Engage,.71f*gain,rnd.range(.92f,1.02f),pan);break;
+            case Cue::Vent:play(Venting,.58f*gain,rnd.range(.86f,1.06f),pan);break;
             case Cue::Stride:{
-                int k=variant(4,3);
+                int k=variant(8,3);
                 constexpr float start[]={1.802f,1.425f,3.595f};
                 constexpr float end[]={3.45f,4.8f,5.48f};
                 portion(Walker+(k==1),gain*(k==2?.69f:.53f),rnd.range(.84f,1.08f),pan,start[k],end[k],.32f);
@@ -213,7 +230,9 @@ struct Mixer {
         smoothGain(current.depth,dest.depth,.46f);smoothGain(current.duct,dest.duct,6.f);
         smoothGain(current.inside,dest.inside,2.75f);
         smoothGain(current.motor,dest.motor,2.96f);smoothGain(current.side,dest.side,5.5f);
-        float t=current.rush;
+        smoothGain(current.fan,dest.fan,5.2f);smoothGain(current.fanSide,dest.fanSide,6.1f);
+        smoothGain(current.chain,dest.chain,2.46f);
+        float t=sat(current.rush+.19f*current.chain);
         float deep=current.depth,iron=current.speedway;
         float musical=current.music*(1.f-current.duct*.21f);
         float drive=ease(.25f,.90f,t);
@@ -234,6 +253,8 @@ struct Mixer {
         loop(9,iron*(.65f+.19f*drive)*sweep*musical,1);
         loop(10,.32f*current.motor*current.fx,.73f+.035f*sinf(float(elapsed)*.65f));
         voices[10].pan=current.side*.79f;
+        loop(11,.52f*current.fan*current.fx,.89f+.21f*current.fan);
+        voices[11].pan=current.fanSide*.89f;
         for(int k=0;k<int(voices.size());k++){
             auto &voice=voices[k];if(voice.id<0)continue;
             auto &s=samples[voice.id];if(!s.frames)continue;
