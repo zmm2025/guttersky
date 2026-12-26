@@ -105,7 +105,7 @@ public:
     void upload(const Batch &src,bool dynamic=false){
         int total=int(src.data.size())*sizeof(Vertex);
         if(!total){count=0;return;}
-        if(total>capacity){
+        if(total>capacity||(!dynamic&&total<capacity/2)){
             release();
             capacity=dynamic?total+total/2:total;
             vao=rlLoadVertexArray();

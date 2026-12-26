@@ -229,6 +229,14 @@ struct App {
                     }
                     else if(cap.take=="delivery")in=delivery.input(game);
                     else if(cap.take=="freight")in=freightRun(game);
+                    else if(cap.take=="pan"){
+                        // Look behind, check the canopy and return to the street.
+                        float t=game.clock;
+                        auto sweep=[](float t){return pi*ease(.8f,1.11f,t)+pi*ease(3.1f,3.59f,t);};
+                        float phase=fmodf(t,5.f);
+                        in.lookX=sweep(phase+tick)-sweep(phase);
+                        in.lookY=game.r.pitch-.72f*sinf(t*(2*pi/5));
+                    }
                     else if(cap.take=="down")in={};
                     else {in=rehearsal(game);if(cap.take=="legs")in.lookY=0;}
                 }
@@ -281,12 +289,14 @@ struct App {
 inline int run(Capture &cap,Bundle& files){
     App app;
     app.init(files,cap);
-    std::vector<double> timings;
+    std::vector<double> timings,simulation,streaming,drawCalls,presentation;
+    int maxPending=0,gaps=0,tiles=0;
     int frame=0,lastLimit=-1;
     while(!app.quit&&(cap.test?frame<cap.frames:!WindowShouldClose())){
         auto begin=GetTime();
         float dt=cap.test?1.f/cap.fps:std::min(GetFrameTime(),.0833f);
         app.update(cap,dt);
+        auto prepared=cap.bench?GetTime():0.;
         if(!cap.test){
             int limit=IsWindowFocused()?(app.screen==Screen::Play?app.opts.limit:60):15;
             if(limit!=lastLimit){SetTargetFPS(limit);lastLimit=limit;}
@@ -294,8 +304,21 @@ inline int run(Capture &cap,Bundle& files){
         BeginDrawing();ClearBackground(BLACK);
         app.paint(dt);
         if(cap.test)cap.save(frame,app.mixer);
+        auto ready=cap.bench?GetTime():0.;
         EndDrawing();
-        if(cap.test&&frame>=5)timings.push_back((GetTime()-begin)*1000.);
+        if(cap.test&&frame>=5){
+            auto finish=GetTime();
+            timings.push_back((finish-begin)*1000.);
+            if(cap.bench){
+                simulation.push_back((prepared-begin)*1000.);
+                streaming.push_back(app.draw.uploadMs);
+                drawCalls.push_back((ready-prepared)*1000.-app.draw.uploadMs);
+                presentation.push_back((finish-ready)*1000.);
+                maxPending=std::max(maxPending,app.draw.stream.pending);
+                gaps+=app.draw.stream.pending>0;
+                tiles+=app.draw.stream.made;
+            }
+        }
         ++frame;
     }
     if(cap.test){
@@ -303,9 +326,17 @@ inline int run(Capture &cap,Bundle& files){
         std::printf("frames %i, first %.3f, peak %.2f, meshes %d, vertices %d, %.1f %.1f %.1f\n",
             frame,g.firstTime,g.r.best,app.draw.stream.live,app.draw.stream.vertices,g.r.p.x,g.r.p.y,g.r.p.z);
         if(!timings.empty()){
-            std::sort(timings.begin(),timings.end());
-            std::printf("CPU+present p50 %.3f p95 %.3f p99 %.3f ms\n",timings[timings.size()/2],
-                timings[timings.size()*95/100],timings[timings.size()*99/100]);
+            auto report=[](const char* name,std::vector<double>& s){
+                std::sort(s.begin(),s.end());
+                std::printf("%s p50 %.3f p95 %.3f p99 %.3f max %.3f ms\n",name,s[s.size()/2],
+                    s[s.size()*95/100],s[s.size()*99/100],s.back());
+            };
+            if(cap.bench){
+                report("simulation",simulation);report("stream",streaming);
+                report("draw+mix",drawCalls);report("present",presentation);
+                std::printf("%d tiles built, %d frames backlogged, peak %d tiles\n",tiles,gaps,maxPending);
+            }
+            report("CPU+present",timings);
         }
         if(!cap.photo&&cap.take=="run"&&cap.frames>=cap.fps*5&&g.r.path<40)return 7;
     }else{

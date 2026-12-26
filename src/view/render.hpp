@@ -124,11 +124,34 @@ struct Program {
 struct Tile {
     MeshBuffer mesh;
     int lod=4;
-    unsigned touched=0;
+    V center{},half{};
+    void upload(const Batch& batch,int detail){
+        lod=detail;
+        if(batch.data.empty()){mesh.release();return;}
+        V lo=batch.data.front().pos,hi=lo;
+        for(const auto &v:batch.data){
+            V p=v.pos;
+            lo={std::min(p.x,lo.x),std::min(p.y,lo.y),std::min(p.z,lo.z)};
+            hi={std::max(p.x,hi.x),std::max(p.y,hi.y),std::max(p.z,hi.z)};
+        }
+        center=(lo+hi)*.5f;half=(hi-lo)*.5f;
+        mesh.upload(batch);
+    }
+    bool visible(Frame3 pose,V eye,const std::array<V,5>& planes)const{
+        if(!mesh.vertices())return false;
+        V p=pose.point(center)-eye;
+        for(V n:planes){
+            V a=pose.b.local(n);
+            if(dot(p,n)+half.x*fabsf(a.x)+half.y*fabsf(a.y)+half.z*fabsf(a.z)<-.1f)return false;
+        }
+        return true;
+    }
 };
 struct Visible {Tile* tile;Frame3 pose;bool camera;bool cast;};
 struct Stream {
+    struct Need {Cell id;Frame3 pose;float depth;int lod;bool visible,shadow;};
     std::unordered_map<Cell,Tile,Hasher> tiles;
+    std::vector<Need> order;
     std::vector<Visible> draws;
     std::vector<Placed<Site>> fans;
     std::vector<Placed<Hauler>> freight;
@@ -136,19 +159,29 @@ struct Stream {
     std::vector<Placed<LiftCar>> lifts;
     Batch scratch;
     u64 seed=0;
-    unsigned pass=0;
+    Cell focus{};
+    float radius=0;
     int made=0,vertices=0,pending=0,live=0;
     void update(City &city,Lens cam,float aspect,float range,bool prime){
-        pass++;draws.clear();fans.clear();freight.clear();scouts.clear();lifts.clear();
+        draws.clear();fans.clear();freight.clear();scouts.clear();lifts.clear();order.clear();
         if(city.seed!=seed){seed=city.seed;tiles.clear();}
-        struct Need {Cell id;Frame3 pose;float depth;int lod;bool visible,shadow;};
-        std::vector<Need> order;
         Cell mid=Fold::nearest(city.origin,cam.p);
         V x=cam.right(),y=norm(cross(x,cam.dir));
         float v=tanf(cam.fov*rad*.5f),u=v*aspect;
         float wPad=sqrtf(1.f+u*u),hPad=sqrtf(1.f+v*v);
+        std::array<V,5> planes={cam.dir,cam.dir*u+x,cam.dir*u-x,cam.dir*v+y,cam.dir*v-y};
         float nearDetail=std::max(92.f,range*.091f),midDetail=range*.165f;
         int extent=int(ceilf(range/80))+2;
+        // Turning round should not rebuild the other half of the skyline.
+        // Recycle the cache by distance, independently of view direction or FPS.
+        if(focus!=mid||radius!=range){
+            focus=mid;radius=range;
+            std::erase_if(tiles,[&](const auto &p){
+                Cell d=p.first-mid;
+                return std::abs(d.z)>50||std::abs(d.x)>extent+2||
+                    len2(Fold::frame(city.origin,p.first).p-cam.p)>sq(range+295.f);
+            });
+        }
         for(int k=-48;k<=48;k++){
             Cell column{mid.x,0,mid.z+k};
             Frame3 z=Fold::frame(city.origin,column);
@@ -173,7 +206,7 @@ struct Stream {
         int work=0;
         made=vertices=pending=0;
         for(auto &n:order){
-            auto &tile=tiles[n.id];tile.touched=pass;
+            auto &tile=tiles[n.id];
             float limit=tile.lod==0?nearDetail:tile.lod==1?midDetail:range*.31f;
             bool generate=n.lod<tile.lod || (n.lod>tile.lod&&n.depth>limit+21);
             if(generate){
@@ -183,7 +216,7 @@ struct Stream {
                         Architecture arch{scratch,Rng{ch.key},n.lod,ch.district};
                         arch.build(ch);
                         TransitArt{scratch}.tracks(ch.id,city.seed,n.lod);
-                        tile.mesh.upload(scratch);tile.lod=n.lod;
+                        tile.upload(scratch,n.lod);
                     };
                     if(n.lod<2)bake(city.get(n.id));
                     else bake(Fabric(n.id,city.seed,n.lod).make());
@@ -201,10 +234,10 @@ struct Stream {
                     fans.emplace_back(site,n.pose);
                 }
             }
-            draws.push_back({&tile,n.pose,n.visible,n.shadow});
-            if(n.visible)vertices+=tile.mesh.vertices();
+            bool inside=n.visible&&tile.visible(n.pose,cam.p,planes);
+            if(inside||n.shadow)draws.push_back({&tile,n.pose,inside,n.shadow});
+            if(inside)vertices+=tile.mesh.vertices();
         }
-        if(pass%16==0)std::erase_if(tiles,[this](const auto &p){return pass-p.second.touched>95;});
         live=int(tiles.size());
     }
     void draw(Program& prog,bool shadow=false) const{
@@ -217,11 +250,12 @@ struct Renderer {
     Program paint,depth,post,bloom;
     Frame color,shadow,lightA,lightB;
     Stream stream;
-    MeshBuffer live;
+    std::array<MeshBuffer,3> changes;
+    unsigned frame=0;
     Batch dynamic;
     Weather pal=Weather::mood(0);
     float scale=1,detail=1,ink=1;
-    double travel=0;
+    double travel=0,uploadMs=0;
     bool cast=true;
     int shadowSize=2048;
     bool prime=true;
@@ -296,7 +330,9 @@ struct Renderer {
     void render(City &city,Lens camera,float time,float rush,float impact,float power,float dim=0){
         int w=color.t.texture.width,h=color.t.texture.height;
         float range=std::max(915.f,1330.f*detail);
+        double start=GetTime();
         stream.update(city,camera,float(w)/h,range,prime);prime=false;
+        uploadMs=(GetTime()-start)*1000.;
         auto place=[&](Frame3 pose,auto bake){
             size_t first=dynamic.data.size();
             bake();
@@ -326,6 +362,7 @@ struct Renderer {
         Air drift{dynamic,time};
         drift.air(camera.p,city.origin,district(city.origin+sector(camera.p),city.seed),detail);
         for(const Field &f:city.fields)if(len2(f.at-camera.p)<sq(46.f))drift.zone(f,camera.p);
+        auto& live=changes[frame++%changes.size()];
         live.upload(dynamic,true);
         V zenith=Fold::normal(city.origin,camera.p);
         Basis axes={X,zenith,cross(X,zenith)};
