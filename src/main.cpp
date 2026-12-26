@@ -12,6 +12,10 @@ struct Capture {
     std::string take="run",dir=".work/frames";
     int w=1280,h=720,fps=30,frames=225,quality=2;
     u64 seed=homeSeed;
+    Cell address{};
+    V camera{},target{};
+    float elapsed=0;
+    bool photo=false;
     std::ofstream rgba,audio;
     std::vector<float> samples;
     void parse(int argc,char** argv){
@@ -27,6 +31,10 @@ struct Capture {
             else if(arg=="--video")video=true;
             else if(arg=="--width")w=std::clamp(atoi(val()),480,3840);
             else if(arg=="--height")h=std::clamp(atoi(val()),270,2160);
+            else if(arg=="--eye"){camera={float(atof(val())),float(atof(val())),float(atof(val()))};photo=true;}
+            else if(arg=="--to")target={float(atof(val())),float(atof(val())),float(atof(val()))};
+            else if(arg=="--cell")address={atoll(val()),atoll(val()),atoll(val())};
+            else if(arg=="--time")elapsed=float(atof(val()));
             else if(arg=="--seed")seed=strtoull(val(),nullptr,10);
             else if(arg=="--quality")quality=std::clamp(atoi(val()),0,2);
         }
@@ -66,9 +74,17 @@ struct App {
     double accumulator=0;
     Input queued{};
     Runner previous{},pose{};
+    Lens view{};
+    DeliveryRun delivery;
+    StopRun stop;
+    bool photo=false,cursorTest=false;
     void init(Bundle& files,Capture &cap){
+        if(!cap.test){
+            auto epoch=std::chrono::system_clock::now().time_since_epoch();
+            game.haulTime=fmod(std::chrono::duration<double>(epoch).count(),86400.);
+        }
         game.restart(cap.seed);
-        if(!cap.test)loadOptions(opts,game);else opts.quality=cap.quality;
+        if(!cap.test){loadOptions(opts,game);HideCursor();}else opts.quality=cap.quality;
         previous=pose=game.r;
         ui.init(files);draw.init(files);
         mixer.init(files,!cap.test);
@@ -76,11 +92,43 @@ struct App {
             if(cap.take!="title")screen=Screen::Play;
             if(cap.take=="help")screen=Screen::Help;
             if(cap.take=="settings")screen=Screen::Settings;
+            if(cap.take=="pause"){screen=Screen::Pause;active=true;cursorTest=true;}
+            if(cap.take=="fireescape"){
+                atFactory(game);
+                pose=previous=game.r;
+            }
+            if(cap.take=="commute"){
+                game.r.p=Tramway::pose({},0,Tramway::pitch*.5f,game.city.seed).point({0,Tramway::apron+.004f,0});
+                game.r.pitch=.17f;
+                game.haulTime=Tramway::dwell-.81;
+                game.city.refresh(game.r.p,true);
+                pose=previous=game.r;
+            }
+            if(cap.take=="delivery"){
+                atPost(game);
+                pose=previous=game.r;
+            }
+            if(cap.take=="avenue"||cap.take=="overpass"){
+                game.r.p={38.f,-16.f,0};
+                game.r.pitch=.32f;game.city.refresh(game.r.p,true);
+                pose=previous=game.r;
+            }
+            if(cap.take=="down"||cap.take=="legs")game.r.pitch=previous.pitch=pose.pitch=-1.465f;
+            if(cap.photo){
+                photo=true;view={cap.camera,norm(cap.target-cap.camera,-Z),Y,66};
+                game.city.origin=cap.address;game.city.refresh(cap.camera,true);
+                game.ward=district(cap.address+sector(cap.camera),game.city.seed);
+                draw.pal=Weather::mood(game.ward);
+                game.r.p=cap.camera;
+                game.r.forward=norm(reject(view.dir,Y),-Z);
+            }
+            time=cap.elapsed;
+            if(cap.take!="delivery"&&cap.take!="commute")game.haulTime=time;
         }
     }
     void change(Screen next){
         if(screen==next)return;
-        if(screen==Screen::Play)EnableCursor();
+        if(screen==Screen::Play){EnableCursor();HideCursor();}
         screen=next;
         if(next==Screen::Play){
             active=true;
@@ -131,11 +179,16 @@ struct App {
         }
     }
     void inputs(){
-        if(IsKeyPressed(KEY_F11))ToggleBorderlessWindowed();
+        if(IsKeyPressed(KEY_F11)){
+            ToggleBorderlessWindowed();
+            if(screen!=Screen::Play){EnableCursor();HideCursor();}
+            else{DisableCursor();skipMouse=true;}
+        }
         if(screen!=Screen::Play){menuInput();return;}
         if(!IsWindowFocused()||IsKeyPressed(KEY_ESCAPE)){change(Screen::Pause);return;}
         if(IsKeyPressed(KEY_F3))opts.debug=!opts.debug;
-        if(IsKeyPressed(KEY_F1))opts.hints=!opts.hints;
+        if(IsKeyPressed(KEY_F1))opts.hud=!opts.hud;
+        if(IsKeyPressed(KEY_F4))game.race();
         if(IsKeyPressed(KEY_T))game.reset(true);
         if(IsKeyPressed(KEY_R))game.reset();
         if(IsKeyPressed(KEY_F2)){game.restart(10000+hash64(game.city.seed)%90000);draw.prime=true;}
@@ -147,34 +200,56 @@ struct App {
         queued.sideways=float(IsKeyDown(KEY_D))-float(IsKeyDown(KEY_A));
         queued.advance=float(IsKeyDown(KEY_W))-float(IsKeyDown(KEY_S));
         queued.jump|=IsKeyPressed(KEY_SPACE)||GetMouseWheelMove()!=0;
-        queued.flip|=IsKeyPressed(KEY_Q)||IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
-        queued.restore|=IsKeyPressed(KEY_E);
         queued.jumpDown=IsKeyDown(KEY_SPACE);
-        queued.walk=IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT);
+        queued.walk=!opts.autoRun&&!IsKeyDown(KEY_LEFT_SHIFT)&&!IsKeyDown(KEY_RIGHT_SHIFT);
         queued.duck=IsKeyDown(KEY_LEFT_CONTROL)||IsKeyDown(KEY_C)||IsKeyDown(KEY_RIGHT_CONTROL);
     }
     void update(Capture &cap,float dt){
         ui.layout();
         time+=dt;
         if(!cap.test)inputs();
-        if(screen==Screen::Play){
+        if(photo){
+            double prev=game.haulTime;
+            game.haulTime=time;game.clock=time;
+            game.listenToFreight(prev);
+        }else if(screen==Screen::Play){
             accumulator+=dt;
             while(accumulator+1e-8>=tick){
-                auto in=cap.test?(cap.take=="bind"?inversion(game):rehearsal(game)):queued;
+                Input in=queued;
+                if(cap.test){
+                    if(cap.take=="avenue"||cap.take=="overpass"){
+                        in.advance=1;
+                        in.lookY=(game.r.pitch-(.31f+.235f*sinf(float(game.time)*.278f)))*.027f;
+                    }
+                    else if(cap.take=="fireescape")in=stop.input(game);
+                    else if(cap.take=="commute"){
+                        float t=game.clock;
+                        V dir=norm(V{.53f*sinf(t*.37f),.12f+.27f*sinf(t*.6f),-1.f});
+                        in=steer(game.r,dir,dir,0);
+                    }
+                    else if(cap.take=="delivery")in=delivery.input(game);
+                    else if(cap.take=="freight")in=freightRun(game);
+                    else if(cap.take=="down")in={};
+                    else {in=rehearsal(game);if(cap.take=="legs")in.lookY=0;}
+                }
                 previous=game.r;
+                Cell old=game.city.origin;
                 game.step(in);
-                queued.jump=queued.flip=queued.restore=false;
+                if(old!=game.city.origin)previous.rebase(Fold::frame(game.city.origin,old));
+                queued.jump=false;
                 accumulator-=tick;
             }
         }
+        if(!photo&&!active&&screen!=Screen::Play)game.haulTime+=dt;
         pose=tween(previous,game.r,sat(float(accumulator/tick)));
-        mixer.update(game.events,game.r,game.ward,screen!=Screen::Play,opts.volume,opts.music,opts.effects,game.chamber);
+        mixer.update(game.events,game.r,game.ward,screen!=Screen::Play,opts.volume,opts.music,opts.effects,game.chamber,game.machinery,game.enginePan,game.ventilation,game.fanPan,game.transit);
     }
     Lens vista(){
+        if(photo)return view;
         if(!active&&screen!=Screen::Play){
             float a=.097f*time;
-            return {{-3.3f+1.1f*sinf(a),9.5f+1.15f*sinf(a*.72f),-76.9f+cosf(a)*1.5f},
-                norm(V{.53f+.07f*sinf(a*.77f),-.24f+.045f*sinf(a),-1.f}),Y,65};
+            return {{-3.85f+2.1f*sinf(a),9.8f+1.42f*sinf(a*.72f),4.9f+cosf(a)*2.5f},
+                norm(V{-.016f+.05f*sinf(a*.77f),.392f+.07f*sinf(a),-1.f}),Y,67};
         }
         return eyes(pose,opts.fov,opts.motion);
     }
@@ -187,24 +262,20 @@ struct App {
         draw.detail=opts.quality==0?.71f:opts.quality==1?.86f:1.f;
         draw.cast=opts.quality>0;draw.shadowSize=opts.quality==1?1024:2048;
         draw.begin(GetScreenWidth(),GetScreenHeight());
-        if(active||live)Anatomy{draw.dynamic}.draw(r,game.city.near,game.clock,opts.motion);
-        if(!game.finished){
-            V p=offset(-CZ-game.city.origin)+Z*7.2f;
-            for(float side:{-1.f,1.f}){
-                draw.dynamic.box(p+X*side*3.85f+Y*1.3f,{.16f,3.9f,.24f},Carbon);
-                draw.dynamic.box(p+X*side*3.85f+Y*2.f,{.195f,2.35f,.27f},Route);
-                draw.dynamic.box(p+X*side*3.85f+Y*3.34f,{.21f,.28f,.27f},Light);
-            }
-        }
+        draw.travel=photo||!live?game.haulTime:std::max(0.,game.haulTime+accumulator-tick);
+        if(!photo&&(active||live))Anatomy{draw.dynamic}.draw(r,game.city.near,game.clock,opts.motion);
         draw.render(game.city,camera,time,ease(11,23,r.speed())*opts.motion,r.landing*opts.motion,
-            sat(r.boost*2+r.gravity.left*2.f+(r.floating?.28f:0.f)),live?0:screen==Screen::Title?.1f:.4f);
+            sat(r.boost*2+r.gravity.mix*.48f+(r.floating?.28f:0.f)),live?0:screen==Screen::Title?.1f:.4f);
+        if(photo)return;
         switch(screen){
-            case Screen::Play:ui.hud(game,opts,camera,dt);break;
+            case Screen::Play:if(opts.hud||opts.debug)ui.hud(game,opts,camera,dt);break;
             case Screen::Pause:case Screen::Title:ui.menu(screen,selected,active,game.city.seed);break;
             case Screen::Settings:ui.controlsPanel(opts,setting);break;
-            case Screen::Help:ui.controls();break;
+            case Screen::Help:ui.controls(opts);break;
             case Screen::Credits:ui.credits();break;
         }
+        if(cursorTest)ui.pointer({223.f*ui.s,343.f*ui.s});
+        else if(!live&&(IsWindowFocused()||IsCursorOnScreen()))ui.pointer(GetMousePosition());
     }
 };
 inline int run(Capture &cap,Bundle& files){
@@ -236,7 +307,7 @@ inline int run(Capture &cap,Bundle& files){
             std::printf("CPU+present p50 %.3f p95 %.3f p99 %.3f ms\n",timings[timings.size()/2],
                 timings[timings.size()*95/100],timings[timings.size()*99/100]);
         }
-        if(cap.take=="run"&&cap.frames>=cap.fps*7&&!g.finished)return 7;
+        if(!cap.photo&&cap.take=="run"&&cap.frames>=cap.fps*5&&g.r.path<40)return 7;
     }else{
         EnableCursor();saveOptions(app.opts,app.game);
     }
@@ -251,9 +322,9 @@ int main(int argc,char** argv){
     if(!files.open(executablePath(argv[0]))){std::fprintf(stderr,"Missing embedded game data.\n");return 2;}
     if(cap.check){
         Game g;g.restart(cap.seed);
-        for(int i=0;i<840;i++)g.step(rehearsal(g));
-        printf("Files %i, crossing %.3f, position %.1f, %.1f, %.1f\n",files.count(),g.firstTime,g.r.p.x,g.r.p.y,g.r.p.z);
-        return g.finished&&files.count()>37?0:4;
+        for(int i=0;i<556;i++)g.step(rehearsal(g));
+        printf("Files %i, distance %.3f, position %.1f, %.1f, %.1f\n",files.count(),g.r.path,g.r.p.x,g.r.p.y,g.r.p.z);
+        return g.r.path>43&&g.city.origin.z==-1&&files.count()>37?0:4;
     }
     SetTraceLogLevel(LOG_WARNING);
     SetConfigFlags(cap.test?(FLAG_WINDOW_HIDDEN|FLAG_WINDOW_UNFOCUSED|FLAG_WINDOW_ALWAYS_RUN):

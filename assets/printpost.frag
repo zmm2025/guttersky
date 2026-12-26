@@ -11,6 +11,23 @@ uniform float impact;
 uniform float power;
 uniform float menuFade;
 uniform float intensity;
+uniform float enhanced;
+uniform sampler2D lightHaze;
+uniform vec3 frameX;
+uniform vec3 frameY;
+uniform vec3 frameZ;
+uniform vec3 sky;
+uniform vec3 keyLight;
+uniform float viewTan;
+float sampleZ(vec2 p){return .052/(1.0000313-texture(depths,p).r);}
+float horizon(float dz,float size){
+    return clamp(dz/(size+abs(dz)),-1.,1.)*(1.-smoothstep(size*2.5,size*12.,abs(dz)));
+}
+float occlusion(vec2 p,float z,vec2 stepVec,float size){
+    float a=horizon(z-sampleZ(p+stepVec),size);
+    float b=horizon(z-sampleZ(p-stepVec),size);
+    return max(0.,a+b-.065);
+}
 float grain(vec2 p){
     return fract(52.982*fract(.06711056*p.x+.00583715*p.y));
 }
@@ -23,12 +40,28 @@ void main(){
     vec2 drift=(n-.5)*vec2(dx.x,dy.y)*.52;
     vec3 base=texture(texture0,p).rgb;
     float d=texture(depths,p).r;
-    float z=.052/(1.000104-d);
+    float z=.052/(1.0000313-d);
     vec4 other=vec4(texture(depths,p+dx+drift).r,texture(depths,p-dx+drift).r,
                    texture(depths,p+dy+drift).r,texture(depths,p-dy+drift).r);
     vec4 gap=clamp((vec4(d)-other)/max(.000002,1.-d),vec4(-1.),vec4(1.));
     float edge=max(abs(gap.x+gap.y),abs(gap.z+gap.w));
     float ink=smoothstep(.022,.118,edge)*(1.-smoothstep(28.,155.,z));
+    if(enhanced>.5&&z<60.){
+        float texel=2.*viewTan*z/viewport.y;
+        float radius=clamp(.26/texel,2.,15.);
+        float size=radius*texel;
+        vec2 stepVec=vec2(dx.x,dy.y)*radius;
+        float shade=occlusion(p,z,vec2(stepVec.x,0),size)+occlusion(p,z,vec2(0,stepVec.y),size);
+        shade+=occlusion(p,z,stepVec*.38,size*.53)+occlusion(p,z,vec2(-1.,1.)*stepVec*.38,size*.53);
+        base*=1.-min(.46,shade*.162)*(1.-smoothstep(24.,60.,z));
+    }
+    if(z>1100.){
+        vec3 eyeRay=normalize(frameZ+viewTan*(frameX*q.x*viewport.x/viewport.y+frameY*q.y));
+        vec3 star=normalize(vec3(.58,.175,-.38));
+        vec3 skyTone=mix(sky,keyLight,.46*pow(max(.0,dot(eyeRay,star)),6.));
+        skyTone*=1.-.35*smoothstep(.06,.98,abs(eyeRay.y));
+        base=mix(base,skyTone,smoothstep(1100.,1500.,z));
+    }
     float l=dot(base,vec3(.26,.65,.09));
     if(intensity>.1){
         // A sparse screen print in the middle ink values. Keep the sky quiet.
@@ -38,15 +71,21 @@ void main(){
         float toner=smoothstep(.1,.28,l)*(1.-smoothstep(.51,.77,l))*(1.-smoothstep(32.,117.,z));
         float dotMask=1.-smoothstep(.16,.34,dots);
         float hatch=smoothstep(.83,1.,sin((rot.x-rot.y)*3.14+n*.27));
-        base-=(dotMask*.078+hatch*.036)*toner*intensity;
+        float chip=dotMask*(.082+.044*smoothstep(.11,.48,1.-l));
+        base-=(chip+hatch*.026)*toner*intensity;
         base=mix(base,vec3(.016,.027,.061),ink*.88*intensity);
         float offset=1.12+corner*(.18+4.*rush+4.*impact);
         float red=texture(texture0,p+dx*offset).r;
         base.r=mix(base.r,red,(.13+.26*rush)*intensity);
-        base+=(n-.5)*.033*intensity;
+        base+=(n-.5)*.022*intensity;
     }
+    if(enhanced>.5){
+        vec3 glow=texture(lightHaze,p).rgb;
+        base+=glow*.55*(1.-min(vec3(1.),base));
+    }
+    base=(base-.28)*1.047+.28;
     float t=smoothstep(.34,1.65,corner);
-    base*=1.-.158*t;
+    base*=1.-.142*t;
     if(rush>.02){
         float a=atan(q.y,q.x);
         float tseg=floor(time*13.);

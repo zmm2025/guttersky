@@ -26,17 +26,20 @@ inline void adjust(Options &o,int index,int d){
     case 6:step(o.ink,.05f);break;
     case 7:o.quality=std::clamp(o.quality+d,0,2);break;
     case 8:if(d)o.invert=!o.invert;break;
-    case 9:if(d)o.hints=!o.hints;break;
+    case 9:if(d)o.autoRun=!o.autoRun;break;
     }
 }
 inline void loadOptions(Options &opts,Game& game){
     std::ifstream in(settingsPath());
-    Options o;u64 seed;double pb;
+    Options o;u64 seed;double pb;bool previousHints;
     if(in>>o.sensitivity>>o.fov>>o.motion>>o.volume>>o.music>>o.effects>>o.ink>>
-            o.quality>>o.invert>>o.hints>>seed>>pb){
+            o.quality>>o.invert>>previousHints>>seed>>pb){
         for(int i=0;i<8;i++)adjust(o,i,0);
+        bool automatic,hud;
+        if(in>>automatic>>hud){o.autoRun=automatic;o.hud=hud;}
         opts=o;game.restart(seed);
-        game.best=std::clamp(pb,0.,86400.);
+        int course=0;
+        if(in>>course&&course==3)game.best=std::clamp(pb,0.,86400.);
     }
 }
 inline void saveOptions(Options o,const Game& g){
@@ -44,6 +47,6 @@ inline void saveOptions(Options o,const Game& g){
     std::error_code e;fs::create_directories(path.parent_path(),e);if(e)return;
     std::ofstream file(path);
     if(file)file<<std::setprecision(9)<<o.sensitivity<<" "<<o.fov<<" "<<o.motion<<" "<<o.volume<<" "<<o.music
-        <<" "<<o.effects<<" "<<o.ink<<" "<<o.quality<<" "<<o.invert<<" "<<o.hints<<" "<<g.city.seed<<" "<<g.best<<"\n";
+        <<" "<<o.effects<<" "<<o.ink<<" "<<o.quality<<" "<<o.invert<<" "<<true<<" "<<g.city.seed<<" "<<g.best<<" "<<o.autoRun<<" "<<o.hud<<" 3\n";
 }
 } // namespace gs

@@ -1,6 +1,5 @@
 #include "game/run.hpp"
 #include <cstdio>
-
 using namespace gs;
 int failed=0;
 void expect(bool ok,const char* msg){
@@ -8,57 +7,60 @@ void expect(bool ok,const char* msg){
     failed+=!ok;
 }
 int main(){
-    const std::vector<Solid> room{
-        {{0,-.55f,0},{50,1.1f,50}},
-        {{0,8.55f,0},{50,1.1f,50}},
-        {{7.5f,4.f,0},{1,12,50}},
-        {{-7.5f,4.f,0},{1,12,50}}
-    };
-    Runner r;r.p={0,.005f,0};r.forward=X;r.pitch=0;
     Events ev;
-    r.tick(room,{},Input{.flip=true},ev);
-    expect(dot(r.up,-X)>.999f&&dot(r.forward,Y)>.996f,"Bind to right wall");
-    expect(dot(r.gravity.view(r.up),Y)>.992f,"View remains continuous on entry");
-    for(int i=0;i<100;i++)r.tick(room,{},Input{},ev);
-    expect(r.grounded&&fabsf(r.p.x-7)<.005f,"Stand on wall");
-    for(int i=0;i<45;i++)r.tick(room,{},Input{.advance=1},ev);
-    expect(r.p.y>2.1f&&r.grounded,"Run vertically in new frame");
-    r.tick(room,{},Input{.flip=true},ev);
-    expect(dot(r.up,-Y)>.99f,"Bind to ceiling");
-    for(int i=0;i<170;i++)r.tick(room,{},Input{},ev);
-    expect(r.grounded&&fabsf(r.p.y-8.f)<.005f,"Standing upside-down");
-    r.tick(room,{},Input{.jump=true},ev);
-    expect(r.v.y<-8.f,"Ceiling jump launches down");
-    for(int i=0;i<126;i++)r.tick(room,{},Input{},ev);
-    expect(r.grounded&&fabsf(r.p.y-8.f)<.005f,"Land back on ceiling");
-    r.tick(room,{},Input{.restore=true},ev);
-    expect(dot(r.up,Y)>.99f,"Return to natural gravity");
-    for(int i=0;i<140;i++)r.tick(room,{},Input{},ev);
-    expect(r.grounded&&fabsf(r.p.y)<.005f,"Land after restoration");
-    r=Runner{};r.pitch=1.42f;
-    r.tick(room,{},Input{.flip=true},ev);
-    expect(dot(r.up,-Y)>.999f,"Direct 180-degree bind");
-    Rng rand{83713}; bool stable=true;
-    for(int i=0;i<19000;i++){
-        Input cmd{rand.range(-.8f,.8f),rand.range(-.23f,1.f),rand.range(-.09f,.09f),rand.range(-.075f,.075f)};
-        cmd.jump=rand.chance(.018f);cmd.flip=rand.chance(.022f);cmd.restore=rand.chance(.005f);
-        if(fabsf(r.p.z)>19.f)r.p.z=0;
-        r.tick(room,{},cmd,ev);
-        stable&=fabsf(dot(r.up,r.forward))<.001f&&fabsf(len(r.up)-1)<.001f&&len(r.p)<33;
-        stable&=clear(r.p,r.up,r.h,radius,room,.02f);
-    }
-    expect(stable,"Stress rotating contacts in a closed shaft");
-    float apex[2]={};
-    for(int k=0;k<2;k++){
-        r=Runner{};r.p={0,0,0};
-        std::vector<Field> fields;
-        if(k)fields.push_back({{},8,10,1});
-        for(int i=0;i<182;i++){
-            r.tick(room,fields,Input{.jump=i==0},ev);
-            apex[k]=std::max(r.p.y,apex[k]);
+    int total=0,ok=0;
+    float largest=0,minCos=1,peak=0;
+    for(int id=0;id<Fold::repeat;id++)for(float side:{-1.f,1.f})for(int sign:{1,-1})for(bool walk:{true,false}){
+        Game g;g.restart(homeSeed);
+        Cell origin={0,0,-id};
+        g.city.reset(homeSeed,origin);
+        Runner &r=g.r;
+        int front=sign;
+        float z=sign*(Fold::side(origin,sign,-16.f)-4.87f);
+        r.p={40+side*2.f,-13,z};
+        g.city.refresh(r.p,true);
+        r.up=Fold::normal(origin,r.p);
+        auto under=ray(r.p,-Y,6,g.city.near);
+        if(!under){total++;continue;}
+        r.p=under.point+Y*.001f;
+        r.floorN=under.normal;
+        r.forward=norm(reject(Z*sign,r.up));
+        r.v=norm(reject(Z*sign,r.floorN))*(walk?6.21f:11.9f);
+        bool flight=false,landed=false,midair=false;
+        V external=g.reference().b*r.up;
+        for(int i=0;i<262;i++){
+            Input control;
+            control.walk=walk;control.advance=1;
+            control.jump=i==(walk?53:22);
+            Cell c=g.city.origin;
+            V was=r.p;
+            g.step(control);
+            V up=g.reference().b*r.up;
+            flight|=!r.grounded;
+            if(c.z!=g.city.origin.z&&flight&&!r.grounded)midair=true;
+            if(flight&&r.grounded)landed=true;
+            minCos=std::min(minCos,dot(external,up));external=up;
+            peak=std::max(peak,r.speed());
+            largest=std::max(largest,len(Fold::frame(c,g.city.origin).point(r.p)-was));
         }
+        bool match=g.city.origin==origin+Cell{side>0?1:0,0,front}&&g.valid&&flight&&midair&&landed&&r.grounded;
+        if(!match&&total-ok<4)printf("miss %d dir%d walk%d flight%d mid%d landed%d pos %.2f %.2f %.2f\n",id,sign,walk,flight,midair,landed,r.p.x,r.p.y,r.p.z);
+        ok+=match;total++;
     }
-    printf("Jump peaks %.2f m and %.2f m\n",apex[0],apex[1]);
-    expect(apex[1]>apex[0]*2,"Low gravity extends the jump");
-    return failed>0;
+    printf("Jumps through street seams %d/%d, largest step %.5f, tilt %.4f degrees, top %.3f\n",ok,total,largest,acosf(minCos)/rad,peak);
+    expect(ok==total,"Both directions, walking and sprinting through a full folded district");
+    expect(minCos>.9999f&&largest<.17f&&peak<13.f,"No placement discontinuity or unearned velocity at a boundary");
+    Runner r;r.p={0,.001f,0};
+    std::vector<Solid> pad{{{0,-.4f,0},{8,.8f,8}}};
+    std::vector<Field> air{{{},2.6f,44,0}};
+    for(int i=0;i<120;i++)r.tick(pad,air,{},ev);
+    expect(r.grounded&&r.v.y<.01f,"You can walk across a fan without being flung upwards");
+    r.tick(pad,air,Input{.jump=true},ev);
+    expect(r.v.y>9.f&&r.v.y<9.6f,"Draft begins at a normal takeoff speed");
+    for(int i=0;i<329;i++)r.tick(pad,air,{},ev);
+    expect(r.p.y>43&&r.v.y<19.f,"Air stream can lift a runner to the upper ward");
+    air[0].type=1;r=Runner{};r.p=zero;
+    for(int i=0;i<94;i++)r.tick(pad,air,Input{.jump=i==0},ev);
+    expect(r.floating&&r.p.y>3.5f,"Reduced gravity in a field");
+    return failed;
 }

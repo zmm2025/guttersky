@@ -1,28 +1,28 @@
-#include "game/practice.hpp"
+#include "game/run.hpp"
 #include <cstdio>
 using namespace gs;
 int main(){
-    int count=0;
-    for(int k=0;k<80;k++){
-        Game g;
-        g.restart(k?hash64(k)%100000:homeSeed);
-        bool wall=false,ceiling=false,soft=false,loft=false;
-        for(int i=0;i<1280;i++){
-            Runner& r=g.r;
-            auto in=inversion(g);
-            g.step(in);
-            if(k==0&&(in.flip||in.restore||in.jump||!(i%36)))
-                printf("%4d  p %6.2f %6.2f %6.2f   u %2.1f %2.1f %2.1f   %.2f  %s %s\n",i,r.p.x,r.p.y,r.p.z,r.up.x,r.up.y,r.up.z,r.gravity.range,label(r.action),in.flip?"BIND":in.restore?"UP":"");
-            wall|=r.grounded&&r.up.x>.98f;
-            ceiling|=r.grounded&&r.up.y<-.98f;
-            soft|=r.roll>0;
-            loft|=r.floating&&r.v.y>6&&r.jumpAge<.2f;
-            if(g.finished)break;
+    int success=0,vaults=0,times=0,push=0;
+    bool clear=true;
+    for(int i=0;i<41;i++){
+        Game g;g.restart(homeSeed);
+        bool vault=false,land=false,flow=false;
+        float in=0,min=55,peak=0;
+        for(int j=0;j<350;j++){
+            Input move;move.advance=1;move.jump=j==128+i;move.jumpDown=move.jump;
+            if(move.jump)in=-g.r.p.z;
+            auto prev=g.r.speed();
+            g.step(move);
+            if(j>119)min=std::min(min,g.r.speed());
+            peak=std::max(peak,g.r.speed());
+            clear &= j<=124||g.r.speed()-prev<.16f;
+            vault|=g.r.action==Action::Vault;
+            flow|=g.r.focus>.8f;
+            if(g.r.grounded&&g.r.p.z<-16.f&&g.r.p.y> -1.19f&&g.r.p.y<-.85f)land=true;
         }
-        if(wall&&ceiling&&soft&&loft&&g.valid&&g.finished)count++;
-        else printf("seed %llu wall%d ceiling%d soft%d loft%d valid%d finish%d xyz %.1f %.1f %.1f\n",
-            g.city.seed,wall,ceiling,soft,loft,g.valid,g.finished,g.r.p.x,g.r.p.y,g.r.p.z);
+        success+=land;vaults+=vault;times++;push+=flow;
+        if(!land||i%5==0)printf("%.2f %d %d  %.2f %.2f  %.2f %.2f\n",11.49f-in,(int)land,(int)vault,min,peak,g.r.p.y,g.r.p.z);
     }
-    printf("Full left route %d/80\n",count);
-    return count==80?0:1;
+    printf("Trials %d clear %d vault %d reward %d steady %d\n",times,success,vaults,push,clear);
+    return !(times==success&&vaults>=25&&push>=7&&clear);
 }

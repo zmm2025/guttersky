@@ -1,0 +1,150 @@
+#pragma once
+#include "machine.hpp"
+#include "lift.hpp"
+#include "fold.hpp"
+#include "roads.hpp"
+
+namespace gs {
+constexpr u64 homeSeed=73031;
+enum Mark : unsigned {
+    Plain=0, Lane=1, Climb=2, Under=4, Lip=8, Rail=16, Station=32, Side=64,
+    Spine=128, Reverse=256, Viaduct=512, Pylon=1024, Drum=2048, Block=4096, Dock=8192,
+    Track=16384, Shop=32768, Bay=65536, Steam=131072, Overlook=262144, Flue=524288,
+    Lift=1048576, Intake=2097152, Band=4194304, Laundry=8388608,
+    Shelter=16777216, Circulation=33554432, Branch=67108864, Courtyard=134217728,
+    Avenue=268435456, Main=536870912, Roof=1073741824, Relief=2147483648u
+};
+struct Field { V at; float radius, height; unsigned type; V axis=Y; };
+enum class Monument:unsigned { Turbine };
+struct Site {Monument type;V at;Basis frame;float size;u64 key;};
+struct Line { V a,b;float sag,width; };
+struct Chunk {
+    Cell id{};
+    u64 key{};
+    std::vector<Solid> shapes;
+    std::vector<Field> fields;
+    std::vector<LiftCar> lifts;
+    std::vector<Site> sites;
+    std::vector<Road> roads;
+    std::vector<Line> cables;
+    bool activeFreight=false;
+    bool hasScout=false;
+    Hauler route{};
+    V hub{};
+    int district{};
+};
+inline int district(Cell c,u64 seed){
+    auto q=[](i64 a,int n){return (a+(a<0?1-n:0))/n;};
+    Cell ward{q(c.x+1,3),q(c.y,2),q(c.z+1,3)};
+    if(ward==Cell{})return 0;
+    if(c==-CZ-CZ||c==-CZ-CZ-CZ)return 2;
+    if(c==CX+CX)return 4;
+    if(c==-CY)return 3;
+    if(c==CY+CY)return 5;
+    return 1+int(hashCell(ward,seed)%5);
+}
+constexpr const char *wardName[]={"Intake Nine","Lacquer Works","Cold Exchange","Rain Archive","Kiln District","Night Ferry"};
+struct Planner {
+    u64 seed;
+    Chunk ch;
+    Rng rng;
+    Planner(Cell c,u64 k):seed(k),rng{hashCell(c,k+8)}{
+        ch.id=c;ch.key=hashCell(c,k);ch.district=district(c,k);
+    }
+    void box(V p,V size,Kind kind=Kind::Concrete,unsigned flags=0,Basis b={}){
+        ch.shapes.emplace_back(p,size,b,kind,flags);
+    }
+    void bar(V a,V b,float w,float h,Kind k=Kind::Support,unsigned flags=0,V up=Y){
+        box((a+b)*.5f,{w,h,len(b-a)},k,flags,Basis::along(b-a,up));
+    }
+    void tube(V a,V b,float r,Kind k=Kind::Pipe,unsigned flags=0){
+        ch.shapes.push_back(Solid::cylinder(a,b,r,k,flags));
+    }
+    void conduit(std::initializer_list<V> nodes,float r){
+        if(nodes.size()<2)return;
+        const V *p=nodes.begin();
+        V last=p[0];
+        auto segment=[&](V a,V b,unsigned tags){
+            if(len2(b-a)>.001f)tube(a,b,r,Kind::Pipe,Steam|tags);
+        };
+        for(size_t j=1;j+1<nodes.size();j++){
+            V incoming=p[j]-p[j-1],outgoing=p[j+1]-p[j];
+            float bend=std::min({r*2.28f,len(incoming)*.46f,len(outgoing)*.46f});
+            V start=p[j]-norm(incoming)*bend,end=p[j]+norm(outgoing)*bend;
+            segment(last,start,0);
+            V prev=start;
+            for(int k=1;k<=6;k++){
+                float f=k/6.f;
+                V q=lerp(lerp(start,p[j],f),lerp(p[j],end,f),f);
+                V d=norm(q-prev);
+                segment(prev-d*r*.145f,q+d*r*.145f,Branch);
+                prev=q;
+            }
+            last=end;
+        }
+        segment(last,p[nodes.size()-1],0);
+    }
+    void plank(V a,V b,float width,float depth,Kind kind=Kind::Plate,unsigned flags=Lane){
+        V d=b-a;Basis base=Basis::along(d);
+        box((a+b)*.5f-base.y*(depth*.5f),{width,depth,len(d)+.018f},kind,flags,base);
+    }
+    void sweep(V a,V b,V c,V d,float w,float h,unsigned flags=0,float bank=0,int steps=12,Kind kind=Kind::Bend){
+        ch.roads.push_back(Road::curved(a,b,c,d,w,h,kind,flags,steps,bank));
+    }
+    void volume(float x0,float x1,float z0,float z1,float base,float roof,Kind use,unsigned key=0,V face=Z){
+        V p={(x0+x1)*.5f,(base+roof)*.5f,(z0+z1)*.5f};
+        float w=fabsf(x0-x1),d=fabsf(z0-z1);
+        if(fabsf(face.x)>.5f)std::swap(w,d);
+        box(p,{w,roof-base,d},use,key,Basis::along(face));
+    }
+    void unit(V base,V size,Kind use,unsigned key=0,V face=Z){
+        box(base+Y*(size.y*.5f),size,use,key,Basis::along(face));
+    }
+    void column(float x,float z,float start,float finish,float w,float d,unsigned flags=0){
+        box({x,(start+finish)*.5f,z},{w,finish-start,d},Kind::Support,flags);
+    }
+    void pier(float x,float z,float base,float roof,float w,float d){
+        column(x,z,base,roof,w,d,Pylon);
+        box({x,roof-.54f,z},{w+1.52f,1.04f,d+.93f},Kind::Support,Bay);
+    }
+    void steps(V a,V b,float w,int count=0){
+        float rise=b.y-a.y;
+        if(count<=0)count=std::max(2,int(ceilf(rise/.21f)));
+        V bias=Y*(.5f*rise/count);
+        V d=b-a;
+        Basis base=Basis::along(d);
+        box((a+b)*.5f+bias-base.y*.32f,{w,.64f,len(d)},Kind::Stair,Circulation|unsigned(count),base);
+    }
+    void railing(V a,V b,float h=1.03f,unsigned flags=0){
+        V v=norm(b-a);
+        int n=std::max(1,int(ceilf(len(b-a)/3.1f)));
+        bar(a+Y*h-v*.06f,b+Y*h+v*.06f,.105f,.115f,Kind::Rail,flags);
+        bar(a+Y*(.43f*h),b+Y*(.43f*h),.067f,.065f,Kind::Rail,flags|Under);
+        for(int i=0;i<=n;i++){
+            V p=lerp(a,b,float(i)/n);
+            unit(p,{.106f,h,.112f},Kind::Rail,flags|Pylon);
+        }
+    }
+    void serviceLine(V a,V b,float sag,float width=.054f){
+        V p=a;
+        // A line is only routed between sockets with an unobstructed span.
+        // The same catenary samples feed the renderer.
+        for(int i=1;i<=16;i++){
+            float t=i/16.f;
+            V q=lerp(a,b,t)-Y*(4*sag*t*(1-t));
+            V dir=norm(q-p);
+            if(ray(p,dir,len(q-p),ch.shapes))return;
+            p=q;
+        }
+        ch.cables.push_back({a,b,sag,width});
+    }
+    void turbine(V p,V axis,float radius){
+        ch.sites.push_back({Monument::Turbine,p,Basis::along(axis),radius,hash64(ch.key+ch.sites.size())});
+        tube(p-axis*(radius*.24f),p+axis*(radius*.278f),radius*1.07f,Kind::Power,Intake);
+    }
+    void blower(V p,float radius,float h){
+        ch.fields.push_back({p,radius,h,0});
+        tube(p-Y*2.2f,p,radius,Kind::Vent,Lift);
+    }
+};
+} // namespace gs

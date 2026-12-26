@@ -6,9 +6,12 @@ constexpr float tick=1.f/120.f;
 constexpr float height=1.8f, crouched=.96f, radius=.31f;
 struct Input {
     float sideways=0,advance=0,lookX=0,lookY=0;
-    bool jump=false,jumpDown=false,duck=false,walk=false,use=false,flip=false,restore=false;
+    bool jump=false,jumpDown=false,duck=false,walk=false,use=false;
 };
-enum class Cue:u8 { Step,Jump,Land,Skid,Vault,Kick,Wall,Boost,Reset,Check,Finish,Select,Flip,Fail,Stride,Pass,Drift };
+enum class Cue:u8 { Step,Jump,Land,Skid,Vault,Kick,Wall,Boost,Reset,Check,Finish,Select,Flip,Plant,Stride,Pass,Drift,Servo,Couple,Vent,Arrival,Departure,Brake,Depart };
+struct TransitSound {
+    float lift=0,liftPan=0,train=0,trainPan=0,pitch=1;
+};
 struct SoundEvent {Cue type;float amount,pan;Kind surface;};
 struct Events {
     std::vector<SoundEvent> sounds;
@@ -16,52 +19,75 @@ struct Events {
         if(sounds.size()<32)sounds.push_back({type,amount,pan,surface});
     }
 };
-enum class Action { Idle,Run,Walk,Jump,Fall,Slide,Duck,Wall,Vault,Mantle,AirKick,Roll,Updraft,Float };
+enum class Action { Idle,Run,Walk,Jump,Fall,Slide,Duck,Wall,Vault,Mantle,Roll,Updraft,Float };
 inline const char* label(Action a){
-    constexpr const char* names[]={"Still","Run","Walk","Jump","Freefall","Slide","Duck","Wall run","Vault","Climb","Air step","Roll","Updraft","Low gravity"};
+    constexpr const char* names[]={"Still","Run","Walk","Jump","Freefall","Slide","Duck","Wall run","Vault","Climb","Roll","Updraft","Low gravity"};
     return names[int(a)];
 }
 struct Reach {
     float left=0, duration=1, rise=0, carry=0;
     V from{},to{},hand{},dir{};
     bool high=false;
+    u32 carrier=0;
+    float lead=-1;
+    bool planted=false;
     float phase()const{return sat(1.f-left/duration);}
 };
-struct Gravity {
-    V axis=X;
-    float turn=0,left=0,duration=.4f,denied=0;
-    float range=0;
-    V aim{},surface{},eyeOffset{};
-    float remaining()const{return turn*smooth(sat(left/duration));}
-    V view(V v)const{return left>0?rotate(v,axis,-remaining()):v;}
-    float blend()const{return smooth(sat(left/duration));}
+struct Gravity {float mix=0;};
+struct Footprint {
+    V at{},normal=Y;
+    u32 carrier=0;
+    float weight=0;
+    bool fixed=false;
 };
 struct Runner {
     Gravity gravity;
+    std::array<Footprint,2> soles{};
+    V gait=-Z;
+    float footPhase(float side)const{return fmodf(stride+(side>0?0.f:pi),tau)/tau;}
+    float plantReach()const{return .209f+.165f*ease(1.4f,10.6f,speed());}
+    u32 carrier=0;
+    V supportVelocity{};
     V p{0,.01f,3},v{},up=Y,forward=-Z,floorN=Y,wallN{},wallPoint{},lastWall{};
     float pitch=-.064f,h=height;
-    bool grounded=true,wall=false,slide=false,airStep=true,floating=false;
+    bool grounded=true,wall=false,slide=false,floating=false;
     Action action=Action::Idle;
     Kind groundKind=Kind::Floor;
     float coyote=.1f,buffer=0,airTime=0,hang=0,wallTime=0,wallLock=0,wallGrace=0;
-    float slideLock=0,slideTime=0,roll=0,boost=0,boostLock=0,plant=0,landing=0,runTime=0;
+    float slideLock=0,slideTime=0,roll=0,boost=0,plant=0,landing=0,runTime=0;
     float stride=0,stepMeter=0,eye=1.625f,bob=0,lean=0,airPose=0,reachArm=0,compression=0;
     float recoil=0,recoilV=0,turnLean=0,strike=0,twist=0,fovSpeed=0,dropMeter=0;
-    float wallSide=0,jumpAge=8,airKickAge=8,clearance=height;
+    float wallSide=0,jumpAge=8,clearance=height;
+    float drive=0,focus=0,underFor=0,vaultPose=0;
+    bool passedGate=false;
+    int chain=0;
+    enum class Link {None,Edge,Slide,Vault,Roll,Kick};
+    Link link=Link::None;
+    void reward(Link move,float gain){
+        if(speed()<5.5f||focus>.84f)return;
+        chain=focus>.01f?chain+1:1;
+        link=move;
+        focus=1.f;
+        drive=std::min(2.12f,drive+gain*(1.f+.034f*std::min(5,chain-1)));
+    }
     float best=0;
     double path=0;
     Reach reach;
     V right() const{return norm(cross(forward,up),X);}
     V facing() const{return forward*cosf(pitch)+up*sinf(pitch);}
-    float speed() const{return len(reject(v,up));}
+    float speed() const{return len(reject(v,grounded?floorN:up));}
     bool moving()const{return len2(v)>1.f;}
     void look(float yaw,float tilt){
         forward=norm(reject(rotate(forward,up,-yaw),up),-Z);
-        pitch=std::clamp(pitch-tilt,-1.49f,1.485f);
+        pitch=std::clamp(pitch-tilt,-1.555f,1.485f);
         turnLean=std::clamp(turnLean+yaw,-.35f,.35f);
     }
-    void shift(V d){
-        p-=d;reach.from-=d;reach.to-=d;reach.hand-=d;wallPoint-=d;gravity.aim-=d;
+    void rebase(Frame3 f){
+        p=f.point(p);v=f.b*v;forward=f.b*forward;up=f.b*up;floorN=f.b*floorN;
+        wallN=f.b*wallN;lastWall=f.b*lastWall;wallPoint=f.point(wallPoint);
+        supportVelocity=f.b*supportVelocity;gait=f.b*gait;
+        for(auto &foot:soles){foot.at=f.point(foot.at);foot.normal=f.b*foot.normal;}
+        reach.from=f.point(reach.from);reach.to=f.point(reach.to);reach.hand=f.point(reach.hand);reach.dir=f.b*reach.dir;
     }
     void setVertical(float vertical){v=reject(v,up)+up*vertical;}
     void release(){grounded=false;coyote=0;buffer=0;slide=false;wall=false;wallGrace=0;}
@@ -71,42 +97,71 @@ struct Runner {
         ev.emit(type,1,0,groundKind);
     }
     bool startReach(V dir,Scene scene,bool request,Events &ev){
-        if(plant>.07f||boost>0||gravity.left>0||wall||reach.left>0||dot(dir,forward)<.4f)return false;
-        float scan=std::clamp(speed()*.095f,.73f,1.34f);
+        if(plant>.07f||boost>0||wall||reach.left>0||dot(dir,forward)<.4f)return false;
+        if(!request&&speed()<4.25f)return false;
+        float scan=std::clamp(speed()*(request?.25f:.132f)+.22f,.84f,request?3.65f:1.9f);
         RayHit face=ray(p+up*.46f,dir,scan,scene);
         if(!face)face=ray(p+up*1.2f,dir,scan,scene);
+        // An open balustrade has no surface at shin height. Catch its
+        // handrail even when the local gravity slopes across the terrace.
+        for(const auto &s:scene){
+            if(s.kind!=Kind::Rail||s.key&(Pylon|Under)||!s.near(p,scan+.4f))continue;
+            float h=dot(s.c-p,up);
+            if(h<.28f||h>1.34f)continue;
+            auto hit=ray(p+up*h,dir,scan,Scene(&s,1));
+            if(hit&&(!face||hit.t<=face.t+.014f))face=hit;
+        }
         if(!face || fabsf(dot(face.normal,up))>.28f || dot(face.normal,dir)>-.48f)return false;
         if(face.hit->kind==Kind::Gate)return false;
         float maxRise=(request?2.45f:1.31f);
-        V nose=p+dir*(face.t+.12f);
+        bool bar=face.hit->kind==Kind::Rail;
+        V nose=p+dir*(face.t+(bar?.046f:.12f));
         auto top=ray(nose+up*(maxRise+.12f),-up,maxRise+.05f,scene);
+        if(bar&&(!top||top.hit->kind!=Kind::Rail))return false;
         if(!top||dot(top.normal,up)<.77f)return false;
         float rise=dot(top.point-p,up);
-        if(rise<.24f||rise>maxRise)return false;
+        if(rise<.298f||rise>maxRise)return false;
         bool high=rise>1.29f;
-        float carry=std::max(high?5.f:7.5f,speed());
+        if(high&&face.t>1.38f)return false;
+        float carry=std::max(high?2.2f:3.25f,speed());
+        if(high)carry=std::max(2.2f,carry*.81f);
         V target=top.point+up*.055f+dir*(high?.38f:.68f);
         if(!clear(target,up,crouched+.12f,radius,scene))return false;
         if(!clear(p+up*(rise+.055f),up,crouched+.12f,radius,scene))return false;
-        float seconds=high?.27f+.078f*rise:std::clamp((face.t+.90f)/carry,.16f,.32f);
+        float seconds=high?.285f+.078f*rise:std::clamp((face.t+.80f)/carry,.141f,.44f);
         reach={seconds,seconds,rise,carry,p,target,top.point,dir,high};
-        release();h=crouched+.12f;airStep=true;recoilV=.52f;
+        reach.lead=dot(right(),dir)<-.043f?1.f:-1.f;
+        if(top.hit->kind==Kind::Carrier)reach.carrier=top.hit->key;
+        if(!high&&request&&face.t>.56f&&face.t<std::max(2.5f,speed()*.216f))reward(Link::Vault,1.15f);
+        release();h=crouched+.12f;recoilV=.36f;
         ev.emit(Cue::Vault,high?1.f:.8f,0,face.hit->kind);
         return true;
     }
-    void doReach(Scene scene,float dt){
+    void doReach(Scene scene,float dt,Events& ev){
+        if(reach.carrier)for(auto &s:scene){
+            if(s.kind!=Kind::Carrier||s.key!=reach.carrier)continue;
+            reach.hand+=s.velocityAt(reach.hand)*dt;reach.to+=s.velocityAt(reach.to)*dt;
+            if(carrier==reach.carrier)reach.from+=s.velocityAt(reach.from)*dt;
+            break;
+        }
         reach.left=std::max(0.f,reach.left-dt);
         float t=reach.phase();
         V delta=reach.to-reach.from;
         float y=dot(delta,up);
-        float horizontal=reach.high?ease(.4f,1,t):lerp(t,smooth(t),.28f);
-        float vertical=ease(0,.62f,t)*y+(.2f+.04f*reach.rise)*sinf(t*pi);
+        float horizontal=reach.high?ease(.32f,1,t):t;
+        float take=std::clamp(1.f-.91f/std::max(1.f,len(reject(delta,up))),.31f,.69f);
+        float vertical=ease(0,reach.high?.6f:take,t)*y+(.15f+.045f*reach.rise)*sinf(t*pi);
         V q=reach.from+reject(delta,up)*horizontal+up*vertical;
         for(int j=0;j<3;j++)for(auto &s:scene){
             Contact hit=collide(q,up,h,radius,s);
             if(hit.depth>0)q+=hit.n*(hit.depth+.0005f);
         }
         p=q;v=reach.dir*reach.carry;
+        float gap=dot(reach.hand-p,reach.dir);
+        if(!reach.planted&&gap<(reach.high?.39f:.24f)){
+            ev.emit(Cue::Plant,reach.high?1.f:.94f,reach.lead*.4f);
+            reach.planted=true;
+        }
         if(reach.left<=0){
             v+=up*(reach.high?.5f:1.5f);
             plant=.11f;airTime=0;jumpAge=.17f;
@@ -114,6 +169,8 @@ struct Runner {
     }
     void move(Scene scene,float dt,bool snapping){
         V previous=p;
+        V inherited=supportVelocity;
+        carrier=0;supportVelocity=zero;
         float fall=dot(v,up);
         p+=v*dt;
         grounded=false;
@@ -121,17 +178,25 @@ struct Runner {
         auto resolve=[&](const Solid& s,Contact col){
             float tilt=dot(col.n,up);
             p+=col.n*(col.depth+.00015f);
-            float into=dot(v-s.speed,col.n);
+            float into=dot(v+inherited-s.velocityAt(col.point),col.n);
             if(into<0)v-=col.n*into;
-            if(tilt>.68f && tilt>support && fall<=4.5f && plant<=0){
+            if(tilt>.68f && tilt>support && (snapping||fall<=4.5f) && plant<=0){
                 support=tilt;grounded=true;floorN=col.n;groundKind=s.kind;
+                carrier=s.kind==Kind::Carrier?s.key:0;supportVelocity=s.velocityAt(col.point);
             }
         };
         for(int k=0;k<4;k++){
             bool contact=false;
+            Contact floor{};
             for(auto &s:scene){
                 Contact col=collide(p,up,h,radius,s);
                 if(!col)continue;
+                // A capsule can touch an internal edge as well as the flat face
+                // under it. Only the deepest floor contact supports its weight.
+                if(dot(col.n,up)>.68f){
+                    if(col.depth>floor.depth)floor=col;
+                    continue;
+                }
                 // Rise over a running seam, but never auto-step a high barrier.
                 if(k==0&&snapping&&dot(col.n,up)<.65f&&dot(col.n,up)>-.1f&&dot(col.point-previous,up)<.29f){
                     V raised=p+up*.301f;
@@ -142,6 +207,7 @@ struct Runner {
                             if(rise>.005f&&rise<.29f){
                                 p+=up*(rise+.0001f);recoil-=rise*.55f;
                                 grounded=true;floorN=test.normal;groundKind=test.hit->kind;
+                                carrier=test.hit->kind==Kind::Carrier?test.hit->key:0;supportVelocity=test.hit->velocityAt(test.point);
                                 continue;
                             }
                         }
@@ -149,9 +215,13 @@ struct Runner {
                 }
                 resolve(s,col);contact=true;
             }
+            if(floor){
+                if(contact)floor=collide(p,up,h,radius,*floor.hit);
+                if(floor){resolve(*floor.hit,floor);contact=true;}
+            }
             if(!contact)break;
         }
-        if(!grounded&&snapping&&fall<4.5f){
+        if(!grounded&&snapping){
             float gap=.235f;
             Contact supportHit{};
             for(auto &s:scene){
@@ -167,74 +237,29 @@ struct Runner {
                 resolve(*supportHit.hit,supportHit);
             }
         }
+        v+=inherited-supportVelocity;
     }
-    bool invertTo(V normal,Scene scene,Events& ev){
-        normal=norm(normal,Y);
-        float dotUp=std::clamp(dot(up,normal),-1.f,1.f);
-        if(dotUp>.998f||gravity.left>.03f||reach.left>0)return false;
-        // Pivot about the body centre. Slide the new capsule away from any
-        // surface it would intersect before committing the new frame.
-        V center=p+up*(h*.5f), at=center-normal*(h*.5f);
-        for(int i=0;i<6;i++){
-            bool overlap=false;
-            for(auto &s:scene){
-                auto col=collide(at,normal,h,radius,s,.001f);
-                if(col){
-                    at+=col.n*(col.depth+.003f);overlap=true;
-                }
-            }
-            if(!overlap)break;
-        }
-        if(!clear(at,normal,h,radius,scene)||len2(at+normal*(h*.5f)-center)>sq(1.45f))return false;
-        V axis=norm(cross(up,normal),forward);
-        float theta=acosf(dotUp);
-        V newDir=norm(reject(rotate(forward,axis,theta),normal),right());
-        V newVelocity=rotate(reject(v,up),axis,theta);
-        float angleTime=.19f+.095f*theta;
-        V oldEye=p+up*eye;
-        gravity={axis,theta,angleTime,angleTime,0.f};
-        p=at;forward=newDir;up=normal;
-        gravity.eyeOffset=oldEye-(p+up*eye);
-        v=newVelocity-up*std::clamp(4.f+fabsf(dot(v,normal))*.43f,4.f,14.f);
-        release();plant=0;boost=0;airStep=true;dropMeter=0;wallTime=0;lean=0;
-        airTime=.09f;ev.emit(Cue::Flip);
-        return true;
-    }
-    void powers(Scene scene,Scene targets,const Input &in,float dt,Events &ev){
-        gravity.left=std::max(0.f,gravity.left-dt);
-        gravity.denied=std::max(0.f,gravity.denied-dt);
-        if(targets.empty())targets=scene;
-        V eyePos=p+up*std::min(eye,h-.1f);
-        // Cast on the actual graph of collision surfaces, never on scenery.
-        auto target=ray(eyePos,facing(),19.f,targets);
-        gravity.range=0;
-        if(target&&dot(target.normal,up)<.69f){
-            gravity.range=target.t;
-            gravity.aim=target.point;
-            gravity.surface=target.normal;
-        }
-        if(gravity.left>0){
-            pitch=damp(pitch,0.f,4.7f,dt);
-            gravity.range=0;
-        }
-        if((in.flip||in.restore)&&gravity.left<=0){
-            V to=Y;
-            bool ok=in.restore && dot(up,Y)<.995f;
-            if(!in.restore&&gravity.range>0){to=gravity.surface;ok=true;}
-            else if(!in.restore&&wall){to=wallN;ok=true;}
-            if(!ok||!invertTo(to,scene,ev)){gravity.denied=.74f;ev.emit(Cue::Fail);}
-        }
+    void align(V target){
+        // Rotate the runner's frame along the field. Airborne momentum and
+        // planted contacts remain in physical space, even over a district seam.
+        V w=cross(up,target);
+        float d=dot(up,target);
+        if(d<-.999f)forward=-forward;
+        else forward=forward+cross(w,forward)+cross(w,cross(w,forward))/(1.f+d);
+        if(!grounded)p+=(up-target)*(.5f*h);
+        up=target;
+        forward=norm(reject(forward,up),-Z);
     }
     void tickMotion(Scene scene,const std::vector<Field>& fields,Input input,float dt,Events& ev){
         auto decay=[dt](float &f){f=std::max(0.f,f-dt);};
         decay(buffer);decay(coyote);decay(plant);decay(slideLock);decay(wallLock);
-        decay(roll);decay(boost);decay(boostLock);decay(wallGrace);decay(strike);
-        jumpAge+=dt;airKickAge+=dt;
-        if(input.jump){buffer=.125f;roll=0;}
+        decay(roll);decay(boost);decay(wallGrace);decay(strike);
+        jumpAge+=dt;
+        if(input.jump){buffer=.168f;roll=0;}
         V wish=limit(forward*input.advance+right()*input.sideways,1.f);
         float effort=len(wish);
         V dir=norm(wish,forward);
-        if(reach.left>0){doReach(scene,dt);return;}
+        if(reach.left>0){doReach(scene,dt,ev);return;}
         bool down=input.duck||roll>0;
         float target=down?crouched:height;
         float next=approach(h,target,dt*(down?10.f:6.5f));
@@ -242,27 +267,33 @@ struct Runner {
         bool wasGround=grounded;
         float vertical=dot(v,up);
         V horiz=reject(v,up);
+        // Rebuild pace from the tangent to the support. Projecting an uphill
+        // velocity onto the horizon each tick compounds its cosine loss.
+        if(grounded&&dot(floorN,up)>.68f)horiz=norm(horiz)*len(reject(v,floorN));
         float pace=len(horiz);
-        bool overLift=false;
+        float wind=0;
+        V eddy{};
         bool wasFloating=floating;
         floating=false;
         for(auto &f:fields){
-            float y=dot(p-f.at,Y);
-            if(y<-.5f||y>f.height||len2(reject(p-f.at,Y))>sq(f.radius))continue;
-            if(f.type==0 && y<1.7f)overLift=true;
+            float y=dot(p-f.at,f.axis);
+            if(y<-.5f||y>f.height||len2(reject(p-f.at,f.axis))>sq(f.radius))continue;
+            if(!f.type){
+                float t=len(reject(p-f.at,f.axis))/f.radius;
+                float strength=ease(1.f,.72f,t)*ease(f.height,f.height-3.8f,y);
+                if(strength>wind){
+                    wind=strength;
+                    eddy=reject(f.at-p,f.axis)*ease(f.height-1.5f,f.height-7.6f,y);
+                }
+            }
             if(f.type==1)floating=true;
         }
         if(floating&&!wasFloating)ev.emit(Cue::Drift);
-        if(overLift&&boostLock<=0&&input.jump&&dot(up,Y)>.9f){
-            boost=.62f;boostLock=1.5f;airStep=true;
-            v=horiz*.26f;
-            launch(38.f,ev,Cue::Boost);
-        }
         if(grounded){
-            coyote=.108f;wallTime=0;airStep=true;wall=false;hang=0;
+            coyote=.108f;wallTime=0;wall=false;hang=0;
             if(input.duck&&pace>5.75f&&!slide&&slideLock<=0){
                 slide=true;slideTime=0;slideLock=.72f;
-                horiz+=norm(horiz)*std::min(2.7f,std::max(0.f,18.f-pace));
+                passedGate=false;underFor=0;
                 ev.emit(Cue::Skid,1,0,groundKind);recoilV=-.55f;
             }
             if(!input.duck||pace<3.f)slide=false;
@@ -270,22 +301,30 @@ struct Runner {
                 slideTime+=dt;
                 V along=norm(horiz,forward);
                 float downhill=-dot(norm(reject(along,floorN)),up);
-                float thrust=downhill*29.f-(slideTime<.48f?1.8f:8.f);
+                float thrust=downhill*18.f-(slideTime<.54f?1.02f:7.76f);
+                auto roof=ray(p+up*.48f,up,1.21f,scene);
+                if(roof&&dot(roof.normal,up)<-.57f){
+                    if(underFor==0.f)passedGate=slideTime>.028f&&slideTime<.525f;
+                    underFor+=dt;
+                }
+                if(!roof&&underFor>.022f&&passedGate){
+                    reward(Link::Slide,1.12f);passedGate=false;
+                }
                 float mag=std::max(0.f,len(horiz)+thrust*dt);
                 V steer=reject(wish,along);
                 horiz=norm(horiz+steer*(dt*17.f),along)*mag;
             }else if(effort>.025f){
-                float targetSpeed=(input.walk?4.85f:down&&h<1.48f?4.2f:11.9f)*effort;
+                float targetSpeed=(input.walk?7.3f:down&&h<1.48f?4.2f:11.9f)*effort;
                 float along=dot(horiz,dir);
                 V sideways=horiz-dir*along;
                 float brake=(along<0?60.f:42.f);
                 sideways=limit(sideways,std::max(0.f,len(sideways)-dt*brake));
                 float acc=along<0?64.f:along<6?42.f:19.5f;
-                float drag=input.walk||down?27.f:4.1f;
+                float drag=input.walk||down?21.f:drive>.04f?.19f:along>16.f?2.9f:1.04f;
                 along=approach(along,targetSpeed,dt*(along<targetSpeed?acc:drag));
                 horiz=dir*along+sideways;
             }else horiz=limit(horiz,std::max(0.f,pace-dt*42.f));
-            v=norm(reject(horiz,floorN),norm(horiz))*len(horiz);
+            v=norm(horiz-up*(dot(horiz,floorN)/std::max(.68f,dot(floorN,up))),norm(horiz))*len(horiz);
             if(!down&&!slide&&input.advance>.1f&&startReach(dir,scene,buffer>0||input.jumpDown,ev))return;
         }else{
             slide=false;
@@ -293,19 +332,18 @@ struct Runner {
         }
         V pathDir=norm(horiz,dir);
         bool touched=false;
-        if(!grounded&&gravity.left<=0&&pace>4.35f&&vertical<7.5f&&vertical>-14.5f&&input.advance>.05f&&boost<=0&&!down){
+        if(!grounded&&pace>4.35f&&vertical<7.5f&&vertical>-14.5f&&input.advance>.05f&&boost<=0&&!down){
             Contact found{};
-            float closest=.54f;
+            float closest=.37f;
             for(auto &s:scene){
-                auto col=collide(p+up*.23f,up,1.15f,radius,s,.5f);
+                auto col=collide(p+up*.23f,up,1.15f,radius,s,wall?.36f:.31f);
                 if(!col||fabsf(dot(col.n,up))>.45f||fabsf(dot(col.n,forward))>.78f||
                     dot(dir,col.n)>.42f || (wallLock>0&&dot(col.n,lastWall)>.55f))continue;
-                if(-col.depth<closest){closest=-col.depth;found=col;}
+                if(-col.depth<closest&&fabsf(dot(norm(cross(up,col.n)),horiz))>3.67f){closest=-col.depth;found=col;}
             }
             if(found && (wallTime<1.46f||dot(wallN,found.n)<.42f)){
                 if(!wall||dot(wallN,found.n)<.5f){
-                    wallTime=0;airStep=true;
-                    vertical=std::max(1.55f,vertical*.58f);
+                    wallTime=0;
                     ev.emit(Cue::Wall,1,-dot(found.n,right()),found.hit->kind);
                 }
                 wallN=found.n;wallPoint=found.point;wallSide=-sign(dot(wallN,right()));
@@ -314,10 +352,16 @@ struct Runner {
                 V tangent=norm(cross(up,wallN));
                 if(dot(tangent,pathDir)<0)tangent=-tangent;
                 V climb=norm(reject(up,wallN),up);
-                float speedAlong=std::max(10.9f,pace);
-                speedAlong+=std::max(0.f,std::min(14.7f-speedAlong,dt*9.f));
-                vertical=std::max(-4.75f,vertical-dt*(wallTime<.78f?4.3f:12.5f));
-                v=tangent*speedAlong+climb*vertical-wallN*std::clamp(1.4f+closest*20.f,1.1f,8.f);
+                // The wall cancels inward travel. Traction supports weight but
+                // cannot add height or impose an entry speed.
+                float speedAlong=std::max(0.f,dot(tangent,v));
+                float traction=input.walk?7.3f:11.9f;
+                speedAlong=approach(speedAlong,traction,dt*(speedAlong<traction?2.75f:.96f));
+                if(vertical>0)vertical-=dt*27.f;
+                else if(vertical< -4.6f)vertical=std::min(-4.6f,vertical+dt*13.2f);
+                else vertical-=dt*(wallTime<.79f?3.6f:12.7f);
+                p-=wallN*std::clamp(closest-.018f,0.f,3.5f*dt);
+                v=tangent*speedAlong+climb*vertical;
             }
         }
         if(!touched&&wall){
@@ -327,27 +371,29 @@ struct Runner {
         if(buffer>0){
             if(coyote>0){
                 float jump=slide?8.65f:9.15f;
-                if(slide)v+=norm(reject(v,up))*1.07f;
+                if(pace>6.f&&effort>.3f){
+                    auto lip=ray(p+up*.29f+dir*std::clamp(pace*.117f,.77f,1.58f),-up,.96f,scene);
+                    if(!lip)reward(Link::Edge,.95f);
+                    else if(slide&&slideTime>.16f&&slideTime<.6f)reward(Link::Slide,.57f);
+                }
                 launch(jump,ev,Cue::Jump);
             }else if(wall||wallGrace>0){
                 V normal=norm(reject(wallN,up));
                 V along=reject(reject(v,up),normal);
-                float out=std::clamp(5.9f+dot(dir,normal)*2.5f,4.f,8.f);
-                v=norm(along,forward)*std::max(11.4f,len(along)+.95f)+normal*out;
-                lastWall=wallN;wallLock=.32f;airStep=true;
+                float out=std::clamp(5.32f+dot(dir,normal)*2.35f,3.42f,7.2f);
+                float push=std::min(out,len(along)*.81f);
+                float tangential=sqrtf(std::max(0.f,len2(along)-sq(push)));
+                v=norm(along,forward)*tangential+normal*push;
+                if(wallTime>=.22f&&wallTime<=1.18f)reward(Link::Kick,.86f);
+                lastWall=wallN;wallLock=.32f;
                 launch(9.15f,ev,Cue::Kick);
-            }else if(airStep&&jumpAge>.12f&&boostLock<.8f){
-                V adjust=dir*(effort>0?4.2f:1.4f);
-                v=norm(horiz+adjust,dir)*std::max(8.5f,pace+.94f);
-                airStep=false;airKickAge=0;
-                launch(8.42f,ev,Cue::Jump);
             }
         }
         if(!grounded&&!wall){
             V flat=reject(v,up);
             if(effort>.01f){
                 float along=dot(flat,dir);
-                float add=std::clamp(11.7f*effort-along,0.f,dt*(along<0?24.f:17.5f));
+                float add=std::clamp((input.walk?7.3f:11.7f)*effort-along,0.f,dt*(along<0?24.f:17.5f));
                 flat+=dir*add;
                 // Steer by turning the momentum vector. A forward key can recover a
                 // line after a kick even while the runner exceeds ground speed.
@@ -362,12 +408,44 @@ struct Runner {
             }
             v=flat+up*dot(v,up);
         }
-        V planar=limit(reject(v,up),26.f);
-        float pullDown=wall?0.f:grounded?24.f:boost>0?4.f:floating?10.8f:24.8f;
-        v=planar+up*std::max(-52.f,dot(v,up)-pullDown*dt);
+        focus=std::max(0.f,focus-dt*.64f);
+        if(drive>0){
+            float step=std::min(drive,dt*2.86f);
+            if(pace>3.5f&&(effort>.12f||slide))v+=norm(reject(v,up))*step*ease(20.f,15.f,pace);
+            drive-=step;
+        }
+        V planar=limit(reject(v,up),23.f);
+        float pullDown=wall?0.f:grounded?24.f:floating?10.8f:24.8f;
+        if(wind>0&&!grounded&&!wall){
+            float velocity=dot(v,up);
+            float lift=std::clamp(24.8f+(18.5f-velocity)*2.3f,0.f,58.f)*wind;
+            pullDown-=lift;
+            // Turbulence damps stray lateral speed in the core of the duct.
+            // Deliberate steering overcomes it, especially near the outlet.
+            float drag=lerp(5.65f,2.27f,effort);
+            planar+=((eddy*lerp(6.6f,1.f,effort))-planar*drag)*wind*dt;
+            if(wind>.25f){
+                if(boost<=0)ev.emit(Cue::Boost,.68f);
+                boost=.135f;
+            }
+        }
+        // Adhesion acts along the contact normal. Adding it along the gravity
+        // axis would give a free acceleration on every sloping contact.
+        if(grounded)v-=floorN*(pullDown*dt);
+        else v=planar+up*std::max(-52.f,dot(v,up)-pullDown*dt);
         float falling=-dot(v,up);
-        move(scene,dt,grounded&&plant<=0);
+        V incoming=v;
+        // A high-speed drop can cross a thin awning during one fixed step.
+        // Keep the capsule's swept centre inside its own radius on each pass.
+        int subdivisions=std::clamp(int(ceilf(len(v)*dt/(radius*.72f))),1,8);
+        for(int i=0;i<subdivisions;i++)move(scene,dt/subdivisions,grounded&&plant<=0);
         if(grounded){
+            if(!wasGround){
+                // Bend the incoming stride onto the support. The legs absorb
+                // the vertical impact instead of converting a fall into sprint.
+                float entry=len(reject(incoming-supportVelocity,up));
+                v=limit(reject(v,floorN),entry);
+            }
             if(!wasGround&&airTime>.076f){
                 float force=sat((falling-2.8f)/14.5f);
                 bool soft=input.duck&&falling>12.f;
@@ -376,7 +454,7 @@ struct Runner {
                 landing=std::max(.17f,force);strike=.17f;
                 ev.emit(Cue::Land,.31f+force*.82f,0,groundKind);
                 if(falling>14.f&&!soft)v*=std::max(.53f,1-(falling-14.f)*.028f);
-                else if(soft)v+=norm(reject(v,up),forward)*1.2f;
+                else if(soft)reward(Link::Roll,.72f);
                 stepMeter=0;
             }
             wall=false;wallGrace=0;airTime=0;dropMeter=0;
@@ -384,6 +462,29 @@ struct Runner {
             airTime+=dt;
             if(!wall)dropMeter+=std::max(0.f,falling)*dt;
             else dropMeter=0;
+        }
+    }
+    void footprints(Scene scene,float dt){
+        float pace=speed();
+        V direction=norm(reject(v,up),forward);
+        gait=norm(reject(damp(gait,direction,18.f,dt),up),direction);
+        float t=footPhase(1.f);
+        for(int i=0;i<2;i++){
+            float side=i?1.f:-1.f;
+            float phase=side>0?t:footPhase(-1.f);
+            auto &foot=soles[i];
+            bool step=grounded&&!slide&&roll<=0&&pace>.94f&&phase<.17f;
+            if(foot.fixed&&carrier&&carrier==foot.carrier)foot.at+=supportVelocity*dt;
+            if(step&&!foot.fixed){
+                V base=p+gait*((1.f-phase/.085f)*plantReach())+right()*(side*.109f);
+                auto floor=ray(base+up*.42f,-up,.82f,scene);
+                if(floor&&dot(floor.normal,up)>.65f){
+                    foot.at=floor.hit->treadAt(floor.point);foot.normal=floor.hit->stairs()?floor.hit->localUp:floor.normal;
+                    foot.carrier=carrier;foot.fixed=true;
+                }
+            }
+            if(!step||foot.carrier!=carrier||len2(p-foot.at)>sq(.62f))foot.fixed=false;
+            foot.weight=approach(foot.weight,foot.fixed?1.f:0.f,dt*40.f);
         }
     }
     void tickState(float dt,Events &ev,Input input){
@@ -413,19 +514,32 @@ struct Runner {
         lean=damp(lean,wall?wallSide:0.f,10,dt);
         airPose=damp(airPose,grounded?0.f:1.f,11,dt);
         reachArm=damp(reachArm,reach.left>0?1.f:0.f,reach.left>0?25.f:13.f,dt);
+        float transfer=reach.left>0?ease(.06f,.61f,reach.phase()):0.f;
+        vaultPose=damp(vaultPose,transfer,transfer>vaultPose?37.f:17.f,dt);
         twist=damp(twist,dot(v,right())*.048f+turnLean*1.8f,12,dt);
         fovSpeed=damp(fovSpeed,ease(3,19,pace)+(slide?.15f:0),6.8f,dt);
         action=reach.left>0?(reach.high?Action::Mantle:Action::Vault):
             wall?Action::Wall:boost>0?Action::Updraft:roll>0?Action::Roll:
             grounded?(slide?Action::Slide:h<1.4f?Action::Duck:pace<.65f?Action::Idle:input.walk?Action::Walk:Action::Run):
-            floating?Action::Float:airKickAge<.35f?Action::AirKick:dot(v,up)>0?Action::Jump:Action::Fall;
+            floating?Action::Float:dot(v,up)>0?Action::Jump:Action::Fall;
     }
     float downRate() const{return h<1.55f?21.f:15.f;}
-    void tick(Scene scene,const std::vector<Field> &fields,Input in,Events& ev,float dt=tickPeriod(),Scene targets={}){
-        look(in.lookX,in.lookY);powers(scene,targets,in,dt,ev);V prev=p;
+    void tick(Scene scene,const std::vector<Field> &fields,Input in,Events& ev,float dt=tickPeriod(),V pull=Y){
+        if(carrier){
+            bool present=false;
+            for(const Solid& s:scene)if(s.kind==Kind::Carrier&&s.key==carrier){
+                supportVelocity=s.velocityAt(p);
+                p+=supportVelocity*dt;
+                present=true;
+                break;
+            }
+            if(!present){carrier=0;supportVelocity=zero;}
+        }
+        look(in.lookX,in.lookY);align(pull);V prev=p;
         tickMotion(scene,fields,in,dt,ev);
         path+=len(p-prev);
         tickState(dt,ev,in);
+        footprints(scene,dt);
         clearance=height;
         if(h<height-.001f){
             auto roof=ray(p+up*.29f,up,height-.28f,scene);

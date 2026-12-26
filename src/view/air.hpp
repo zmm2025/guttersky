@@ -10,19 +10,32 @@ struct Air {
         m.quad(p-right+axis*length,p+right+axis*length,p+right,p-right,ink);
     }
     void zone(Field f,V eye){
+        V vertical=f.axis;
+        V across=cross(X,vertical);
         const bool wind=!f.type;
-        const int count=wind?32:68;
+        const int count=wind?67:68;
+        {
+            V center=f.at-vertical*.121f;
+            for(int j=0;j<10;j++){
+                float angle=t*(wind?5.33f:1.81f)+j*tau/10;
+                V a=X*cosf(angle)-across*sinf(angle),b=cross(vertical,a);
+                m.quad(center+a*.29f-b*.11f,center+a*(f.radius*.78f)-b*.13f,
+                    center+a*(f.radius*.77f)+b*.57f,center+a*.38f+b*.09f,j%3?Steel:Yellow);
+            }
+            m.pipe(center-vertical*.036f,center+vertical*.074f,.43f,.36f,Deep,12);
+            m.band(center+vertical*.08f,X,-across,.28f,.062f,Ice,16);
+        }
         Rng rnd{4712};
-        float span=std::min(f.height,wind?22.f:7.2f);
-        float rate=wind?6.9f:.43f;
+        float span=std::min(f.height,wind?50.f:7.2f);
+        float rate=wind?13.4f:.43f;
         for(int i=0;i<count;i++){
             float d=f.radius*rnd.range(.64f,1.03f);
             float a=i*tau/count+(wind?.32f:.046f)*t;
             float h=fmodf(rnd.range(.05f,span)+t*rate*rnd.range(.62f,1.32f),span);
             float w=rnd.range(1,2.8f)*ease(0,1,h)*ease(span,span-1,h);
-            V along=X*cosf(a)+Z*sinf(a);
-            V p=f.at+Y*h+along*d;
-            V dir=norm(Y+cross(along,Y)*(wind?.17f:.46f));
+            V along=X*cosf(a)+across*sinf(a);
+            V p=f.at+vertical*h+along*d;
+            V dir=norm(vertical+cross(along,vertical)*(wind?.17f:.46f));
             if(wind)fleck(p,dir,.26f*w,.011f*w,i%4?Ice:Light,eye);
             else{
                 float angle=rnd.range(-1,1)+t*rnd.range(-.63f,.57f);
@@ -33,10 +46,10 @@ struct Air {
         if(!wind){
             for(int i=0;i<18;i++){
                 float start=(i+.1f)*tau/18;
-                V q=f.at+Y*(.7f+.15f*sinf(start*3+t*.73f));
+                V q=f.at+vertical*.054f;
                 float a=i%2?.078f:.183f;
-                m.band(q,X,-Z,f.radius,.057f,Ice,4,start,a);
-                m.band(q,X,Z,f.radius,.057f,Ice,4,-start-a,a);
+                m.band(q,X,-across,f.radius,.057f,Ice,4,start,a);
+                m.band(q,X,across,f.radius,.057f,Ice,4,-start-a,a);
             }
         }
     }

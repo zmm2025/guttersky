@@ -6,11 +6,19 @@ Guttersky is a first-person parkour game about choosing a line through a city th
 
 - **Speed with weight.** Accelerate quickly. Let the runner feel the foot plant, push-off, catch and recovery. A well-timed slide, jump, wall transfer or roll should carry speed through the next decision. Preserve control of the view. Reward precision without making the first minute a fight with the controls.
 - **A body in the world.** A palm should meet the surface that is actually there. Drive stance, reach, foot placement, clothing and camera response from velocity, normals, stride and time since contact. Look at real movement. Check diagonal walls, slopes, short landings and the frame between actions.
-- **Room to leave the route.** Traversal comes first. A suggested line should read at speed, and players should be able to cut across it, drop several levels, take a side path or turn around. Time trials and scattered human errands grow out of the same continuous space. Avoid stopping a run to explain it.
+- **Room to choose.** Plan the neighborhood around what people and machines do there. A sorting house needs a loading bay, a way up to the apartments and a street for the tram. Each is an opportunity to move. Leave room to cut across, drop several levels, turn around and find a different way back. Time trials and scattered human errands grow out of the same continuous space.
 - **No final roof.** Seed the city in three dimensions. Let streets climb, hang, fold and change gravity. Revisit a place by address and find the same geometry. Vary the big negative spaces, structural rules, silhouettes and scale before adding fine detail. Recurring forms can suggest a shared builder. Avoid repeating whole rooms.
 - **Printed, lived-in machinery.** Give each district a limited palette. Use ink, halftone, imperfect registration, patches of unprinted light and a few decisive marks. Make the direction of travel visible in the materials. Keep the surface noise out of the way of silhouettes. Avoid a default purple wash. No bells.
 - **A place with a sound.** Let the player locate a working machine before seeing it. Vary impulse, pitch, surface and heel strike. Give air, load and speed their own voices. Let instrumental music leave space for quiet scale and build as a line comes together.
 - **Play it early.** Favor portable single-file builds for Windows and Linux. Preserve a low frame time on ordinary hardware. Verify the worst turns, hitches, resets and district crossings as well as average performance. Keep the game runnable between changes. Prioritize physical feel and place over plot.
+
+## Lessons from the first playtests
+
+A bend can work perfectly and still look like a racetrack. From the starting roof, look both ways. One direction should let you trace whole streets onto a distant wall. Another should lead into a neighborhood so deep and vertical that the ground disappears. Change the density, cross section and gaps between districts. A rare pipe or an extra window cannot disguise a repeated street plan.
+
+The ground itself carries gravity. The same field should turn the runner, falling debris and transport. When the runner rises, show the source of the force. When a machine leaves, let it leave without the player. Give it a job, a destination and a sound that someone in the next alley could recognize.
+
+Keep the first controls simple. Sprint automatically unless the player opts into holding Shift. Give a vault a generous window and let a particularly good plant earn speed over several strides. Wall contact carries the approach speed along the wall, with gravity still pulling down. Timing should be audible at push-off. Keep directions and control lists out of the running view.
 
 Mirror’s Edge and Titanfall are movement references. BLAME!, Manifold Garden, industrial hive cities and hand-printed comics inform scale, rhythm, light and texture. The world, characters, routes, artwork and score should have their own identity.
 

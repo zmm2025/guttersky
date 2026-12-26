@@ -6,7 +6,7 @@ struct Options {
     float fov=71.f,sensitivity=.105f,motion=.84f;
     float volume=.77f,music=.65f,effects=.81f,ink=1.f;
     int quality=2,limit=144;
-    bool hints=true,debug=false,invert=false;
+    bool hud=true,debug=false,invert=false,autoRun=true;
 };
 struct Anchor {
     Cell cell{};
@@ -19,16 +19,30 @@ struct Game {
     Anchor safe;
     Cell checkpoint{};
     float clock=0,resetFlash=0,signal=0,delta=0;
-    double time=0,firstTime=0,best=0;
+    double time=0,firstTime=0,best=0,haulTime=0;
+    float machinery=0,enginePan=0,ventilation=0,fanPan=0;
     int ward=0,visits=0;
     float chamber=0,sense=0;
-    bool running=false,finished=false,valid=true;
+    TransitSound transit{};
+    bool running=false,finished=false,valid=true,trial=false;
+    Frame3 reference()const{return Fold::frame({},city.origin);}
+    V finish()const{return Fold::frame(city.origin,Cell{0,0,-9}).point({40,-12.6f,0});}
+    static bool crossesMeter(Cell cell,V p){
+        if(cell.z!=-9||cell.x<0||cell.x>1)return false;
+        V local=Fold::frame({0,0,-9},cell).point(p);
+        return fabsf(local.z)<1.36f&&fabsf(local.x-40.f)<5.13f&&local.y>-17.f&&local.y< -7.f;
+    }
+    void race(){
+        trial=!trial;
+        reset(true);
+    }
     void restart(u64 seed){
         double pb=city.seed==seed?best:0;
         city.reset(seed);
         safe=Anchor{};r=Runner{};r.p=safe.at;checkpoint={};clock=0;signal=0;
-        time=0;firstTime=0;chamber=0;sense=0;visits=0;ward=0;running=false;finished=false;valid=true;best=pb;
+        time=0;firstTime=0;chamber=0;machinery=enginePan=0;sense=0;visits=0;ward=0;running=false;finished=false;valid=true;best=pb;
         city.refresh(r.p,true);
+        city.moving(r.p,haulTime,haulTime);
     }
     void reset(bool full=false){
         if(full){restart(city.seed);}
@@ -37,38 +51,44 @@ struct Game {
             city.origin=safe.cell;double path=r.path;float peak=r.best;
             r=Runner{};r.p=safe.at;r.forward=safe.dir;r.up=safe.up;r.floorN=safe.up;r.path=path;r.best=peak;
             city.refresh(r.p,true);
+            city.moving(r.p,haulTime,haulTime);
         }
         resetFlash=1;events.emit(Cue::Reset);
     }
     void step(Input input){
         V before=r.p;
-        if(!running&&(input.flip||input.jump||input.advance!=0||input.sideways!=0))running=true;
+        if(!running&&(input.jump||input.advance!=0||input.sideways!=0))running=true;
         clock+=tick;resetFlash=std::max(0.f,resetFlash-tick*3.4f);signal=std::max(0.f,signal-tick);
         if(running)time+=tick;
         city.refresh(before);
-        r.tick(city.near,city.fields,input,events,tick,city.targets);
-        if(len2(r.p)>sq(245.f)){
-            Cell shift=sector(r.p);r.shift(offset(shift));city.origin=city.origin+shift;
+        double last=haulTime;haulTime+=tick;
+        city.moving(before,haulTime,last);
+        listenToFreight(last);
+        r.tick(city.near,city.fields,input,events,tick,Fold::normal(city.origin,r.p));
+        Cell cell=Fold::nearest(city.origin,r.p);
+        if(cell!=city.origin){
+            Frame3 convert=Fold::frame(cell,city.origin);
+            r.rebase(convert);
+            city.origin=cell;
             city.refresh(r.p,true);
+            city.moving(r.p,haulTime,last);
         }
-        Cell cell=city.origin+sector(r.p);
+        V worldUp=Fold::normal(cell,r.p);
         ward=district(cell,city.seed);
-        V loc=hubLocal(cell,city.origin,city.seed);
-        V away=r.p-loc;
-        if(!finished&&cell== -CZ&&fabsf(away.x)<8.f&&fabsf(away.y)<4.f&&fabsf(away.z)<7.25f){
+        r.gravity.mix=damp(r.gravity.mix,sat(.5f-.5f*dot(reference().b*worldUp,Y)),2.1f,tick);
+        if(trial&&!finished&&crossesMeter(cell,r.p)){
             finished=true;firstTime=time;delta=best>0?float(time-best):0.f;
             if(valid&&(best<=0||time<best))best=time;
             events.emit(Cue::Finish);signal=4.5f;
         }
-        if(r.grounded&&dot(r.up,Y)>.99f&&cell!=checkpoint&&len2(away)<sq(6.3f)&&fabsf(away.y)<1.6f){
-            checkpoint=cell;visits++;safe={cell,hubOffset(cell,city.seed)+Y*.1f,r.forward};
-            if(signal<=0){signal=1.84f;events.emit(Cue::Check);}
-        }else if(r.grounded&&r.speed()>=1.f&&r.h>1.55f&&r.reach.left<=0&&!r.slide && r.roll<=0){
-            if(r.groundKind!=Kind::Gate&&r.groundKind!=Kind::Carrier&&r.groundKind!=Kind::Vault){
+        if(r.grounded&&r.speed()>=1.f&&r.h>1.55f&&r.reach.left<=0&&!r.slide&&r.roll<=0){
+            if(r.groundKind!=Kind::Rail&&r.groundKind!=Kind::Gate&&r.groundKind!=Kind::Carrier&&r.groundKind!=Kind::Vault){
                 V test=r.p+r.forward*1.3f;
                 auto solid=ray(test+r.up*.51f,-r.up,1.04f,city.near);
-                if(solid&&dot(solid.normal,r.up)>.8f&&clear(r.p+r.up*.056f,r.up,height,radius,city.near))
-                    safe={city.origin,r.p+r.up*.045f,r.forward,r.up};
+                if(solid&&dot(solid.normal,r.up)>.8f&&clear(r.p+r.up*.056f,r.up,height,radius,city.near)){
+                    if(checkpoint!=cell){visits++;checkpoint=cell;}
+                    safe={cell,r.p+r.up*.045f,r.forward,r.up};
+                }
             }
         }
         sense-=tick;
@@ -84,52 +104,88 @@ struct Game {
         if(r.dropMeter>31.f&&!input.duck)reset();
         if(r.dropMeter>180.f)reset();
     }
-    const char *hint()const{
-        Cell here=city.origin+sector(r.p);
-        V at=r.p+offset(city.origin);
-        if(r.gravity.left>0)return "";
-        if(r.gravity.denied>0)return "Aim at a wall or ceiling within 19 m";
-        if(r.wall)return "SPACE    Kick off      Q    Bind";
-        if(dot(r.up,Y)<.99f){
-            if(r.gravity.range>0&&dot(r.gravity.surface,Y)<.5f)return "Q    Bind again       E    Return upright";
-            return "E    Return upright";
+    void listenToFreight(double last){
+        machinery=0;ventilation=0;fanPan=0;
+        transit={};
+        for(const auto &car:city.cars){
+            V source=car.frame.point({0,1.4f,0})-r.p-r.up*1.3f;
+            float dist=len(source),gain=ease(78.f,4.6f,dist);
+            float pan=dot(r.right(),norm(source));
+            bool was=Tramway::trip(last,car.line,city.seed).stopped;
+            if(was!=car.stopped&&gain>.02f&&car.n==1)
+                events.emit(car.stopped?Cue::Brake:Cue::Depart,gain,pan);
+            float motion=std::min(1.f,car.velocity*.063f);
+            float level=gain*(.051f+.949f*motion);
+            if(level>transit.train){
+                float approach=dot(car.delta-r.supportVelocity,norm(source));
+                transit.train=level;
+                transit.trainPan=pan;
+                transit.pitch=std::clamp(.66f+motion*.41f-approach*.0032f,.61f,1.15f);
+            }
         }
-        if(r.floating&&dot(r.v,r.up)<-10)return "Hold C or CTRL    Roll on landing";
-        if(r.floating)return r.grounded?"SPACE    Long jump":"Glide through the field";
-        if(!finished&&at.x<-7.f&&at.x>-17.5f&&at.z>-14&&at.z<4)
-            return r.gravity.range>0?"Q or RMB    Bind to wall":"Aim at the cyan band";
-        if(r.gravity.range>0&&r.gravity.range<17.f&&(finished||fabsf(at.x)>3.6f||r.pitch>.36f))return "Q    Bind to surface";
-        if(r.dropMeter>6)return "R    Recover      Hold C    Drop a level";
-        for(auto &f:city.fields){
-            float y=r.p.y-f.at.y;
-            if(f.type==0&&len2(reject(r.p-f.at,Y))<sq(f.radius)&&fabsf(y)<1.6f)return "SPACE    Ride the updraft";
+        for(auto &car:city.lifts){
+            V pos=car.pose.point(car.at(haulTime))-r.p;
+            float dist=len(pos);
+            float gain=ease(37.f,1.54f,dist);
+            float pan=dot(r.right(),norm(pos-r.up*1.4f));
+            bool rest=car.still(haulTime);
+            if(gain>.015f&&rest!=car.still(last))events.emit(rest?Cue::Arrival:Cue::Departure,gain,pan);
+            if(!rest&&gain>transit.lift){
+                transit.lift=gain;transit.liftPan=pan;
+            }
         }
-        if(!finished&&here.y==0&&here.x==0&&fabsf(at.x)<5&&at.z<9.f){
-            float pos=-at.z;
-            if(pos<4.f)return "W A S D    Run     /     Left for gravity practice";
-            if(pos<18.8f)return r.grounded?"SPACE    Jump the gap":"SPACE    Air step";
-            if(pos<23.2f)return "Keep running to vault";
-            if(pos<34.5f)return "Hold C or CTRL    Slide under";
-            if(pos<40.f)return "Jump toward the left wall";
-            if(pos<53.f)return "SPACE    Air step";
-            if(pos<72.f)return "Pass the marked crossing";
+        for(const Field& fan:city.fields){
+            V source=fan.at-r.p;
+            float dist=len(source);
+            float gain=ease(24.f,2.6f,dist)*(fan.type?.62f:1.f);
+            if(gain>ventilation){ventilation=gain;fanPan=dot(r.right(),norm(source));}
         }
-        if(visits<2&&finished&&signal<1.f&&time-firstTime<15)return "Explore freely      T    Retry the crossing";
-        if(!r.grounded&&r.airStep&&r.airTime>.44f)return "SPACE    Air step";
-        return "";
+        for(auto &drone:city.scouts){
+            if(!drone.activeAt(last)&&drone.activeAt(haulTime)){
+                V source=drone.pose.point(drone.at(haulTime).p)-r.p;
+                float gain=ease(28.f,2.f,len(source));
+                if(gain>.02f)events.emit(Cue::Pass,gain*.55f,dot(r.right(),norm(source)));
+            }
+        }
+        for(const auto& path:city.freight){
+            V source=path.pose.point(path.at(haulTime)-Y*6)-r.p;
+            float distance=len(source);
+            if(distance>72.f)continue;
+            float near=ease(72.f,3.f,distance);
+            float pan=dot(r.right(),norm(source));
+            if(near>machinery){machinery=near;enginePan=pan;}
+            bool wasCoupled=path.working(last)>.86f,nowCoupled=path.working(haulTime)>.86f;
+            if(wasCoupled!=nowCoupled){
+                V connection=source+path.pose.b*V{8.f,2.1f,0};
+                events.emit(nowCoupled?Cue::Couple:Cue::Vent,ease(64.f,3.f,len(connection)),dot(r.right(),norm(connection)));
+            }
+            // Opposing tripods touch down together. Sound the far pair once.
+            for(float side:{1.f,-1.f}){
+                auto foot=path.foot(haulTime,0,side);
+                bool down=path.foot(last,0,side).planted;
+                if(foot.planted!=down){
+                    V impact=path.pose.point(foot.p)-r.p;
+                    events.emit(foot.planted?Cue::Stride:Cue::Servo,near*.89f,dot(r.right(),norm(impact))*.91f);
+                }
+            }
+        }
     }
 };
 inline Input rehearsal(const Game &g){
-    Input input{};
-    float z=-g.r.p.z;
-    input.advance=z<76.3f?1.f:0.f;
-    input.jump=(z>12.3f&&z<13&&g.r.grounded)||(z>38&&z<39&&g.r.grounded)||
-               (g.r.wall&&z>49&&z<51);
-    input.jumpDown=input.jump;
-    input.duck=z>29&&z<35.5f;
-    input.sideways=z>35.7f&&z<42?-.25f:z>49&&z<55?-.27f:0;
-    float aim= z<34?-.154f:z<53?-.091f:z<65?-.21f:-.055f;
-    input.lookY=(g.r.pitch-aim)*.06f;
-    return input;
+    // Leave the roof across the parapet into the municipal baths.
+    Input in;
+    auto &r=g.r;
+    in.advance=1;
+    if(g.city.origin==Cell{}){
+        float z=-r.p.z;
+        in.jump=z>8.84f&&z<10.9f&&r.grounded;
+        in.jumpDown=z>6.55f&&z<13.f;
+        float x=2.f*ease(13.f,29.f,z);
+        in.sideways=std::clamp(.34f*(x-r.p.x),-.26f,.26f);
+    }
+    float pitch=lerp(.19f,-.28f,ease(0,10,-r.p.z));
+    if(g.city.origin.z<0)pitch=.05f;
+    in.lookY=(r.pitch-pitch)*.063f;
+    return in;
 }
 } // namespace gs
