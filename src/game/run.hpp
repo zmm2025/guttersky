@@ -6,7 +6,7 @@ struct Options {
     float fov=71.f,sensitivity=.105f,motion=.84f;
     float volume=.77f,music=.65f,effects=.81f,ink=1.f;
     int quality=2,limit=144;
-    bool hints=true,debug=false,invert=false;
+    bool hud=true,debug=false,invert=false,autoRun=true;
 };
 struct Anchor {
     Cell cell{};
@@ -28,7 +28,7 @@ struct Game {
         double pb=city.seed==seed?best:0;
         city.reset(seed);
         safe=Anchor{};r=Runner{};r.p=safe.at;checkpoint={};clock=0;signal=0;
-        time=0;firstTime=0;chamber=0;machinery=enginePan=0;haulTime=0;sense=0;visits=0;ward=0;running=false;finished=false;valid=true;best=pb;
+        time=0;firstTime=0;chamber=0;machinery=enginePan=0;sense=0;visits=0;ward=0;running=false;finished=false;valid=true;best=pb;
         city.refresh(r.p,true);
         city.moving(r.p,haulTime,haulTime);
     }
@@ -45,14 +45,14 @@ struct Game {
     }
     void step(Input input){
         V before=r.p;
-        if(!running&&(input.flip||input.jump||input.advance!=0||input.sideways!=0))running=true;
+        if(!running&&(input.jump||input.advance!=0||input.sideways!=0))running=true;
         clock+=tick;resetFlash=std::max(0.f,resetFlash-tick*3.4f);signal=std::max(0.f,signal-tick);
         if(running)time+=tick;
         city.refresh(before);
         double last=haulTime;haulTime+=tick;
         city.moving(before,haulTime,last);
         listenToFreight(last);
-        r.tick(city.near,city.fields,input,events,tick,city.targets);
+        r.tick(city.near,city.fields,input,events,tick,city.guides);
         if(len2(r.p)>sq(245.f)){
             Cell shift=sector(r.p);r.shift(offset(shift));city.origin=city.origin+shift;
             city.refresh(r.p,true);
@@ -71,7 +71,7 @@ struct Game {
             checkpoint=cell;visits++;safe={cell,hubOffset(cell,city.seed)+Y*.1f,r.forward};
             if(signal<=0){signal=1.84f;events.emit(Cue::Check);}
         }else if(r.grounded&&r.speed()>=1.f&&r.h>1.55f&&r.reach.left<=0&&!r.slide && r.roll<=0){
-            if(r.groundKind!=Kind::Gate&&r.groundKind!=Kind::Carrier&&r.groundKind!=Kind::Vault){
+            if(r.groundKind!=Kind::Coil&&r.up.y>.999f&&r.groundKind!=Kind::Gate&&r.groundKind!=Kind::Carrier&&r.groundKind!=Kind::Vault){
                 V test=r.p+r.forward*1.3f;
                 auto solid=ray(test+r.up*.51f,-r.up,1.04f,city.near);
                 if(solid&&dot(solid.normal,r.up)>.8f&&clear(r.p+r.up*.056f,r.up,height,radius,city.near))
@@ -95,7 +95,7 @@ struct Game {
         machinery=0;
         for(auto &drone:city.scouts){
             if(!drone.activeAt(last)&&drone.activeAt(haulTime)){
-                V source=drone.at(haulTime,r.p).p-r.p;
+                V source=drone.at(haulTime).p-r.p;
                 float gain=ease(28.f,2.f,len(source));
                 if(gain>.02f)events.emit(Cue::Pass,gain*.55f,dot(r.right(),norm(source)));
             }
@@ -117,43 +117,6 @@ struct Game {
                 }
             }
         }
-    }
-    const char *hint()const{
-        Cell here=city.origin+sector(r.p);
-        V at=r.p+offset(city.origin);
-        if(r.gravity.left>0)return "";
-        if(r.carrier&&r.grounded&&r.up.y>.99f)return "Freight walker    /    Jump to carry its speed";
-        if(r.gravity.denied>0)return "Aim at a wall or ceiling within 19 m";
-        if(r.wall)return "SPACE    Kick off      Q    Bind";
-        if(dot(r.up,Y)<.99f){
-            if(r.gravity.range>0&&dot(r.gravity.surface,Y)<.5f)return "Q    Bind again       E    Return upright";
-            return "E    Return upright";
-        }
-        if(r.floating&&dot(r.v,r.up)<-10)return "Hold C or CTRL    Roll on landing";
-        if(r.floating)return r.grounded?"SPACE    Long jump":"Glide through the field";
-        if(!finished&&at.x<-7.f&&at.x>-17.5f&&at.z>-14&&at.z<4)
-            return r.gravity.range>0?"Q or RMB    Bind to wall":"Aim at the cyan band";
-        if(!finished&&at.x>9.f&&at.z<-1.f&&at.z>-67&&here.y==0&&r.grounded)
-            return "Board the walker from a yellow dock";
-        if(r.gravity.range>0&&r.gravity.range<17.f&&(finished||fabsf(at.x)>3.6f||r.pitch>.36f))return "Q    Bind to surface";
-        if(r.dropMeter>6)return "R    Recover      Hold C    Drop a level";
-        for(auto &f:city.fields){
-            float y=r.p.y-f.at.y;
-            if(f.type==0&&len2(reject(r.p-f.at,Y))<sq(f.radius)&&fabsf(y)<1.6f)return "SPACE    Ride the updraft";
-        }
-        if(!finished&&here.y==0&&here.x==0&&fabsf(at.x)<5&&at.z<9.f){
-            float pos=-at.z;
-            if(pos<4.f)return "W A S D    Run     /     Left for gravity practice";
-            if(pos<18.8f)return r.grounded?"SPACE    Jump the gap":"SPACE    Air step";
-            if(pos<23.2f)return "Keep running to vault";
-            if(pos<34.5f)return "Hold C or CTRL    Slide under";
-            if(pos<40.f)return "Jump toward the left wall";
-            if(pos<53.f)return "SPACE    Air step";
-            if(pos<72.f)return "Pass the marked crossing";
-        }
-        if(visits<2&&finished&&signal<1.f&&time-firstTime<15)return "Explore freely      T    Retry the crossing";
-        if(!r.grounded&&r.airStep&&r.airTime>.44f)return "SPACE    Air step";
-        return "";
     }
 };
 inline Input rehearsal(const Game &g){

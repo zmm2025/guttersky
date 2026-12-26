@@ -117,6 +117,83 @@ void main(){
         a-=.08*step(.914,s)*detail;
         a+=.046*(hash(floor(uv*vec2(93.,55.)))-.5)*detail;
     }
+    float fenestra=0., glassWarm=0., stained=0.;
+    if(ink>=22&&ink<=24){
+        bool flats=ink==22,office=ink==24;
+        vec2 size=flats?vec2(2.45,3.23):office?vec2(1.63,3.66):vec2(4.35,4.48);
+        vec2 tile=(uv+vec2(1.22,.23))/size;
+        vec2 cell=floor(tile);
+        vec2 v=fract(tile)-.5,w=aa/size;
+        float variation=hash(cell+floor(local.xz*.002));
+        float bay=hash(vec2(cell.x-.82,3.));
+        float storey=hash(vec2(cell.y+.13,5.));
+        float detail=1.-smoothstep(.042,.28,pixel);
+        float paint=flats?.72:office?.55:.56;
+        float strip=line(tile.y,.048,w.y);
+        float joint=line(tile.x,.016,w.x);
+        float runoff=hash(vec2(floor(uv.x*4.41),floor(uv.y*.25)));
+        a=paint+.106*(bay-.5)+.095*(storey-.5)-.09*runoff;
+        if(plate.y<.53){
+            vec2 span=flats?vec2(.357,.251):office?vec2(.46,.331):vec2(.411,.198);
+            if(ink==23)v.y-=.164;
+            if(flats&&bay<.18)span.x=.175;
+            float opening=block(v,span,w);
+            float shadow=block(v-vec2(.012,-.026),span+vec2(.021,.031),w);
+            float sill=block(v+vec2(0.,span.y+.024),vec2(span.x+.06,.019),w);
+            float jamb=block(v-vec2(.0,.085),span-vec2(.025,.02),w);
+            float pane=block(v,span-vec2(.021,.017),w);
+            float split=flats?2.:office?1.:5.;
+            float mullion=line((v.x/span.x+1.)*.5*split,.024,w.x*split);
+            float crossbar=line(v.y-.09,.014,w.y);
+            float blind=step(.58,variation)*smoothstep(-.19,.12,v.y-variation+.82);
+            float curtains=step(.76,hash(cell+4.62))*smoothstep(.08,.19,abs(v.x));
+            float reflection=.23+.16*variation+.13*cos(ray.y*6.+7.84)+.043*bay;
+            if(!office&&!flats&&bay<.17){
+                opening=0.;pane=0.;sill=0.;shadow=0.;
+                a-=.076*line(uv.y*3.15,.22,aa.y*3.15)*detail;
+            }
+            a=a-.19*strip-.04*joint-.14*shadow+.22*sill;
+            a=mix(a,.076,opening);
+            a=mix(a,reflection-.21*jamb+.115*blind+.11*curtains,pane);
+            a-=.097*max(mullion,crossbar)*opening*detail;
+            float glow=hash(cell+floor(local.z*.032)+34.44);
+            float litWindow=step(flats?.68:office?.82:.86,glow);
+            glassWarm=hash(cell-19.7);
+            fenestra=pane*(1.-.94*detail*max(mullion,crossbar));
+            emitting=litWindow*fenestra*(.48+.45*variation)*(1.-.7*curtains)*(1.-.6*blind);
+            if(flats){
+                vec2 course=uv*vec2(2.4,5.6);
+                course.x+=mod(floor(course.y),2.)*.5;
+                float mortar=max(line(course.y,.044,aa.y*5.6),line(course.x,.019,aa.x*2.4));
+                a-=mortar*.101*(1.-opening)*detail;
+                stained=(1.-opening)*step(.4,bay)*.51;
+            }
+            a-=.21*hash(vec2(floor(uv.x*18.),cell.y))*sill;
+            weathered=step(.66,runoff)*.19*(1.-opening);
+        }
+    }
+    if(ink==25){
+        float patina=hash(floor(uv*vec2(8.,.7)))+.31*hash(floor(uv*vec2(24.,5.)));
+        a=.39+patina*.19;
+        a-=line(uv.y*.71,.014,aa.y*.71)*.17;
+        stained=.54+.32*smoothstep(.39,.93,patina);
+    }
+    if(ink==26)a=.81-.063*line(uv.x*2.32,.14,aa.x*2.32);
+    if(ink==27){
+        vec2 tile=uv*vec2(2.65,1.73);
+        a=.86+.074*hash(floor(tile))-.16*max(line(tile.x,.012,aa.x*2.65),line(tile.y,.021,aa.y*1.73));
+    }
+    if(ink==28){
+        float bar=line(uv.y*7.93,.18,aa.y*7.93);
+        a=.15+.29*bar-.12*line(uv.x*1.2,.027,aa.x*1.2);
+    }
+    if(ink==29){
+        float grain=hash(floor(uv*30.13));
+        a=.31+.085*grain+.04*hash(floor(uv*2.3));
+        a-=.15*max(line(uv.x*.23,.004,aa.x*.23),line(uv.y*.36,.004,aa.y*.36));
+    }
+    if(ink==30)a=.84;
+    if(ink==31)a=.25;
     float key=dot(sun,n);
     float vis=lighting(n);
     float face=clamp(.47+.40*key+.21*n.y+.06*n.x,0.,1.);
@@ -151,7 +228,12 @@ void main(){
     if(ink==19||ink==20||ink==1)base+=haze*rim*.19;
     else base+=mix(haze,warm,lit)*rim*(.021+.112*metal);
     if(ink==12)base+=mix(haze,warm,lit)*(.24*rim+.13*glint);
-    base=mix(base,mix(vec3(1.,.75,.41),vec3(.89,.98,1.),up),emitting);
+    base=mix(base,base*vec3(1.55,.84,.51)+vec3(.097,.028,.007),stained);
+    base+=fenestra*(haze*.091+.038*warm);
+    if(ink==26)base=mix(base,mix(accent,warm,.21),.75);
+    if(ink==30)base=mix(shade,haze,.72)*(.73+value*.3);
+    if(ink==31)base=mix(black,haze,.16+.26*value);
+    base=mix(base,mix(vec3(1.,.68,.31),vec3(.89,.98,1.),max(up,smoothstep(.62,.91,glassWarm))),emitting);
     float glow=pow(max(0.,dot(ray,sun)),12.);
     vec3 air=mist(ray);
     float fog=1.-exp(-max(0.,dist-6.)*(.0076+.0034*max(0.,-ray.y))*(175./focusRange));

@@ -183,12 +183,11 @@ struct Foundry {
         if(lod<2)roof();
     }
 };
-// An inspection unit stops to read the paint on a deck. The camera tracks a
-// passing runner while the outrigger arms fold back from the line of travel.
+// Inspection units read seam alignment on their own circuit.
 struct Survey {
     Batch& m;
     void draw(Scout s,double t,V eye){
-        auto [p,look,lean,scan]=s.at(t,eye);
+        auto [p,look,lean,scan]=s.at(t);
         float d=len(eye-p);
         if(d>87.f)return;
         float a=s.size;

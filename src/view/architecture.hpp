@@ -17,6 +17,35 @@ inline void arrow(Batch &m,V p,V u,V v,float scale,Ink k){
     m.quad(p-a-b*.46f,p+b*.21f,p+b*.64f,p-a-b*.03f,k);
     m.quad(p+b*.21f,p+a-b*.46f,p+a-b*.03f,p+b*.64f,k);
 }
+// Single-stroke lettering for enamel signs and facade markings. Coordinates
+// are read in the local surface plane so a sign can follow a tilted bracket.
+inline void lettering(Batch& m,V p,V u,V v,float h,const char* word,Ink ink){
+    static constexpr const char* glyphs[]={
+        "00163640 1232","00063645433403 033342413000","4536160501103041","00063645413000","46060040 0333","000646 0333",
+        "45361605011030414323","0006 4046 0343","0646 2620 0040","4641301001","0006 460340","060040",
+        "0006234640","00064046","010516364541300001","00063645433303","010516364541300001 2240","00063645433303 2340",
+        "4536160504143241301001","0646 2620","060110304146","062046","0600234046","0640 0046","062346 2320","06460040"
+    };
+    float width=h*.78f;
+    p-=u*(width*.5f*float(std::strlen(word))-h*.142f);
+    float scale=h/6.f,thickness=h*.07f;
+    for(auto s=word;*s;s++,p+=u*width){
+        if(*s<'A'||*s>'Z')continue;
+        V last{};bool join=false;
+        for(const char* q=glyphs[*s-'A'];*q;){
+            if(*q==' '){q++;join=false;continue;}
+            auto x=*q++-'0',y=*q++-'0';
+            V end=p+u*(x*scale*.84f)+v*((y-3)*scale);
+            if(join){
+                V d=norm(end-last);
+                V w=(u*dot(v,d)-v*dot(u,d))*thickness;
+                V a=last-d*(thickness*.84f),b=end+d*(thickness*.84f);
+                m.quad(a-w,a+w,b+w,b-w,ink);
+            }
+            last=end;join=true;
+        }
+    }
+}
 struct Architecture {
     Batch &m;
     Rng rng;
@@ -125,95 +154,6 @@ struct Architecture {
                 arrow(m,p-w*(i*.52f),-u,w,.56f,Route);
         }
     }
-    void tower(const Solid &s){
-        float a=s.r.x,b=s.r.y,c=s.r.z;
-        if(s.key&Pylon){
-            m.box(s.c,s.r*2,Stone,s.b);
-            if(lod<2)for(float k:{-1.f,1.f}){
-                m.box(s.c+s.b.y*(b-.86f)*k,{2*a+.55f,1.7f,2*c+.55f},Deep,s.b);
-                m.box(s.c+s.b.y*(b-1.52f)*k,{2*a+.62f,.16f,2*c+.62f},Yellow,s.b);
-                for(float j:{-1.f,1.f})
-                    m.box(s.c+s.b.z*(k*c)+s.b.x*(j*a*.76f),{.18f,b*2,.16f},Slate,s.b);
-            }
-            return;
-        }
-        if(std::min(a,c)<.36f){
-            m.box(s.c,s.r*2,Deep,s.b);
-            m.box(s.c+s.b.y*(b*.12f),{2*a+.025f,.18f,2*c+.035f},Route,s.b);
-            return;
-        }
-        int type=rng.pick(5);
-        Ink coat=type==3?Panel:type==1?Deep:DarkPlate;
-        m.box(s.c,s.r*2,coat,s.b,rng.range(.78f,1.22f));
-        if(lod>1)return;
-        bool spine=s.key&Spine;
-        float sill=std::min(b*.25f,1.15f);
-        for(float edge:{-1.f,1.f}){
-            m.box(s.c+Y*(edge*(b-sill)),{a*2+.72f,sill,c*2+.72f},type==2?Steel:Carbon);
-        }
-        if(!spine&&lod==1)return;
-        int levels=std::clamp(int(b/rng.range(1.65f,3)),1,14);
-        for(int i=0;i<4;i++){
-            V n=i==0?X:i==1?Z:i==2?-X:-Z;
-            V u=cross(Y,n);
-            Basis basis{u,Y,n};
-            float w=i%2? a:c;
-            V p=s.c+n*(i%2? c:a);
-            int fins=rng.integer(1,4);
-            float phase=rng.range(-.75f,.75f);
-            for(int j=0;j<fins;j++){
-                float dx=lerp(-w+.35f,w-.35f,(j+.5f)/fins);
-                V q=p+u*dx;
-                float thick=rng.range(.18f,1.05f);
-                m.box(q+n*.28f,{thick,2*b,.69f},rng.chance(.4f)?Slate:Carbon,basis);
-                if(rng.chance(.18f))m.rect(q+n*.634f+Y*(b*phase),u*(thick*.23f),Y*(b*.21f),rng.chance()?Ice:Yellow);
-            }
-            for(int k=1;k<levels;k++){
-                float y=lerp(-b,b,float(k)/levels);
-                V q=p+Y*y;
-                if(type==2 || type==3 || k%3==1){
-                    float extent=rng.range(.55f,1.0f)*w;
-                    m.box(q,{extent*2,.33f,(type==3?3.6f:1.7f)},type==3?Steel:Deep,basis);
-                    if(lod==0 && rng.chance(.55f)){
-                        m.rect(q+n*(type==3?1.805f:.858f)+u*(extent*.48f),
-                               u*(extent*.35f),Y*.057f,rng.chance()?Light:Coral);
-                    }
-                }
-            }
-            if(lod==1)continue;
-            int strips=rng.integer(1,4);
-            for(int j=0;j<strips;j++){
-                float thick=rng.range(.08f,.4f);
-                V anchor=p+u*rng.range(-w,w)+n*rng.range(.48f,1.6f);
-                float low=-b*rng.range(.35f,1),high=b*rng.range(.6f,1);
-                Ink col=rng.chance(.15f)?Vermilion:rng.chance()?Steel:Carbon;
-                m.pipe(anchor+Y*low,anchor+Y*high,thick,thick,col,6);
-                for(int k=0;k<3;k++){
-                    V q=anchor+Y*lerp(low,high,(k+.25f)/3.15f);
-                    m.box(q,{2*thick+.24f,.24f,2*thick+.22f},Carbon,basis);
-                }
-            }
-            if(spine&&b>6.f&&rng.chance(.7f)){
-                float width=std::min(4.7f,w*.95f);
-                float high=std::min(10.f,b);
-                V q=p+n*1.5f+u*(-w*.47f)+Y*(b*.15f);
-                m.box(q,{width,high,.75f},Carbon,basis);
-                V f=q+n*.39f;
-                m.rect(f,u*(width*.47f),Y*(high*.475f),rng.chance()?Vermilion:Slate);
-                int num=rng.pick(100);
-                float ht=std::min(width*.68f,high*.32f);
-                for(int k=0;k<2;k++)numeral(m,f+n*.02f+u*((k-.5f)*ht*.65f)+Y*(high*.22f),u,Y,ht,k?num%10:num/10,China);
-                for(int j=0;j<8;j++)
-                    m.rect(f+n*.025f+u*((j-3.5f)*width*.09f)-Y*(high*.27f),u*(width*rng.range(.012f,.037f)),Y*(high*.11f),Deep);
-                m.box(q+Y*(high*.51f),{width+.43f,.17f,1.4f},Light,basis);
-            }
-            for(int k=0;k<(spine?9:3);k++){
-                float ext=rng.range(.3f,w*.53f);
-                V q=p+Y*rng.range(-b*.9f,b*.9f)+u*rng.range(-w+ext,w-ext);
-                m.box(q,{2*ext,rng.range(.6f,2.9f),rng.range(.5f,2.6f)},rng.chance()?Deep:Panel,basis);
-            }
-        }
-    }
     void equipment(const Solid& s){
         const auto &[u,v,w]=s.b;
         float a=s.r.x,b=s.r.y,c=s.r.z;
@@ -259,73 +199,325 @@ struct Architecture {
             }
         }
     }
-    void lift(const Field& f){
-        if(f.type!=0)return;
-        V p=f.at+Y*.04f;
-        m.band(p,X,-Z,2.1f,.36f,Carbon,24);
-        m.band(p+Y*.006f,X,-Z,2.f,.095f,Ice,24);
-        m.band(p+Y*.006f,X,-Z,1.64f,.055f,Carbon,24);
-        for(int i=0;i<3;i++)arrow(m,p+Z*((i-1)*.58f)+Y*.009f,X,-Z,.66f,Ice);
-        if(lod>1)return;
-        for(int j=0;j<6;j++){
-            float a=j*tau/6;
-            V axis=X*cosf(a)+Z*sinf(a);
-            V q=p+axis*2.14f;
-            m.box(q+Y*.15f,{.34f,.32f,.31f},Deep);
-            m.box(q+Y*.24f,{.36f,.087f,.34f},Ice);
+    void signboard(V p,V u,V v,float w,float h,const char* words,Ink paint,Ink letters){
+        V n=cross(u,v);
+        m.rect(p,u*(w*.5f),v*(h*.5f),paint);
+        float size=std::min(h*.64f,.89f*w/(std::strlen(words)*.78f));
+        lettering(m,p+n*.013f,u,v,size,words,letters);
+        for(float k:{1.f,-1.f})m.rect(p+n*.009f+u*k*(w*.5f-.076f),u*.026f,v*(h*.39f),letters);
+    }
+    void doorway(V p,V u,V n,float width,float h,bool shop,bool orange,int code){
+        float w=width*.5f;
+        V y=Y;
+        Ink edge=orange?Vermilion:Steel;
+        m.rect(p+y*(h*.5f),u*w,y*(h*.5f),Carbon);
+        m.rect(p+y*(h*.49f)+n*.022f,u*(w*.92f),y*(h*.477f),shop?Glass:Louver);
+        m.rect(p+Y*(h*.93f)+n*.032f,u*(w*.91f),y*(h*.046f),Deep);
+        m.rect(p+Y*(h*.95f)+n*.038f,u*(w*.71f),y*.026f,orange?Yellow:Light);
+        m.rect(p+Y*.16f+n*.038f,u*(w*.96f),y*.157f,Deep);
+        for(float k:{1.f,-1.f}){
+            V jamb=p+u*(k*w*.964f)+y*(h*.5f)+n*.045f;
+            m.box(jamb,{.079f,h,.094f},edge,{u,y,n});
+            m.rect(jamb+y*(h*.22f)+n*.055f,u*.046f,y*.19f,Light);
+        }
+        if(!shop){
+            m.rect(p+y*.95f+n*.027f,u*.022f,y*.9f,Carbon);
+            for(int i=0;i<2;i++)numeral(m,p+n*.041f+u*(i?.133f:-.133f)+y*1.34f,u,y,.36f,i?code%10:code/10,China);
+            m.rect(p+u*(w-.29f)+y*1.13f+n*.051f,u*.072f,y*.18f,Black);
+            m.rect(p+u*(w-.29f)+y*1.16f+n*.057f,u*.051f,y*.036f,Ice);
+        }else{
+            for(int i=-1;i<=1;i++)m.rect(p+u*i*(w*.48f)+y*(h*.48f)+n*.046f,u*.032f,y*(h*.45f),Carbon);
+            m.rect(p+y*.78f+n*.049f,u*(w*.96f),y*.094f,edge);
+            for(int i=0;i<3;i++)m.rect(p+u*w*(.25f+.14f*i)+y*(h*.467f)+n*.054f,u*.081f,y*.126f,i?China:Yellow);
         }
     }
-    void rig(const Chunk& ch){
-        if(lod>1)return;
-        V p=ch.hub;
-        if(rng.chance(.65f)){
-            V a=p+V{rng.range(14.f,23.f),rng.range(8,18),rng.range(23.f,32.f)};
-            V b=p+V{rng.range(-19,-10),rng.range(12,21),rng.range(-32,-18)};
-            int count=lod?2:rng.integer(3,8);
-            float sag=rng.range(2.1f,5.2f);
-            for(int j=0;j<count;j++){
-                V shift=X*(j*.33f);
-                m.cable(a+shift,b+shift,sag+j*.14f,rng.range(.065f,.17f),Carbon,lod?5:11);
+    void building(const Solid& s){
+        const auto &[u,v,w]=s.b;
+        const float a=s.r.x,b=s.r.y,c=s.r.z;
+        bool flats=s.kind==Kind::Housing,shop=s.kind==Kind::Store,cabin=s.kind==Kind::Cabin;
+        bool climb=s.key&Rail,plant=s.key&Steam,wharf=s.key&Dock;
+        Ink coat=flats?Flats:shop?Offices:cabin?Porcelain:Kiln;
+        Ink trim=climb?Vermilion:wharf?Yellow:flats?Chalk:ward==1?Oxide:Deep;
+        Ink roof=cabin?DarkPlate:wharf?Metal:Stone;
+        V top=s.c+v*b,base=s.c-v*b;
+        float tone=.8f+.24f*float((s.key+int(fabsf(s.c.z*7)+fabsf(s.c.x*3)))%9)/8;
+        m.rect(top,w*c,u*a,roof);
+        m.rect(base,u*a,w*c,DarkPlate);
+        for(int k=0;k<4;k++){
+            V n=k==0?w:k==1?u:k==2?-w:-u;
+            V x=cross(v,n);
+            float half=(k&1)?c:a;
+            V p=s.c+n*((k&1)?a:c);
+            m.rect(p,x*half,v*b,climb&&!k?Stone:coat,tone);
+            if(lod>1||b<.6f||half<.49f)continue;
+            V q=p+v*b+n*.018f;
+            m.rect(q-v*.142f,x*half,v*.143f,trim);
+            m.rect(q-v*.396f,x*half,v*.12f,Carbon);
+            if(b>3.36f){
+                m.rect(p-v*(b-.41f)+n*.01f,x*half,v*.42f,Deep);
+                for(float side:{-1.f,1.f}){
+                    V corner=p+x*(side*(half-.15f))+n*.021f;
+                    m.rect(corner,x*.146f,v*b,cabin?Deep:Steel);
+                    m.rect(corner+n*.004f-x*(side*.075f),x*.033f,v*b,Carbon);
+                }
             }
-            for(auto tip:{a,b})m.bar(tip-Y,tip+Y*31,.64f,.72f,Deep);
+            if(climb&&!k){
+                V band=p+Y*(1.32f-p.y)+n*.046f;
+                m.rect(band,x*half,v*.64f,Route);
+                m.rect(band-Y*.79f,x*half,v*.043f,Deep);
+                if(!lod){
+                    lettering(m,band+Y*2.77f+n*.017f,x,v,1.61f,"COMPRESSOR",Carbon);
+                    for(int j=-3;j<=3;j++)arrow(m,band+x*(j*2.52f)+n*.014f,-v,x,.368f,Chalk);
+                }
+                continue;
+            }
+            if(lod||half<1.59f||b<1.4f)continue;
+            // Recesses are kept inside the envelope. Walkable ledges, ducts,
+            // pipes and stairs are generated by the plan as separate solids.
+            if(!cabin&&b>4.7f){
+                float interval=flats?3.23f:4.48f;
+                for(float dy=interval;dy<2*b-.64f;dy+=interval){
+                    m.rect(q-v*dy+n*.004f,x*(half-.27f),v*.056f,flats?Chalk:Deep);
+                    if(plant||flats)m.rect(q-v*(dy+.11f)+n*.006f,x*(half-.27f),v*.062f,Carbon);
+                }
+            }
+            if(k>0&&!(k==2&&cabin))continue;
+            V foot=q-v*(2*b)+n*.031f;
+            if(cabin||shop){
+                bool retail=shop||((s.key&Shop)&&!(s.key&Station));
+                float h=std::min(2.76f,b*1.55f);
+                float l=std::min(half*.93f,retail?4.4f:2.43f);
+                V door=foot+x*(half>3.69f?-.24f*half:0.f);
+                doorway(door,x,n,l,h,retail,wharf||plant,ward+9);
+                if(b*2>h+1.04f){
+                    V label=door+v*(h+.51f)+n*.017f;
+                    const char* trade[]={"AIR","HEAT","ICE","DYE","KILN","FERRY"};
+                    signboard(label,x,v,std::min(half*1.65f,l*1.48f),.85f,
+                        wharf?"DISPATCH":s.key&Reverse?"COIL":s.key&Station?"INTAKE":plant?"STEAM":trade[ward],
+                        wharf?Yellow:retail?Vermilion:Deep,wharf?Black:Light);
+                }
+                if(half>3.41f){
+                    V tap=foot+x*(half-.79f)+v*1.42f;
+                    m.rect(tap,x*.39f,v*.65f,DarkPlate);
+                    m.rect(tap+v*.38f+n*.013f,x*.25f,v*.125f,Glass);
+                    for(int i=-1;i<=1;i++)m.rect(tap+x*(.16f*i)+n*.017f,x*.052f,v*.045f,i?Yellow:Ice);
+                    m.rect(tap-v*.32f+n*.013f,x*.25f,v*.11f,Black);
+                }
+            }else if(b>4.4f&&half>3.1f){
+                float h=std::min(half*.45f,2.34f);
+                const char* names[]={"NINE","LACQUER","CHILL","ARCHIVE","KILN","FERRY"};
+                signboard(q-v*(1.02f+h*.53f)+n*.032f,x,v,half*1.49f,h,
+                    wharf?"WHARF":plant?"BOILER":s.key&Intake?"INTAKE":flats?names[ward]:"WORKS",flats?Deep:wharf?Yellow:Chalk,flats?Light:Carbon);
+            }
         }
-        if(lod==0){
-            V a=p+V{-6,-2,-6},b=p+V{-7,-14,6};
-            for(int j=0;j<4;j++)
-                m.bar(a+X*(4.f*j),b+X*(4.f*j),.31f,.66f,Carbon);
+        if(lod<2&&a>1.81f&&c>1.36f){
+            for(float k:{-1.f,1.f}){
+                m.rect(top+u*(k*(a-.29f))+v*.013f,-w*(c-.15f),-u*.058f,wharf?Yellow:Deep);
+                m.rect(top+w*(k*(c-.29f))+v*.014f,u*(a-.23f),-w*.048f,s.key&Lip?Route:Steel);
+            }
+        }
+    }
+    void road(const Road& path){
+        bool coil=path.kind==Kind::Coil,highway=path.marks&Viaduct;
+        Ink surface=coil?Porcelain:highway?Tarmac:(path.marks&Side)?Grating:Stone;
+        for(size_t i=0;i+1<path.points.size();i++){
+            auto &a=path.points[i],&b=path.points[i+1];
+            float h=path.half;
+            auto ribbon=[&](float pos,float width,float lift,Ink k){
+                V p=a.point(pos-width*.5f,lift);
+                m.quad(p,b.point(pos-width*.5f,lift),b.point(pos+width*.5f,lift),a.point(pos+width*.5f,lift),k);
+            };
+            path.walls(int(i),[&](V a,V b,V c,V d,int wall){
+                Ink color=wall==0?surface:wall==1?DarkPlate:coil?Deep:highway?Steel:Slate;
+                m.tri(a,b,c,Batch::mat(color));m.tri(c,d,a,Batch::mat(color));
+            });
+            if(lod==2)continue;
+            for(float side:{-1.f,1.f}){
+                ribbon(side*(h-.27f),.52f,.013f,coil?Carbon:highway?Chalk:Deep);
+                ribbon(side*(h-.264f),.123f,.025f,coil?(i%6?Ice:Chalk):highway?Deep:Yellow);
+                if(!lod){
+                    V edge=a.point(side*(h+.021f),-.2f),end=b.point(side*(h+.021f),-.2f);
+                    V dh=a.b.y*.074f,dh2=b.b.y*.074f;
+                    if(side>0)m.quad(edge+dh,end+dh2,end-dh2,edge-dh,coil?Ice:Yellow);
+                    else m.quad(edge-dh,end-dh2,end+dh2,edge+dh,coil?Ice:Yellow);
+                }
+            }
+            if(highway&&i%3==0)ribbon(0,.142f,.022f,Chalk);
+            if(coil){
+                ribbon(0,.411f,.021f,Deep);
+                ribbon(0,.134f,.036f,i%7?Ice:Light);
+                if(i%5==1){
+                    for(float k:{-1.f,1.f}){
+                        V q=a.point(k*1.35f,.067f);
+                        m.rect(q,a.b.x*.87f,-a.b.z*.049f,Steel);
+                    }
+                    m.bar(a.point(-h-.04f,-path.thick*.76f),a.point(h+.04f,-path.thick*.76f),.34f,.35f,DarkPlate,1.f,a.b.y);
+                }
+            }
+        }
+    }
+    void round(const Solid& s){
+        if((s.key&Intake)&&s.kind==Kind::Power)return;
+        float r=s.r.x,b=s.r.z;
+        bool tank=s.kind==Kind::Tank,fan=s.key&Lift;
+        auto [x,y,f]=s.b;
+        V start=s.c-f*b,top=s.c+f*b;
+        int count=lod>1?8:tank||fan?24:r>.7f?14:8;
+        Ink color=tank?(s.key&Intake?Metal:Chalk):fan?DarkPlate:(s.key&Steam)?Oxide:s.key&Reverse?Deep:Steel;
+        m.pipe(start,fan?top-f*.27f:top,r,r,color,count);
+        if(lod>1)return;
+        if(fan){
+            m.band(top,x,y,r,r*.17f,Carbon,count);
+            m.band(top+f*.009f,x,y,r*.92f,.093f,Ice,count);
+            for(int j=-11;j<=11;j++){
+                float u=j*r*.07f,l=sqrtf(sq(r*.83f)-u*u);
+                m.rect(top+x*u,x*(r*.009f),y*l,Deep);
+                m.rect(top-f*.016f+y*u,x*l,y*(r*.009f),Steel);
+            }
+            return;
+        }
+        float lip=std::min(r*.12f,.135f);
+        for(float side:{-1.f,1.f}){
+            V a=s.c+f*(b-std::min(.31f,b*.29f))*side;
+            m.pipe(a-f*lip,a+f*lip,r+.054f,r+.054f,Deep,count);
+        }
+        if(!tank){
+            if(!lod&&b>.81f&&r>.36f){
+                int n=int(b/2.69f);
+                for(int i=1;i<=n;i++){
+                    V q=start+f*(2*b*i/(n+1));
+                    m.pipe(q-f*.065f,q+f*.065f,r+.026f,r+.026f,s.key&Reverse?Ice:Deep,count);
+                }
+            }
+            return;
+        }
+        m.band(top+f*.012f,x,y,r*.97f,.18f,Yellow,count);
+        m.band(top+f*.016f,x,y,r*.75f,r*.18f,Carbon,count);
+        int ribs=int(b/2.45f);
+        for(int i=1;i<=ribs;i++){
+            V p=start+f*(2*b*i/(ribs+1));
+            m.pipe(p-f*.18f,p+f*.18f,r+.056f,r+.056f,i%3==1?Deep:Steel,count);
+            if(i%3==1)m.pipe(p+f*.24f,p+f*.71f,r+.021f,r+.021f,Oxide,count,false);
+        }
+        if(lod)return;
+        for(int i=0;i<6;i++){
+            V axis=x*cosf(i*tau/6)+y*sinf(i*tau/6);
+            m.bar(start+axis*r,top+axis*r,.129f,.114f,Deep,1,axis);
+        }
+        if(b>2.2f){
+            V visible=-X,along=Z;
+            V panel=s.c+visible*(r+.082f);
+            m.rect(panel,along*std::min(1.91f,r*.67f),Y*1.61f,Deep);
+            for(int i=0;i<2;i++)numeral(m,panel+visible*.015f+along*((i?1.f:-1.f)*std::min(.61f,r*.28f)),along,Y,std::min(1.7f,r*.91f),i?ward+3:0,Yellow);
+        }
+    }
+    void asset(const Solid& s){
+        auto [u,v,w]=s.b;
+        V r=s.r,p=s.c,top=p+v*r.y;
+        if(s.kind==Kind::Vent){
+            m.casing(p,r*2,.082f,Steel,s.b);
+            if(lod==0){
+                for(float k:{-1.f,1.f}){
+                    V face=p+w*(k*(r.z+.007f));
+                    m.rect(face,u*(k*r.x*.88f),v*(r.y*.7f),Louver);
+                    m.rect(face+v*(r.y*.78f),u*(k*r.x*.63f),v*.044f,Yellow);
+                    m.rect(p+u*(k*(r.x+.012f)),-w*(k*r.z*.85f),v*(r.y*.73f),Louver);
+                }
+                float rad=std::min(r.x,r.z)*.77f;
+                int count=std::max(1,int(r.z/(rad*1.32f)));
+                for(int k=0;k<count;k++){
+                    V q=top+v*.008f+w*(r.z*((k+.5f)*2/count-1));
+                    m.pipe(q,q+v*.033f,rad,rad,Carbon,16);
+                    for(int i=0;i<9;i++){
+                        float t=i*tau/9;
+                        V d=u*cosf(t)-w*sinf(t);
+                        m.rect(q+v*.042f+d*(rad*.53f),d*(rad*.39f),cross(v,d)*(.078f*rad),Steel);
+                    }
+                    for(float l:{.46f,.69f,.89f})m.band(q+v*.054f,u,-w,rad*l,.019f,Deep,16);
+                }
+            }
+        }else if(s.kind==Kind::Load||s.kind==Kind::Counter){
+            bool load=s.kind==Kind::Load;
+            m.casing(p,r*2,.08f,load?(s.key?Oxide:Steel):DarkPlate,s.b);
+            if(!lod&&r.x>.24f){
+                for(float side:{-1.f,1.f}){
+                    V f=p+w*((r.z+.018f)*side);
+                    m.rect(f,u*(r.x*.84f*side),v*(r.y*.64f),Deep);
+                    m.rect(f+v*(.31f*r.y)+w*(.009f*side),u*(r.x*.52f*side),v*.067f,load?Chalk:Ice);
+                    m.rect(top+v*.011f+u*(r.x*.68f*side),u*.041f,-w*r.z,load?Yellow:Steel);
+                }
+            }
+        }else if(s.kind==Kind::Lamp){
+            m.box(p,r*2,Carbon,s.b);
+            if(!lod){
+                m.box(p+v*(r.y*.32f),V{2*r.x+.014f,r.y,2*r.z+.014f},Route,s.b);
+                m.box(top-v*.054f,{2*r.x+.026f,.108f,2*r.z+.024f},Light,s.b);
+            }
+        }else if(s.kind==Kind::Power){
+            m.box(p,r*2,s.key&Spine?Oxide:DarkPlate,s.b);
+            if(lod<2){
+                if(s.key&Drum){
+                    V base=p-v*(r.y+.02f);
+                    m.rect(base,u*(r.x*.87f),w*(r.z*.59f),s.key&Spine?Ice:Carbon);
+                    for(float k:{-1.f,1.f}){
+                        V q=p+w*(k*(r.z+.032f));
+                        m.rect(q,u*(r.x*k*.94f),v*(r.y*.43f),s.key&Spine?Ice:Chalk);
+                        m.rect(q+w*(k*.008f),u*(r.x*k*.72f),v*(r.y*.18f),Carbon);
+                    }
+                }else{
+                    for(float k:{-1.f,1.f}){
+                        m.rect(p+w*(k*(r.z+.012f)),u*(r.x*.46f*k),v*(r.y*.83f),Ice);
+                        m.rect(p+u*(k*(r.x+.012f)),-w*(r.z*.28f*k),v*(r.y*.78f),Ice);
+                    }
+                }
+            }
+        }else if(s.kind==Kind::Stair){
+            m.box(p,r*2,Slate,s.b);m.rect(top+v*.008f-w*(r.z-.034f),u*r.x,-w*.035f,(s.key&Lip)?Yellow:Chalk);
+        }else if(s.kind==Kind::Rail){
+            m.box(p,r*2,s.key&(Under|Pylon)?Deep:Yellow,s.b);
+        }else if(s.kind==Kind::Awning){
+            m.box(p,r*2,s.key&Bay?Metal:s.key&Shop?Canvas:Grating,s.b);
+        }else{
+            m.box(p,r*2,s.key&Spine?DarkPlate:s.key&Bay?Steel:Slate,s.b);
+        }
+    }
+    void apron(){
+        // Lane paint ends at the gutters, leaving the roofs uncluttered.
+        for(int i=0;i<3;i++)arrow(m,{0,.029f,-10.6f-.78f*i},X,-Z,.87f,Route);
+        for(int i=0;i<6;i++)m.rect({2.12f+.165f*i,.023f,-14.02f},X*.046f,-Z*.54f+X*.144f,Carbon);
+        for(int j=0;j<2;j++){
+            V p={-5.19f,4.83f,-8.15f-1.85f*j};
+            numeral(m,p,-Z,Y,2.17f,j?9:0,Carbon);
+        }
+        m.rect({-5.186f,6.19f,-9.06f},-Z*4.81f,Y*.12f,Vermilion);
+        for(int i=0;i<3;i++)arrow(m,V{-3.88f-1.21f*i,.039f,.63f},Z,-X,.68f,Ice);
+        m.rect({0,.036f,-14.75f},X*3.36f,-Z*.21f,Route);
+        m.rect({0,.043f,-14.37f},X*3.36f,-Z*.069f,Carbon);
+        m.rect({-15,.022f,-7.15f},X*2.81f,-Z*.14f,Ice);
+        lettering(m,{-15,.026f,-6.06f},X,-Z,.86f,"COIL",Deep);
+        for(float k:{-1.f,1.f}){
+            for(int j=0;j<6;j++){
+                V p=V{k*2.16f,.023f,-1.4f-j*1.46f};
+                m.rect(p,X*.065f,-Z*.46f,Steel);
+            }
         }
     }
     void build(const Chunk &ch){
         for(const Solid &s:ch.shapes){
-            if(lod>1&&s.kind!=Kind::Hull&&s.kind!=Kind::Floor&&s.kind!=Kind::Plate&&s.kind!=Kind::Concrete)continue;
+            if(lod>1&&std::max({s.r.x,s.r.y,s.r.z})<2.4f)continue;
+            if(s.form==Solid::Form::Cylinder){round(s);continue;}
             switch(s.kind){
                 case Kind::Wall:case Kind::Gate:case Kind::Vault:case Kind::Signal:equipment(s);break;
-                case Kind::Hull:tower(s);break;
-                default:deck(s);
+                case Kind::Housing:case Kind::Workshop:case Kind::Cabin:case Kind::Store:building(s);break;
+                case Kind::Floor:case Kind::Grate:case Kind::Concrete:case Kind::Plate:deck(s);break;
+                default:asset(s);break;
             }
         }
-        for(auto f:ch.fields)lift(f);
-        for(const Site& s:ch.sites)if(lod<2||(s.type==Monument::Turbine&&s.size>10))
-            Landmark(m,s,lod).bake();
-        rig(ch);
-        if(ch.id==Cell{} && lod<2){
-            // A painted apron at the first gap. It stays readable without the HUD.
-            for(int i=0;i<3;i++)arrow(m,{0,.022f,-10.6f-.78f*i},X,-Z,.87f,Route);
-            for(int i=0;i<6;i++)m.rect({2.12f+.165f*i,.023f,-14.02f},X*.046f,-Z*.54f+X*.144f,Carbon);
-            for(int j=0;j<2;j++){
-                V p={-6.484f,4.18f,-9.f-1.68f*j};
-                numeral(m,p,-Z,Y,2.07f,j?9:0,China);
-            }
-            for(int i=0;i<3;i++)arrow(m,V{-3.88f-1.21f*i,.084f,.63f},Z,-X,.71f,Ice);
-            m.rect({-6.481f,5.55f,-10},-Z*2.9f,Y*.07f,Yellow);
-            for(float side:{1.f,-1.f}){
-                V p={3.42f*side,.006f,-14.84f};
-                m.box(p+Y*.44f,{.17f,.87f,.32f},Carbon);
-                m.box(p+Y*.69f,{.18f,.26f,.345f},Route);
-                m.box(p+Y*.88f,{.18f,.054f,.35f},Light);
-            }
-            m.rect({0,.036f,-14.75f},X*3.36f,-Z*.21f,Route);
-            m.rect({0,.043f,-14.37f},X*3.36f,-Z*.069f,Carbon);
+        for(auto &path:ch.roads)road(path);
+        for(const Site& s:ch.sites)Landmark(m,s,lod).bake();
+        if(lod<2){
+            for(auto &line:ch.cables)m.cable(line.a,line.b,line.sag,line.width,Carbon,16);
+            if(ch.id==Cell{})apron();
         }
     }
 };

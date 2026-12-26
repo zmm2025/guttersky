@@ -75,10 +75,14 @@ struct App {
     Input queued{};
     Runner previous{},pose{};
     Lens view{};
-    bool photo=false;
+    bool photo=false,cursorTest=false;
     void init(Bundle& files,Capture &cap){
+        if(!cap.test){
+            auto epoch=std::chrono::system_clock::now().time_since_epoch();
+            game.haulTime=fmod(std::chrono::duration<double>(epoch).count(),86400.);
+        }
         game.restart(cap.seed);
-        if(!cap.test)loadOptions(opts,game);else opts.quality=cap.quality;
+        if(!cap.test){loadOptions(opts,game);HideCursor();}else opts.quality=cap.quality;
         previous=pose=game.r;
         ui.init(files);draw.init(files);
         mixer.init(files,!cap.test);
@@ -86,6 +90,8 @@ struct App {
             if(cap.take!="title")screen=Screen::Play;
             if(cap.take=="help")screen=Screen::Help;
             if(cap.take=="settings")screen=Screen::Settings;
+            if(cap.take=="pause"){screen=Screen::Pause;active=true;cursorTest=true;}
+            if(cap.take=="down"||cap.take=="legs")game.r.pitch=previous.pitch=pose.pitch=-1.465f;
             if(cap.photo){
                 photo=true;view={cap.camera,norm(cap.target-cap.camera,-Z),Y,66};
                 game.city.origin=cap.address;game.city.refresh(cap.camera,true);
@@ -99,7 +105,7 @@ struct App {
     }
     void change(Screen next){
         if(screen==next)return;
-        if(screen==Screen::Play)EnableCursor();
+        if(screen==Screen::Play){EnableCursor();HideCursor();}
         screen=next;
         if(next==Screen::Play){
             active=true;
@@ -150,11 +156,15 @@ struct App {
         }
     }
     void inputs(){
-        if(IsKeyPressed(KEY_F11))ToggleBorderlessWindowed();
+        if(IsKeyPressed(KEY_F11)){
+            ToggleBorderlessWindowed();
+            if(screen!=Screen::Play){EnableCursor();HideCursor();}
+            else{DisableCursor();skipMouse=true;}
+        }
         if(screen!=Screen::Play){menuInput();return;}
         if(!IsWindowFocused()||IsKeyPressed(KEY_ESCAPE)){change(Screen::Pause);return;}
         if(IsKeyPressed(KEY_F3))opts.debug=!opts.debug;
-        if(IsKeyPressed(KEY_F1))opts.hints=!opts.hints;
+        if(IsKeyPressed(KEY_F1))opts.hud=!opts.hud;
         if(IsKeyPressed(KEY_T))game.reset(true);
         if(IsKeyPressed(KEY_R))game.reset();
         if(IsKeyPressed(KEY_F2)){game.restart(10000+hash64(game.city.seed)%90000);draw.prime=true;}
@@ -166,10 +176,8 @@ struct App {
         queued.sideways=float(IsKeyDown(KEY_D))-float(IsKeyDown(KEY_A));
         queued.advance=float(IsKeyDown(KEY_W))-float(IsKeyDown(KEY_S));
         queued.jump|=IsKeyPressed(KEY_SPACE)||GetMouseWheelMove()!=0;
-        queued.flip|=IsKeyPressed(KEY_Q)||IsMouseButtonPressed(MOUSE_BUTTON_RIGHT);
-        queued.restore|=IsKeyPressed(KEY_E);
         queued.jumpDown=IsKeyDown(KEY_SPACE);
-        queued.walk=IsKeyDown(KEY_LEFT_SHIFT)||IsKeyDown(KEY_RIGHT_SHIFT);
+        queued.walk=!opts.autoRun&&!IsKeyDown(KEY_LEFT_SHIFT)&&!IsKeyDown(KEY_RIGHT_SHIFT);
         queued.duck=IsKeyDown(KEY_LEFT_CONTROL)||IsKeyDown(KEY_C)||IsKeyDown(KEY_RIGHT_CONTROL);
     }
     void update(Capture &cap,float dt){
@@ -183,13 +191,20 @@ struct App {
         }else if(screen==Screen::Play){
             accumulator+=dt;
             while(accumulator+1e-8>=tick){
-                auto in=cap.test?(cap.take=="bind"?inversion(game):cap.take=="freight"?freightRun(game):rehearsal(game)):queued;
+                Input in=queued;
+                if(cap.test){
+                    if(cap.take=="coil")in=inversion(game);
+                    else if(cap.take=="freight")in=freightRun(game);
+                    else if(cap.take=="down")in={};
+                    else {in=rehearsal(game);if(cap.take=="legs")in.lookY=0;}
+                }
                 previous=game.r;
                 game.step(in);
-                queued.jump=queued.flip=queued.restore=false;
+                queued.jump=false;
                 accumulator-=tick;
             }
         }
+        if(!photo&&!active&&screen!=Screen::Play)game.haulTime+=dt;
         pose=tween(previous,game.r,sat(float(accumulator/tick)));
         mixer.update(game.events,game.r,game.ward,screen!=Screen::Play,opts.volume,opts.music,opts.effects,game.chamber,game.machinery,game.enginePan);
     }
@@ -211,26 +226,20 @@ struct App {
         draw.detail=opts.quality==0?.71f:opts.quality==1?.86f:1.f;
         draw.cast=opts.quality>0;draw.shadowSize=opts.quality==1?1024:2048;
         draw.begin(GetScreenWidth(),GetScreenHeight());
-        draw.travel=photo?game.haulTime:(!active&&!live?time:std::max(0.,game.haulTime+accumulator-tick));
+        draw.travel=photo||!live?game.haulTime:std::max(0.,game.haulTime+accumulator-tick);
         if(!photo&&(active||live))Anatomy{draw.dynamic}.draw(r,game.city.near,game.clock,opts.motion);
-        if(!game.finished){
-            V p=offset(-CZ-game.city.origin)+Z*7.2f;
-            for(float side:{-1.f,1.f}){
-                draw.dynamic.box(p+X*side*3.85f+Y*1.3f,{.16f,3.9f,.24f},Carbon);
-                draw.dynamic.box(p+X*side*3.85f+Y*2.f,{.195f,2.35f,.27f},Route);
-                draw.dynamic.box(p+X*side*3.85f+Y*3.34f,{.21f,.28f,.27f},Light);
-            }
-        }
         draw.render(game.city,camera,time,ease(11,23,r.speed())*opts.motion,r.landing*opts.motion,
-            sat(r.boost*2+r.gravity.left*2.f+(r.floating?.28f:0.f)),live?0:screen==Screen::Title?.1f:.4f);
+            sat(r.boost*2+r.gravity.mix*.48f+(r.floating?.28f:0.f)),live?0:screen==Screen::Title?.1f:.4f);
         if(photo)return;
         switch(screen){
-            case Screen::Play:ui.hud(game,opts,camera,dt);break;
+            case Screen::Play:if(opts.hud||opts.debug)ui.hud(game,opts,camera,dt);break;
             case Screen::Pause:case Screen::Title:ui.menu(screen,selected,active,game.city.seed);break;
             case Screen::Settings:ui.controlsPanel(opts,setting);break;
-            case Screen::Help:ui.controls();break;
+            case Screen::Help:ui.controls(opts);break;
             case Screen::Credits:ui.credits();break;
         }
+        if(cursorTest)ui.pointer({223.f*ui.s,343.f*ui.s});
+        else if(!live&&(IsWindowFocused()||IsCursorOnScreen()))ui.pointer(GetMousePosition());
     }
 };
 inline int run(Capture &cap,Bundle& files){

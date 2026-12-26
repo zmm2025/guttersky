@@ -20,11 +20,17 @@ struct Hauler {
     int legs=3;
     u32 token()const{return u32(key)|1u;}
     V local(float x,float y,float z)const{return shift+V{x+25.6f,y,z};}
-    float advance(double sec)const{
+    float progress(double sec)const{
         float n=float(fmod((sec+delay)/tempo,2.));
         if(n<0.f)n+=2;
-        float progress=n>1.f?2.f-n:n;
-        return ease(.095f,.905f,progress)*31.f;
+        return n>1.f?2.f-n:n;
+    }
+    float advance(double sec)const{
+        return ease(.054f,.926f,progress(sec))*31.f;
+    }
+    float working(double sec)const{
+        float s=progress(sec);
+        return std::max(ease(.105f,.023f,s),ease(.89f,.986f,s));
     }
     V at(double sec)const{
         float s=advance(sec);
@@ -48,7 +54,7 @@ struct Hauler {
         float q=part-floorf(part);
         float swing=ease(.19f,.51f,q);
         float height=1.93f*4*swing*(1-swing);
-        float center=(j-.5f*(legs-1))*(2*length()-1.45f)/(legs-1);
+        float center=(j-.5f*(legs-1))*6.27f;
         float travel=(floorf(part)+swing-stagger)*stride;
         V p=local(side*rail(),bed+height,-20.f+center-travel);
         return {p,q,swing==0||swing==1};
@@ -75,7 +81,7 @@ inline Hauler hauler(Cell c,u64 seed,V shift={}){
     Rng r{key};
     bool main=c==Cell{};
     float tempo=main?14.75f:r.range(10.8f,23.8f);
-    float delay=main?-.87f:r.range(0.f,tempo*2);
+    float delay=r.range(0.f,tempo*2);
     float h=main?6.15f:r.range(2.8f,9.4f);
     return {shift,key,tempo,delay,h,main?1.1f:r.range(.72f,1.18f),main?-17.f:r.range(-21.f,-12.8f),main?4:r.integer(3,4)};
 }
@@ -84,20 +90,16 @@ struct Scout {
     u64 key;
     float size,phase;
     struct Pose {V p,dir;float tilt,scan;};
-    Pose at(double time,V eye)const{
+    Pose at(double time)const{
         float t=float(fmod(time*.67+phase,tau*2.));
         float swing=t*1.5f;
         float scan=ease(.23f,.88f,cosf(t));
         float dip=.6f+.4f*sinf(t*4.5f);
         V center=from+V{4.18f*sinf(swing),3.15f+.69f*sinf(t*2)+dip*.18f,2.6f*cosf(swing)};
         center.y-=scan*1.2f;
-        V normal=norm(center-eye,Y);
-        float dist=len(center-eye);
-        float avoidance=ease(3.8f,.3f,dist);
-        center+=norm(normal+Y*.9f,Y)*(1.73f*avoidance);
         V gaze=norm(V{cosf(swing),-.061f,-sinf(swing)});
-        V study=norm(lerp(gaze,norm(eye-center),ease(16,3,dist)*.94f),gaze);
-        return {center,study,.21f*sinf(swing)*cosf(.5f*t),scan};
+        V reading=norm(V{.37f*cosf(t*3),-1.f,.57f*sinf(t*2)});
+        return {center,norm(lerp(gaze,reading,scan),gaze),.21f*sinf(swing)*cosf(.5f*t),scan};
     }
     bool activeAt(double t)const{
         return cosf(float(fmod(t*.67+phase,tau)))>.875f;

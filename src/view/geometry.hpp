@@ -5,7 +5,8 @@
 namespace gs {
 enum Ink:u8 {
     Carbon, Deep, Slate, Steel, Chalk, China, Black, Yellow, Vermilion, Light, Ice,
-    Route, Glass, Coral, DarkPlate, Stone, Metal, Grating, Panel, Cloth, Rubber, Skin
+    Route, Glass, Coral, DarkPlate, Stone, Metal, Grating, Panel, Cloth, Rubber, Skin,
+    Flats, Kiln, Offices, Oxide, Canvas, Porcelain, Louver, Tarmac, Tint, Uniform
 };
 struct Vertex { V pos,normal;Color rgba; };
 struct Batch {

@@ -14,37 +14,26 @@ inline Input steer(const Runner& r,V desired,V aim,float strength=1.f){
     input.sideways=dot(dir,r.right())*strength;
     return input;
 }
-// Deterministic controls for replaying the left route through the physics and
-// presentation paths, including the ordinary targeting and binding tests.
+// Follow the public access ramp, leave the stick centred through the drum,
+// then cross the unloading yard. No camera or velocity overrides.
 inline Input inversion(const Game& g){
     const Runner& r=g.r;
     V p=r.p+offset(g.city.origin);
     float n=-p.z;
-    if(n<22&&r.up.y>.98f){
-        V aim=lerp(V{-1,-.21f,-.26f},V{-.62f,.105f,-1},ease(3,12,-p.x));
-        V guide=p.x>-10.6f?V{-14.2f,.1f,.22f}:V{-14.6f,.1f,-6.15f};
-        Input in=steer(r,guide-p,aim);
-        in.flip=n>3.f&&r.gravity.range>0;
-        return in;
+    if(n<9.f){
+        V path=p.x>-10.f?V{-15.2f,0,1.f}:V{-15.1f,0,-6.6f};
+        if(n>3.8f)path={-15.f,0,-10.4f};
+        V gaze=norm(lerp(V{-1.f,-.14f,-.46f},V{0.f,-.13f,-1.f},ease(5.f,14.f,-p.x)));
+        return steer(r,path-p,gaze);
     }
-    if(r.up.x>.9f){
-        V path=V{0,6.38f,-17.f}-p;
-        V gaze=lerp(V{-.12f,.35f,-1.f},V{.03f,.68f,-1.f},ease(10,15,n));
-        Input in=steer(r,path,gaze);
-        in.flip=r.grounded&&n>14.25f&&r.gravity.range>0;
-        return in;
+    if(n<67.f){
+        const Basis &frame=r.gravity.frame;
+        if(!r.gravity.live)return steer(r,V{-15.f,0,-16.f}-p,V{0,-.17f,-1});
+        return steer(r,frame.z,frame.z-frame.y*.162f);
     }
-    if(r.up.y<-.9f){
-        Input in=steer(r,V{-13.64f,0,-27.f}-p-Z*std::max(0.f,n-21.f),V{.12f,.21f,-1.f});
-        in.restore=n>29.8f;
-        return in;
-    }
-    V goal=n<37?V{-13.7f,0,-42}:n<48?V{-12,0,-51}:n<63?V{-7,0,-71}:V{-2,0,-78};
-    V look=lerp(V{.05f,-.35f,-1},V{.38f,-.165f,-1},ease(36,58,n));
-    Input in=steer(r,goal-p,look,n<76?1.f:0.f);
-    in.jump=n>40&&n<43&&r.grounded;
-    in.duck=n>35.f&&n<39.35f;
-    return in;
+    V goal=n<79?V{-14.6f,0,-82.1f}:V{-.1f,0,-83.36f};
+    V gaze=norm(lerp(V{.45f,-.13f,-1},V{1,-.16f,-.15f},ease(67,76,n)));
+    return steer(r,goal-p,gaze,p.x<-1.8f?1.f:0.f);
 }
 inline Input freightRun(const Game& g){
     auto &r=g.r;V p=r.p;
@@ -52,29 +41,34 @@ inline Input freightRun(const Game& g){
     float n=-p.z;
     if(p.x<4.8f&&n<4)
         return steer(r,V{6,0,-2.f}-p,{1.f,-.15f,-.47f});
-    if(p.x<21&&n<10){
+    if(p.x<20.75f&&n<10){
         V gaze=lerp(V{1,.18f,-.26f},V{.42f,-.11f,-1},ease(14,21,p.x));
         return steer(r,V{24.1f,0,-5.9f}-p,gaze);
     }
-    if(n<16.5f){
-        Input in=steer(r,V{23.6f,0,-18}-p,V{.066f,-.19f,-1});
-        in.jump=n>7.f&&r.grounded&&!r.carrier;
+    // A boarding decision observes the hauler. Its schedule is never reset
+    // or held up by a runner, even in a scripted capture.
+    float arrival=load.advance(g.haulTime+.62);
+    if(n<16.5f&&!r.carrier){
+        bool departing=arrival<2.65f||n>9.f||!r.grounded;
+        V goal=departing?V{23.6f,0,-18}:V{23.6f,0,-4.75f};
+        Input in=steer(r,goal-p,V{.066f,-.19f,-1},departing?1:sat(len(reject(goal-p,Y))*.46f));
+        in.jump=departing&&n>7.f&&r.grounded;
         return in;
     }
-    if(n<50.f){
+    if(n<54.7f){
         V at=load.at(g.haulTime);
-        V q=at+V{-1.88f,0,-4.8f}-p;
-        float peek=ease(3.7f,5.4f,float(g.haulTime))*ease(8.4f,6.6f,float(g.haulTime));
+        V q=at+V{-1.88f,0,-4.57f}-p;
+        float peek=ease(6.f,14.f,arrival)*ease(23.f,18.f,arrival);
         V look={-.09f-1.4f*peek,-.14f-.37f*peek,-1.f};
-        if(g.haulTime>11.46)q=V{23.68f,0,-64}-p;
+        if(arrival>27.f)q=V{23.68f,0,-64}-p;
         return steer(r,q,look,sat((len(reject(q,Y))-.36f)*.42f));
     }
-    if(n<63.4f){
+    if(n<64.35f){
         Input in=steer(r,V{24.1f,0,-66.f}-p,V{-.17f,-.29f,-1.f});
-        in.jump=r.carrier&&n>53.1f;
+        in.jump=r.carrier&&n>55.1f;
         return in;
     }
-    V target=V{4.86f,0,-75.98f}-p;
+    V target=(p.x>18.5f?V{16.f,0,-65.93f}:p.x>12.5f?V{10.87f,0,-71.f}:V{4.86f,0,-75.98f})-p;
     return steer(r,target,V{-.87f,-.32f,-.5f},p.x>4.8f?1.f:0.f);
 }
 } // namespace gs

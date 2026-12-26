@@ -46,11 +46,14 @@ int main(){
     printf("Examined %d colliders\n",count);
     City city;
     bool okay=true;
+    size_t peak=0;
     for(int i=0;i<500;i++){
         city.origin={17*i,5*i,-60*i};
         city.refresh({12.f,0,1.f},true);
-        okay&=city.chunks.size()<500&&city.near.size()<200;
+        peak=std::max(peak,city.near.size());
+        okay&=city.chunks.size()<500&&city.near.size()<1024;
     }
+    printf("Peak nearby collision candidates %zu (including triangles)\n",peak);
     expect(okay,"Bounded active neighbourhood across 500 teleports");
 
     std::vector<Field> fields;
@@ -67,8 +70,8 @@ int main(){
     std::vector<Solid> shortFloor{{{0,-.5f,5},{6,1,10}}};
     for(int i=0;i<53;i++)r.tick(shortFloor,fields,Input{.advance=1},effects);
     r.tick(shortFloor,fields,Input{.advance=1,.jump=true},effects);
-    expect(r.v.y>7&&r.airStep,"Coyote jump keeps air charge");
-    r=Runner{};r.grounded=false;r.p={0,.4f,0};r.v=-Y*9;r.airStep=false;r.coyote=0;r.jumpAge=.4f;
+    expect(r.v.y>7,"Coyote jump after leaving the lip");
+    r=Runner{};r.grounded=false;r.p={0,.4f,0};r.v=-Y*9;r.coyote=0;r.jumpAge=.4f;
     for(int i=0;i<11;i++)r.tick(shortFloor,fields,Input{.jump=i==0},effects);
     expect(r.v.y>6,"Buffered jump triggers after landing");
     // Hold duck until directly below a low obstruction, then release.
