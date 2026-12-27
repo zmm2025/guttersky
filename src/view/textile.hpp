@@ -38,6 +38,7 @@ struct Textile:Interior {
             float scallop=sinf(pi*s)*.113f*t;
             V pin=top+u*(s-.5f)+drop*t+out*(pleat*d)-Y*(pleat*scallop);
             Color mat=Batch::mat(color,1.f);
+            mat.a|=flexible;
             mat.g=u8(.5f+255.f*s);mat.b=u8(.5f+255.f*t);
             return Corner{pin,mat};
         };

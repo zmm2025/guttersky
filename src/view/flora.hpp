@@ -188,7 +188,12 @@ struct Botany {
                 V side=u*((i+j)%2?.15f:-.15f);
                 float wd=lod?.21f:r.range(.08f,.195f);
                 blade(q+v*.024f,next+side-v*.082f,w,wd,shade,r.range(.86f,1.23f));
-                if(!lod&&r.chance(.109f))blade(next,next-v*.153f-side,w,.058f,Petal,1.16f);
+                if(!lod&&r.chance(.109f)){
+                    // The blossom turns out of the leaf plane on a short
+                    // stem. A flat back here flickers against the next leaf.
+                    V out=next+w*(.093f+.029f*sinf(i+j*.36f));
+                    blade(next,out-v*.141f-side,w+v*.29f,.058f,Petal,1.16f);
+                }
                 q=next;
             }
         }
@@ -207,6 +212,7 @@ struct Botany {
         }
     }
     void grow(){
+        auto start=m.data.size();
         switch(site.type){
             case Monument::Fig:case Monument::Flowering:tree();break;
             case Monument::Citrus:citrus();break;
@@ -214,6 +220,15 @@ struct Botany {
             case Monument::Vine:curtain();break;
             case Monument::HerbBox:window();break;
             default:break;
+        }
+        for(size_t i=start;i<m.data.size();i++){
+            auto& vertex=m.data[i];
+            if(vertex.rgba.a<Evergreen||vertex.rgba.a>Apricot)continue;
+            float distance=dot(vertex.pos-p,v);
+            if(site.type==Monument::Vine)distance=-distance;
+            float yield=ease(.024f,std::max(.23f,h*.37f),distance);
+            vertex.rgba.b=u8(.5f+255.f*yield);
+            vertex.rgba.a|=flexible;
         }
     }
 };

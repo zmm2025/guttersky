@@ -189,6 +189,37 @@ int moving(){
     return errors;
 }
 }
+int softSurfaces(){
+    int missing=0,leaves=0,held=0,loose=0;
+    for(int lod:{0,1}){
+        Batch plants,fabric;
+        Site tree{Monument::Fig,{0,1,0},{},5.61f,19};
+        Site strand{Monument::Vine,{0,3,0},{},3.47f,11,{3.36f,0,0}};
+        Botany(plants,tree,lod).grow();
+        Botany(plants,strand,lod).grow();
+        for(auto& v:plants.data){
+            auto m=v.rgba.a;
+            bool moves=m&flexible;
+            int dye=m&127;
+            if(dye==Bark&&moves)missing++;
+            if(dye>=Evergreen&&dye<=Apricot){
+                if(!moves)missing++;
+                leaves+=v.rgba.b>115;
+            }
+        }
+        Site flag{Monument::Bunting,zero,{},4.376f,12,{5.611f,0,0}};
+        Interior(fabric,flag,lod).bunting();
+        Textile(fabric,flag,lod).drape(zero,X*3,-Y*6,Z,Madder,.3f,7,14);
+        for(auto& v:fabric.data){
+            if(!(v.rgba.a&flexible)){missing++;continue;}
+            if(fabsf(v.pos.y)<.001f){held++;if(v.rgba.b)missing++;}
+            if(v.pos.y< -3.8f){loose++;if(v.rgba.b<147)missing++;}
+        }
+    }
+    printf("Flexible leaves %d, %d hem points under %d pins, %d missed tags\n",
+        leaves,loose,held,missing);
+    return missing||leaves<200||loose<300||held<100;
+}
 int planters(){
     int trees=0,floating=0;
     for(int detail:{0,1,2,3})for(Cell id:{Cell{},Cell{-7,0,-3},Cell{-7,0,-2},Cell{-2,0,4}}){
@@ -209,7 +240,7 @@ int planters(){
     return floating||trees<42;
 }
 int main(){
-    int errors=moving()+planters();
+    int errors=moving()+planters()+softSurfaces();
     for(int level:{0,1,2,3})errors+=inspect({Cell{},-CZ,CX-CZ,CX},level);
     for(int level:{0,1,2,3})errors+=inspect({Cell{},CZ,CZ+CZ},level);
     for(int level:{0,1,2}){

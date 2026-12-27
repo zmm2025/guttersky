@@ -386,10 +386,6 @@ struct Interior {
             float zoff=sinf(a)*depth*(.26f+.74f*v)+.337f*v*v;
             return at((u-.5f)*w+.053f*w*sinf(v*3.61f),-sag*v,zoff);
         };
-        auto patch=[&](V a,V b,V c,V d,Ink col){
-            m.quad(a,b,c,d,col);
-            m.quad(d,c,b,a,col,.79f);
-        };
         constexpr float rows[]={0,.04f,.084f,.646f,.688f,.719f,.925f,.958f,1};
         int n=lod?7:14;
         Ink field=site.key%3==0?Hibiscus:site.key%3==1?Ultramarine:Enamel;
@@ -397,7 +393,11 @@ struct Interior {
             float t=i/float(n),u=(i+1)/float(n);
             for(int j=0;j<8;++j){
                 Ink ink=j==1||j==4||j==6?(j==4?Suncloth:Lime):field;
-                patch(point(t,rows[j]),point(t,rows[j+1]),point(u,rows[j+1]),point(u,rows[j]),ink);
+                V a=point(t,rows[j]),b=point(t,rows[j+1]);
+                V c=point(u,rows[j+1]),d=point(u,rows[j]);
+                ink=Ink(flexible|ink);
+                m.mapped(ink,b,c,d,a,t,u,rows[j],rows[j+1]);
+                m.mapped(ink,c,b,a,d,u,t,rows[j],rows[j+1],142);
             }
         }
     }

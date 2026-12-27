@@ -721,7 +721,8 @@ struct Architecture {
                     for(int i=0;i<3;i++){
                         V q=face+u*(i*.61f-.68f)+w*.038f;
                         V end=q-v*(.51f+i*.11f)+w*.088f;
-                        m.quad(end-u*.239f,end+u*.239f,q+v*r.y+u*.26f,q+v*r.y-u*.26f,i==0?Canvas:i==1?Tint:Chalk);
+                        Ink fabric=Ink(flexible|(i==0?Canvas:i==1?Tint:Chalk));
+                        m.mapped(fabric,end-u*.239f,end+u*.239f,q+v*r.y+u*.26f,q+v*r.y-u*.26f);
                     }
                 }
             }
