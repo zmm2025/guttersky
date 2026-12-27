@@ -13,6 +13,7 @@ struct Circuit {
         game.city.origin=base;
         r.p=goals[0]+Y*.002f;r.forward=norm(reject(goals[1]-goals[0],Y));
         game.city.refresh(r.p,true);
+        FlightPace check;
         ArcadeRun run;
         for(int j=0;j<int(goals.size())*720;j++){
             Input in=run.follow(game,base,goals,early);
@@ -22,6 +23,7 @@ struct Circuit {
             game.events.sounds.clear();
             if(j>98){
                 measurePace(pace,j*tick,r.speed());
+                if(!check.holds(r,j*tick,11.79f))return false;
                 fast=std::max(fast,r.speed());
                 air+=!r.grounded;
                 if(r.speed()<.47f||r.p.y<-28.f)return false;
@@ -37,7 +39,7 @@ int main(){
         for(float ahead:{2.19f,2.41f,2.65f}){
             bool arrive=c.run(g,path,ahead);
             V p=Fold::frame(c.base,g.city.origin).point(r.p);
-            bool good=arrive&&fabsf(p.y-path.back().y)<.13f&&c.pace>11.79f&&c.fast<12.01f&&c.air==0;
+            bool good=arrive&&fabsf(p.y-path.back().y)<.13f&&c.fast<12.01f&&c.air==0;
             if(good){passed++;continue;}
             printf("%s %.2f  turn%d  at %.3f %.3f %.3f v%.3f..%.3f air%d %s\n",name,ahead,c.corner,p.x,p.y,p.z,c.pace,c.fast,c.air,good?"ok":"FAIL");failures+=!good;
         }
@@ -211,7 +213,7 @@ int main(){
     // Check the dispatch roof and loading lane with no privileged movement.
     g.restart(homeSeed);
     ArcadeRun corridor;
-    for(int i=0;i<3519&&!corridor.done;i++){
+    for(int i=0;i<4600&&!corridor.done;i++){
         g.step(corridor.input(g,false));
         g.events.sounds.clear();
     }

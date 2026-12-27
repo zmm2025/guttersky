@@ -12,6 +12,7 @@ struct Circuit {
         game.city.origin={};
         r.p=goals[0]+Y*.002f;r.forward=norm(reject(goals[1]-goals[0],Y));
         game.city.refresh(r.p,true);
+        FlightPace check;
         for(int j=0;j<int(goals.size())*471;j++){
             V d=norm(reject(goals[corner]-goals[corner-1],Y));
             V delta=reject(goals[corner]-r.p,Y);
@@ -25,6 +26,7 @@ struct Circuit {
             game.events.sounds.clear();
             if(j>98){
                 measurePace(pace,j*tick,r.speed());
+                if(!check.holds(r,j*tick,11.25f))return false;
                 fast=std::max(fast,r.speed());
                 air+=!r.grounded;
                 if(r.speed()<.47f||r.p.y<-28.f)return false;
@@ -40,7 +42,7 @@ int main(){
     auto check=[&](const char* name,std::span<const V> path){
         for(float ahead:{2.13f,2.43f,2.72f}){
             bool arrive=c.run(g,path,ahead);
-            bool ok=arrive&&fabsf(r.p.y-path.back().y)<.12f&&c.air<=2&&c.pace>11.25f&&c.fast<12.1f;
+            bool ok=arrive&&fabsf(r.p.y-path.back().y)<.12f&&c.air<=2&&c.fast<12.1f;
             printf("%s %.2f  turn%d  x%.2f y%.2f z%.2f  %.3f..%.3f m/s  air%d  %s\n",
               name,ahead,c.corner,r.p.x,r.p.y,r.p.z,c.pace,c.fast,c.air,ok?"ok":"FAIL");
             failures+=!ok;

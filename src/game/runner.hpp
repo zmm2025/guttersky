@@ -123,7 +123,17 @@ struct Runner {
     V gait{},torso{};
     float kickOff=1.f,skid=0,landingSoon=0,impact=0;
     float footPhase(float side)const{return fmodf(stride+(side>0?0.f:pi),tau)/tau;}
-    float cadence()const{return std::min(5.15f,speed()/(1.01f+ease(1,10,speed())*1.45f));}
+    float cadence()const{
+        float pace=speed();
+        float rate=std::min(5.15f,pace/(1.01f+ease(1,10,pace)*1.45f));
+        if(!grounded||len2(stairStep)<.0001f)return rate;
+        // Match the footfalls to a whole number of actual treads.
+        // Keep the cadence continuous through a diagonal entry.
+        float steps=fabsf(dot(v,stairStep))/len2(stairStep);
+        float skip=std::clamp(roundf(steps/4.42f),1.f,5.f);
+        float flight=std::clamp(steps/skip,3.89f,5.23f);
+        return lerp(rate,flight,ease(3.1f,8.f,steps));
+    }
     float strideLength()const{return std::clamp(2.f*speed()/std::max(cadence(),.1f),1.1f,5.68f);}
     u32 carrier=0;
     V supportVelocity{};
@@ -133,7 +143,13 @@ struct Runner {
     Action action=Action::Idle;
     Kind groundKind=Kind::Floor;
     Tread tread=Tread::Default,wallTread=Tread::Default;
-    V stairUp{};
+    V stairStep{},riser{};
+    float stairGrade=0;
+    void onFlight(const Solid& s){
+        stairStep=s.stairs()?s.b.z*(2.f*s.r.z/s.risers()):zero;
+        riser=s.stairs()?s.localUp:zero;
+        stairGrade=dot(s.b.z,riser);
+    }
     float coyote=.1f,buffer=0,airTime=0,hang=0,wallTime=0,wallLock=0,wallGrace=0;
     static constexpr float rollTime=.49f;
     float slideLock=0,slideTime=0,roll=0,boost=0,plant=0,landing=0,runTime=0;
@@ -188,7 +204,7 @@ struct Runner {
         turnLean=std::clamp(turnLean+yaw,-.35f,.35f);
     }
     void rebase(Frame3 f){
-        p=f.point(p);v=f.b*v;forward=f.b*forward;up=f.b*up;floorN=f.b*floorN;stairUp=f.b*stairUp;
+        p=f.point(p);v=f.b*v;forward=f.b*forward;up=f.b*up;floorN=f.b*floorN;stairStep=f.b*stairStep;riser=f.b*riser;
         wallN=f.b*wallN;lastWall=f.b*lastWall;wallPoint=f.point(wallPoint);
         supportVelocity=f.b*supportVelocity;gait=f.b*gait;
         torso=f.b*torso;
@@ -514,7 +530,7 @@ struct Runner {
             }
             if(tilt>.68f && tilt>support && (snapping||fall<=4.5f) && plant<=0){
                 support=tilt;grounded=true;floorN=col.n;groundKind=s.kind;tread=footing(s);
-                stairUp=s.stairs()?s.localUp:zero;
+                onFlight(s);
                 carrier=s.kind==Kind::Carrier?s.key:0;supportVelocity=s.velocityAt(col.point);
             }
         };
@@ -540,7 +556,7 @@ struct Runner {
                             p+=up*(raise+.0001f);
                             recoil-=raise*.55f;
                             grounded=true;floorN=lip.normal;groundKind=lip.hit->kind;tread=footing(*lip.hit);
-                            stairUp=lip.hit->stairs()?lip.hit->localUp:zero;
+                            onFlight(*lip.hit);
                             carrier=0;supportVelocity=zero;
                             contact=true;
                             continue;
@@ -563,7 +579,7 @@ struct Runner {
                             if(rise>.005f&&rise<.29f){
                                 p+=up*(rise+.0001f);recoil-=rise*.55f;
                                 grounded=true;floorN=test.normal;groundKind=test.hit->kind;tread=footing(*test.hit);
-                                stairUp=test.hit->stairs()?test.hit->localUp:zero;
+                                onFlight(*test.hit);
                                 carrier=test.hit->kind==Kind::Carrier?test.hit->key:0;supportVelocity=test.hit->velocityAt(test.point);
                                 continue;
                             }
@@ -690,6 +706,26 @@ struct Runner {
                 horiz=norm(horiz+steer*(dt*17.f),along)*mag;
             }else if(effort>.025f){
                 float targetSpeed=(input.walk?7.3f:down&&h<1.48f?4.2f:11.9f)*effort;
+                // Limit the rate of climbing along the flight. A landing
+                // or a turn across the treads has no vertical work to do.
+                float load=0;
+                if(stairGrade!=0){
+                    // A foot following an inclined street rises in its
+                    // own frame. Map the requested heading once, leaving
+                    // existing momentum alone through a changing bank.
+                    V lift=dot(riser,up)>.94f&&dot(riser,floorN)>.65f?riser:up;
+                    V stride=norm(dir-lift*(dot(dir,floorN)/dot(lift,floorN)),dir);
+                    dir=norm(reject(stride,up),dir);
+                    float rise=dot(stride,norm(stairStep))*stairGrade;
+                    float rate=rise>0?2.46f:3.36f;
+                    float limit=std::clamp(rate/std::max(.01f,fabsf(rise)),5.33f,11.9f);
+                    targetSpeed=std::min(targetSpeed,limit*(input.walk?.643f:1.f)*effort);
+                    load=ease(.12f,.444f,fabsf(rise));
+                }
+                auto braking=[&](float speed){
+                    if(input.walk||down)return 21.f;
+                    return std::max(load*13.1f,drive>.04f?.19f:speed>16.f?2.9f:1.04f);
+                };
                 float along=dot(horiz,dir);
                 // A runner can lean through a continuous turn. Redirect the
                 // existing tangent before applying acceleration so a change
@@ -699,7 +735,7 @@ struct Runner {
                     float theta=atan2f(dot(cross(horiz,dir),up),along);
                     float rate=std::clamp(89.f/pace,4.76f,8.2f);
                     V heading=rotate(horiz/pace,up,std::clamp(theta,-dt*rate,dt*rate));
-                    float drag=input.walk?21.f:drive>.04f?.19f:pace>16.f?2.9f:1.04f;
+                    float drag=braking(pace);
                     float acc=acceleration(pace);
                     horiz=heading*approach(pace,targetSpeed,dt*(pace<targetSpeed?acc:drag));
                 }else{
@@ -707,16 +743,15 @@ struct Runner {
                     float brake=(along<0?60.f:42.f);
                     sideways=limit(sideways,std::max(0.f,len(sideways)-dt*brake));
                     float acc=along<0?std::min(51.f,-along/dt+acceleration(0)):acceleration(along);
-                    float drag=input.walk||down?21.f:drive>.04f?.19f:along>16.f?2.9f:1.04f;
+                    float drag=braking(along);
                     along=approach(along,targetSpeed,dt*(along<targetSpeed?acc:drag));
                     horiz=dir*along+sideways;
                 }
             }else horiz=limit(horiz,std::max(0.f,pace-dt*42.f));
-            // Risers in a folded street can lean away from gravity. Gain
-            // height along the actual riser so an ascent straight across
-            // the fold does not pick up a lateral component on every step.
-            V liftAxis=dot(stairUp,up)>.94f&&dot(stairUp,floorN)>.65f?stairUp:up;
-            V tangent=horiz-liftAxis*(dot(horiz,floorN)/dot(floorN,liftAxis));
+            // Reconstruct along the same axis used to remove height.
+            // A tilted riser is a foot target. Using it here would add
+            // lateral velocity on every single tick of a long slide.
+            V tangent=horiz-up*(dot(horiz,floorN)/dot(floorN,up));
             v=norm(tangent,norm(horiz))*len(horiz);
             if(!down&&!slide&&input.advance>.1f&&startReach(dir,scene,buffer>0||input.jumpDown,ev)){doReach(scene,dt,ev,input);return;}
         }else{

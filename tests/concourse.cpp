@@ -22,10 +22,12 @@ static bool walks(){
                 g.city.refresh(r.p,true);
                 int air=0,n=0;float pace=50,fast=0;
                 bool arrive=false;
-                for(;n<1500;n++){
+                FlightPace check;
+                for(;n<2110;n++){
                     g.step(Input{.advance=1});g.events.sounds.clear();
                     if(n>98){
                         measurePace(pace,n*tick,r.speed());
+                        if(!check.holds(r,n*tick,11.65f))break;
                         fast=std::max(fast,r.speed());
                         air+=!r.grounded;
                         if(r.speed()<.5f||r.p.y<-44.f)break;
@@ -37,7 +39,7 @@ static bool walks(){
                     }
                 }
                 min=std::min(min,pace);max=std::max(max,fast);
-                if(!arrive||air||pace<11.65f||fast>12.15f){
+                if(!arrive||air||fast>12.15f){
                     if(fail++<8)printf("Lost %s in %lld/%lld at %.2f %.2f %.2f (%.3f to %.3f m/s, %d airborne ticks)\n",
                             name,id.x,id.z,r.p.x,r.p.y,r.p.z,pace,fast,air);
                 }
@@ -90,11 +92,12 @@ static bool sprint(){
         r.p=course[0]+Y*.002f;r.forward=-Z;
         g.city.refresh(r.p,true);
         ArcadeRun run;
-        for(int i=0;i<5700;++i){
+        FlightPace check;
+        for(int i=0;i<7800;++i){
             auto input=run.follow(g,bank,course,steer);
             if(run.done)break;
             g.step(input);g.events.sounds.clear();
-            if(i>98&&(!r.grounded||(i*tick<1.6f?lostPace(i*tick,r.speed()):r.speed()<11.72f)||r.speed()>12.15f))break;
+            if(i>98&&(!r.grounded||!check.holds(r,i*tick,11.72f)||r.speed()>12.15f))break;
         }
         V at=Fold::frame(bank,g.city.origin).point(r.p);
         if(!run.done||len(at-course[std::size(course)-1])>1.12f){
@@ -320,18 +323,21 @@ static bool aqueduct(){
                 if(dir<0)std::swap(start,end);
                 r.p=start+Y*.002f;r.forward=b.side()*dir;
                 g.city.refresh(r.p,true);
+                FlightPace check;
+                bool steady=true;
                 float minSpeed=25;int air=0;
-                for(int i=0;i<836;++i){
+                for(int i=0;i<1517;++i){
                     g.step({.advance=1});g.events.sounds.clear();
                     if(i>86){
                         measurePace(minSpeed,i*tick,r.speed());
+                        steady&=check.holds(r,i*tick,11.55f);
                         air+=!r.grounded;
                         if(r.speed()<.15f)break;
                     }
                     if(dot(end-r.p,r.forward)<0)break;
                 }
                 slopes++;
-                if(len(r.p-end)<.48f&&minSpeed>11.55f&&!air)passed++;
+                if(len(r.p-end)<.48f&&steady&&!air)passed++;
                 else if(slopes-passed<=6)printf("lost %lld/%lld dir%d %.3f/%.3f pos%.3f %.3f %.3f min%.2f air%d\n",id.x,id.z,dir,c.arch,b.upper,r.p.x,r.p.y,r.p.z,minSpeed,air);
             }
         }
@@ -453,12 +459,15 @@ static bool awnings(){
             float x=c.bank*(23.258f-40.f);
             go({x,c.deck+.003f,0},Z*s);
             int dropped=0;
-            for(int t=0;t<301&&r.p.z*s<17.9f;t++){
+            FlightPace climb;
+            bool steady=true;
+            for(int t=0;t<539&&r.p.z*s<17.9f;t++){
                 g.step(Input{.advance=1});g.events.sounds.clear();
                 if(t>12&&!r.grounded)dropped++;
+                steady&=climb.holds(r,t*tick,11.4f);
             }
             climbs++;
-            if(fabsf(r.p.z)<17.7f||r.p.y<c.deck+6.5f||dropped||r.speed()<11.4f){
+            if(fabsf(r.p.z)<17.7f||r.p.y<c.deck+6.5f||dropped||!steady){
                 if(++fail<=12)printf("ascent %lld/%lld /%d x %.2f y %.2f deck %.2f z %.2f air %d speed %.3f\n",id.x,id.z,s,r.p.x,r.p.y,c.deck,r.p.z,dropped,r.speed());
                 continue;
             }

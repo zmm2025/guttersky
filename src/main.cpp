@@ -384,7 +384,7 @@ struct App {
             else if(cap.take=="siphon")game.haulTime=CableRun::begin;
             else if(cap.take=="swift")game.haulTime=SilkRun::begin;
             else if(cap.take=="lamplighter"||cap.take=="glass")game.haulTime=LighterRun::depart;
-            else if(cap.take!="delivery"&&cap.take!="commute"&&cap.take!="hoist"&&cap.take!="intake")game.haulTime=time;
+            else if(cap.take!="fireescape"&&cap.take!="delivery"&&cap.take!="commute"&&cap.take!="hoist"&&cap.take!="intake")game.haulTime=time;
         }
     }
     void compose(const Capture& cap){

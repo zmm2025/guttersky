@@ -1,6 +1,7 @@
 #include "game/practice.hpp"
 #include "game/posture.hpp"
 #include <cstdio>
+#include "pace.hpp"
 using namespace gs;
 
 namespace {
@@ -96,7 +97,7 @@ int actual(Route route,bool flying=false){
     if(route==Lamp||route==Kiosk){r.forward=roof.approach(route==Lamp);r.pitch=.118f;}
     bool kick=false,spring=false,climbed=false;
     float lastEye=0,yield=0,drive=0;
-    int n=route==Stairs?1180:route==Gallery?412:route==RailVault?292:339;
+    int n=route==Stairs?1580:route==Gallery?412:route==RailVault?292:339;
     for(int i=0;i<n;i++){
         Cell before=g.city.origin;
         int runUp=flying?-22:54;
@@ -218,6 +219,7 @@ int printRun(){
     g.haulTime=SilkRun::begin;
     g.depart(10);
     Check c;auto& r=g.r;
+    FlightPace pace;
     float minPace=100;
     int pitched=0,ridingDown=0,ridingUp=0,cloth=0;
     float slip=0,top=0,hoist=0,awning=0;
@@ -241,14 +243,16 @@ int printRun(){
         if(r.carrier&&r.supportVelocity.y< -4.f){down=r.carrier;ridingDown++;}
         if(r.carrier&&r.supportVelocity.y>4.f){up=r.carrier;ridingUp++;}
         int frame=i-SilkRun::approach;
-        if(frame>389&&frame<1346)minPace=std::min(minPace,r.speed());
-        if(frame>1040&&frame<1330&&r.speed()<11.8f)c.errors++;
+        if(frame>389&&frame<1346+SilkRun::climb){
+            minPace=std::min(minPace,r.speed());
+            if(!pace.holds(r,frame*tick,11.45f))c.errors++;
+        }
         if(g.resetFlash>0)c.errors++;
     }
     printf("two rolls %d down, %d up, %d sideways, stair approach min %.2f, deck %.2f, path %.2f\n",
         ridingDown,ridingUp,pitched,minPace,top,r.path);
     if(!down||!up||down==up||ridingDown<47||ridingUp<440||pitched<66||
-       minPace<11.45f||top<70.f||r.path<275||!r.grounded||c.treads<12||
+       minPace<5.2f||minPace>6.8f||top<70.f||r.path<275||!r.grounded||c.treads<12||
        fabsf(r.p.y-Loom::crown)>.021f||g.city.origin!=CZ+CZ||slip<16.f||
        cloth<192||hoist<.94f||awning<.87f)c.errors++;
     printf("table %.2f, %d cloth samples, sound %.3f & %.3f, y %.3f\n",slip,cloth,hoist,awning,r.p.y);
