@@ -16,7 +16,9 @@ int main(){
         r.forward=run.approach(swing);r.pitch=.118f;
         bool planted=false,caught=false,stepped=false,mantled=false,land=false;
         int grips=0,loose=0;
-        for(int i=0;i<300;i++){
+        // A loaded kiosk climb takes just under three seconds from
+        // rest. Require a grounded finish within the last few strides.
+        for(int i=0;i<(swing?300:372);i++){
             g.step(run.input(g,swing));
             for(auto &sound:g.events.sounds){
                 grips+=sound.type==Cue::Grip;
@@ -55,17 +57,20 @@ int main(){
             r.p={0,.001f,7.5f};r.v=-Z*11.9f;
             bool ascent=false;
             float apex=0;
-            for(int i=0;i<170;i++){
+            // Include the slow wall step and the planted roof exit.
+            // Stop on the first supported stride, before running off.
+            for(int i=0;i<252;i++){
                 float eye=r.p.y+r.eye;
                 bool pulling=r.reach.left>0;
                 r.tick(walls,{},Input{.advance=1,.jump=i==start,.jumpDown=i>=start},ev);
                 if(r.reach.left>0&&h==2.2f)maxHead=std::max(maxHead,fabsf(r.p.y+r.eye-eye)/tick);
                 if(pulling&&r.reach.left<=0&&h<=2.82f)slowest=std::min(slowest,r.speed());
                 ascent|=r.scramble.active;apex=std::max(apex,r.p.y);
+                if(h<8&&r.grounded&&r.p.y>h-.12f&&r.p.z<0)break;
             }
             if(h>8)limited&=apex<4.f&&!r.scramble.active;
-            else if(h>4.7f)step&=ascent&&r.p.y>h-.12f;
-            else flat&=r.p.y>h-.12f&&r.p.z<0;
+            else if(h>4.7f)step&=ascent&&r.grounded&&r.p.y>h-.12f&&r.p.z<0;
+            else flat&=r.grounded&&r.p.y>h-.12f&&r.p.z<0;
         }
     }
     printf("2.2 m catch, head max %.3f, lower ledge exit min %.3f m/s\n",maxHead,slowest);

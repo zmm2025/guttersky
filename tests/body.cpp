@@ -101,7 +101,7 @@ int actual(Route route,bool flying=false){
     if(route==Lamp||route==Kiosk){r.forward=roof.approach(route==Lamp);r.pitch=.118f;}
     bool kick=false,spring=false,climbed=false;
     float lastEye=0,yield=0,drive=0;
-    int n=route==Stairs?1580:route==Gallery?412:route==RailVault?292:339;
+    int n=route==Stairs?1580:route==Gallery?412:route==RailVault?292:route==Kiosk?382:339;
     for(int i=0;i<n;i++){
         Cell before=g.city.origin;
         int runUp=flying?-22:54;
@@ -129,8 +129,13 @@ int actual(Route route,bool flying=false){
             for(auto& leg:pose.legs){
                 if(clearance(leg.joint)<.086f)c.errors++;
                 V sole=leg.end-leg.normal*Posture::sole;
-                for(float d:{-.06f,.185f})
-                    if(clearance(sole+leg.along*d)<-.004f)c.errors++;
+                // The toe hinge bends forward from the ball when the
+                // planted heel lifts off the deck.
+                bool push=&leg==&pose.legs[r.reach.lead>0]&&len2(r.reach.stepOn)>.001f&&
+                          r.reach.phase()>=r.reach.plantTime();
+                V tip=sole+leg.along*.185f;
+                if(push)tip=sole+leg.along*.148f-out*.037f;
+                if(clearance(sole-leg.along*.06f)<-.004f||clearance(tip)<-.004f)c.errors++;
             }
             float t=r.reach.phase(),eye=dot(r.p-edge,r.up)+r.eye;
             // The hips can rise faster than the head as the knees fold.
@@ -169,7 +174,7 @@ int actual(Route route,bool flying=false){
     if(route==Lamp&&(!spring||c.swing<14))c.errors++;
     if(route==Kiosk){
         printf("Shoulder yield %.3f m, drive %.3f m\n",yield,drive);
-        if(!climbed||c.ledge<4||r.p.y<4.f||yield<.016f||drive<.38f)c.errors++;
+        if(!climbed||c.ledge<4||!r.grounded||r.p.y<4.29f||yield<.016f||drive<.38f)c.errors++;
     }
     return c.result(names[route]);
 }
@@ -779,7 +784,8 @@ int counters(){
 // Vary the jump phase as well as the angle. A good pose on either
 // side of a catch can hide a hinge flipping in a single tick.
 int transfers(){
-    int caught=0,errors=0;
+    int caught=0,errors=0,pushes=0,steps=0;
+    float toeSlip=0,landingSlip=0,unsupported=0,handSpeed=0,entryTurn=0;
     float turn=0,glove=0,gap=0,head=0;
     auto angle=[](V a,V b){return acosf(std::clamp(dot(norm(a),norm(b)),-1.f,1.f))/rad;};
     for(float height:{1.61f,2.2f,2.82f,3.2f,3.44f,4.1f,4.8f}){
@@ -790,11 +796,24 @@ int transfers(){
             auto prior=eyes(r,74,1);
             int exit=-1;
             bool climbing=false;
-            for(int j=0;j<225;j++){
+            // A tall wall adds a loaded step. Sample the full release
+            // and the following twenty ticks at the highest sill too.
+            for(int j=0;j<304;j++){
                 r.tick(scene,{},Input{.advance=1,.jump=j==jump,.jumpDown=j>=jump},ev);
                 track.advance(r,scene,j*tick);
                 auto lens=eyes(r,74,1);
                 if(!climbing&&r.reach.high&&r.reach.left>0){caught++;climbing=true;}
+                if(r.scramble.active){
+                    // A tall wall can catch the free knee before the
+                    // hands reach the edge.
+                    for(int i=0;i<2;i++){
+                        auto& leg=track.now.legs[i];
+                        auto& old=track.last.legs[i];
+                        entryTurn=std::max({entryTurn,angle(leg.joint-leg.root,old.joint-old.root),
+                                                       angle(leg.end-leg.joint,old.end-old.joint)});
+                    }
+                    if(dot(track.now.legs[1].joint-track.now.legs[0].joint,track.now.x)<.089f)errors++;
+                }
                 if(!climbing){prior=lens;continue;}
                 auto& edge=r.reach;
                 if(edge.left<=0&&exit<0){
@@ -804,6 +823,7 @@ int transfers(){
                 if(exit>=0&&j-exit>=20)break;
                 head=std::max(head,angle(prior.dir,lens.dir));
                 prior=lens;
+                float closest=100.f;
                 for(int i=0;i<2;i++){
                     auto& pose=track.now;auto& before=track.last;
                     auto check=[&](const auto& limb,const auto& last){
@@ -814,25 +834,97 @@ int transfers(){
                     const auto& leg=pose.legs[i];
                     check(arm,before.arms[i]);check(leg,before.legs[i]);
                     if(exit>=0)continue;
+                    handSpeed=std::max(handSpeed,len(arm.end-before.arms[i].end)/tick);
+                    if(edge.drive(i)>.995f){
+                        V push=leg.end-leg.normal*.078f+leg.along*.217f;
+                        toeSlip=std::max(toeSlip,len(push-edge.hand-edge.foothold[i]));
+                        pushes++;
+                    }
                     glove=std::max(glove,angle(arm.along,before.arms[i].along));
                     auto space=[&](V p){
                         return std::max(dot(p-edge.lip(),edge.out()),dot(p-edge.lip(),edge.normal));
                     };
+                    V ball=leg.end-leg.normal*Posture::sole+leg.along*.148f;
+                    bool pushing=i==(edge.lead>0)&&edge.phase()>=edge.plantTime()&&len2(edge.stepOn)>.001f;
+                    V tip=ball+(pushing?-edge.out():leg.along)*.036f;
                     if(space(leg.joint)<.085f||space(arm.joint)<.064f||
-                       space(leg.end-leg.normal*Posture::sole+leg.along*.184f)<.003f)errors++;
+                       space(tip)<.003f)errors++;
+                    V palm=arm.end-arm.normal*Posture::palm+arm.along*.061f;
+                    // At least one palm stays loaded until the ball of
+                    // the first foot takes the weight on the roof.
+                    closest=std::min(closest,fabsf(space(palm)));
+                    if(pushing){
+                        float slip=len(ball-(edge.hand+edge.stepOn-edge.out()*.148f));
+                        landingSlip=std::max(landingSlip,slip);
+                        closest=std::min(closest,slip);
+                        steps++;
+                    }
                     if(edge.phase()>.25f&&edge.phase()<.45f){
-                        auto palm=arm.end-arm.normal*Posture::palm+arm.along*.061f;
                         if(!r.palms[i].fixed)errors++;
                         gap=std::max(gap,len(palm-r.palms[i].at));
                     }
                 }
+                if(exit<0&&edge.phase()>.239f)unsupported=std::max(unsupported,closest);
             }
             if(climbing&&exit<0)errors++;
         }
     }
     printf("Wall transfers %d, bone %.1f glove %.1f head %.1f deg/tick, slip %.4f, %d invalid\n",
            caught,turn,glove,head,gap,errors);
-    return caught<500||turn>27.f||glove>21.f||head>3.3f||gap>.018f||errors;
+    printf("Wall pressure %d, slip %.4f, deck %d, slip %.4f, gap %.4f, hand %.1f m/s, knee %.1f deg/tick\n",
+           pushes,toeSlip,steps,landingSlip,unsupported,handSpeed,entryTurn);
+    return caught<500||turn>27.f||glove>21.f||head>3.3f||gap>.018f||errors||
+           pushes<16000||toeSlip>.008f||steps<10000||landingSlip>.006f||
+           unsupported>.015f||handSpeed>20.f||entryTurn>22.f;
+}
+
+int splitCoping(){
+    // On a bank the shin ray and the top ray can land on different
+    // boxes. Measure both shoes against the actual wall and deck.
+    int caught=0,errors=0,loaded=0,steps=0;
+    float drift=0,slip=0;
+    for(float bank:{-.173f,0.f,.173f})for(int jump:{35,42,49,56}){
+        Solid scene[]={
+            {{0,-1,0},{32,2,60}},
+            {{0,1.5f,-.071f},{20,3,.142f},Basis{},Kind::Wall},
+            {{0,3.10f,-.071f},{20,.20f,.142f},Basis{},Kind::Wall},
+            {{0,3.09f,-5.142f},{20,.22f,10},Basis{},Kind::Concrete}};
+        Runner r;PoseTrack track;Events ev;
+        V up=Basis{}.turn(X,bank).y;
+        r.p={0,.009f,7.5f};r.forward=norm(reject(-Z,up));r.up=up;r.v=-Z*11.9f;
+        bool seen=false;
+        for(int j=0;j<294;j++){
+            r.tick(scene,{},Input{.advance=1,.jump=j==jump,.jumpDown=j>=jump},ev,tick,up);
+            track.advance(r,scene,j*tick);
+            auto& edge=r.reach;
+            if(edge.left<=0){
+                if(seen)break;
+                continue;
+            }
+            if(!edge.high)continue;
+            if(!seen){
+                if(len2(edge.stepOn)<.01f||fabsf(edge.lip().z)>.005f||
+                   (edge.rise>1.37f&&(len2(edge.foothold[0])<.01f||len2(edge.foothold[1])<.01f)))errors++;
+                seen=true;
+                caught++;
+            }
+            for(int i=0;i<2;i++){
+                auto& leg=track.now.legs[i];
+                if(edge.drive(i)>.995f){
+                    V toe=leg.end-leg.normal*.078f+leg.along*.217f;
+                    drift=std::max(drift,fabsf(toe.z));
+                    loaded++;
+                }
+                if(i==(edge.lead>0)&&edge.phase()>edge.plantTime()){
+                    V ball=leg.end-leg.normal*Posture::sole+leg.along*.148f;
+                    slip=std::max(slip,len(ball-edge.hand-edge.stepOn+edge.out()*.148f));
+                    steps++;
+                }
+            }
+        }
+    }
+    printf("Split coping %d, %d on wall %.4f, %d on deck %.4f, %d invalid\n",caught,loaded,drift,steps,slip,errors);
+    return caught<11||loaded<280||steps<200||drift>.009f||slip>.006f||errors;
 }
 
 int movingLip(){
@@ -866,7 +958,7 @@ int movingLip(){
 }
 }
 int main(){
-    int failed=runningJumps()+runCorners()+wallHands()+transfers()+slideBanks()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
+    int failed=runningJumps()+runCorners()+wallHands()+transfers()+splitCoping()+slideBanks()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
         failed+=inclined(s,angle,Basis{}.turn(Y,s*.3f).turn(X,1.237f*s));

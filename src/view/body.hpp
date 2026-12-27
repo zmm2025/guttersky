@@ -116,6 +116,7 @@ public:
         Skeleton rig(rest,body,r,time);
         std::array<Motion,Skeleton::count> motions;
         for(int i=0;i<Skeleton::count;i++)motions[i]=Motion::between(rest[i],rig.pose[i]);
+        bool planting=std::max(rig.contact[0],rig.contact[1])>0;
         for(size_t i=0;i<points.size();i++){
             auto& p=points[i];
             Motion m=motions[p.bone[0]];
@@ -144,6 +145,22 @@ public:
                 float w=ease(.31f,.061f,match);
                 pos=lerp(pos,blend,w);
                 n=norm(lerp(n,normal,w),n);
+            }
+            // Compress the padding below the thumb as the runner leans
+            // on it. Use the actual contact plane, including moving lips.
+            if(planting&&p.bone[0]>=Skeleton::start(0)+Skeleton::Cuff){
+                int side=p.bone[0]>=Skeleton::start(1);
+                int joint=p.bone[0]-Skeleton::start(side);
+                float weight=rig.contact[side];
+                if(weight>0&&joint>=Skeleton::Cuff&&joint<Skeleton::Elbow){
+                    const auto& hand=r.palms[side];
+                    float h=dot(body.pelvis+pos-hand.at,hand.normal);
+                    if(h<.007f){
+                        float depth=std::min(.012f,.5f*(sqrtf(h*h+.000001f)-h));
+                        pos+=hand.normal*(weight*depth);
+                        n=norm(n+hand.normal*(dot(n,hand.normal)*weight*depth*116.f),n);
+                    }
+                }
             }
             moving[i]={body.pelvis+pos,n,p.dye};
         }

@@ -59,13 +59,13 @@ int main(){
         RoofRun run;
         r.forward=run.approach(swing);
         bool step=false,catchHand=false;
-        for(int i=0;i<300;i++){
+        for(int i=0;i<(swing?300:372);i++){
             g.step(run.input(g,swing));
             step|=r.scramble.used||r.scramble.active;
             catchHand|=r.grip.active;
         }
         printf("plant%d at %.2f %.2f %.2f  step%d grip%d\n",swing,r.p.x,r.p.y,r.p.z,step,catchHand);
-        failures+=swing?!catchHand:(!step||r.p.y<4.29f);
+        failures+=swing?!catchHand:(!step||!r.grounded||r.p.y<4.29f);
     }
     int hits=0;
     for(float shift:{-.41f,0.f,.41f})for(float start:{3.f,6.f,9.f,11.f,13.f,15.f}){
