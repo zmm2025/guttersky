@@ -148,9 +148,18 @@ struct StopRun {
 // air. Keep the same inputs in each camera for side-by-side inspection.
 struct Footwork {
     static Anchor start(){return {{0,0,-5},{31.8f,-15.989f,26.4f},-Z,Y};}
-    Input input(const Game& g) const{
+    Input input(const Game& g,bool glide=false) const{
         int k=int(round(g.clock/tick));
         Input in{};
+        if(glide){
+            // One full slide and a second one interrupted by a jump.
+            // The track is clear on both sides for inspecting the hands.
+            in.advance=k>=54&&k<595;
+            in.duck=(k>=181&&k<307)||(k>=429&&k<491);
+            in.jump=k==491;
+            in.lookY=(g.r.pitch+.179f+.136f*ease(107,199,float(k))*ease(406,305,float(k)))*.091f;
+            return in;
+        }
         in.advance=(k>=54&&k<291)||(k>=411&&k<606)||(k>=773&&k<888);
         in.jump=k==554;
         float pitch=-.149f-.197f*ease(244,326,float(k))*ease(438,338,float(k))

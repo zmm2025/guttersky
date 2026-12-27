@@ -668,8 +668,7 @@ int pillars(){
 // Start on different strides and continue through the first running step.
 int slideBanks(){
     int cases=0,invalid=0,left=0,right=0;
-    float flex=0,lateral=0;
-    float glove=0,heel=0,knee=0;
+    float flex=0,lateral=0,glove=0,knee=0,heel=1,eyeStep=0;
     for(float slope:{0.f,.274f,-.236f,.466f})for(float turn:{0.f,.67f})for(int phase=0;phase<40;phase++){
         auto b=Basis{}.turn(X,-slope);
         Solid floor(-b.y,{40,2,100},b);
@@ -677,30 +676,46 @@ int slideBanks(){
         Runner r;Events e;PoseTrack track;
         r.p=Y*.003f;r.forward=rotate(-Z,Y,turn);
         r.v=norm(reject(r.forward,b.y))*11.9f;
+        int last[2]={-100,-100},scrapes=0;
         bool push=false;
-        for(int j=-31-phase;j<=121;j++){
-            V before=r.p;
+        V eyeV{},back{},hand{};
+        for(int j=-31-phase;j<=140;j++){
+            V before=r.p,eye=eyes(r,74,1).p;
             r.tick(scene,{},Input{.advance=1,.duck=j>=0&&j<73},e);
+            for(auto sound:e.sounds)if(sound.type==Cue::Skid){
+                if(j<29||j>40||sound.pan*r.slideLead>=0)invalid++;
+                scrapes++;
+            }
+            e.sounds.clear();
             track.advance(r,scene,j*tick);
+            for(int i=0;i<2;i++)if(r.soles[i].fixed)last[i]=j;
+            V lens=eyes(r,74,1).p;
+            V dv=lens-eye-eyeV;
+            eyeV=lens-eye;
             if(j<0)continue;
             const auto& pose=track.now;
-            if(len(eyes(r,74,1).p-pose.chest)>.35f)invalid++;
+            if(len(lens-pose.chest)>.35f)invalid++;
+            eyeStep=std::max(eyeStep,len(dv)/tick);
+            if(j==19&&last[r.slideLead<0]<-11)invalid++;
             for(int i=0;i<2;i++){
                 const auto& leg=pose.legs[i];
                 V d=leg.joint-track.last.legs[i].joint-(r.p-before);
                 knee=std::max(knee,len(d));
                 if(j>=73&&r.soles[i].fixed&&!push){
-                    if(i==(r.slideLead>0))invalid++;
+                    if(i==(r.slideLead>0)||dot(pose.pelvis,b.y)>.53f)invalid++;
                     push=true;
                 }
-                if(j<26||j>=73)continue;
+                if(j<42||j>=73)continue;
                 V sole=leg.end-leg.normal*Posture::sole;
                 float contact=dot(sole,b.y)+std::min(-.068f*dot(leg.along,b.y),.187f*dot(leg.along,b.y))
                               -.043f*fabsf(dot(cross(leg.along,leg.normal),b.y));
-                heel=std::max(heel,fabsf(contact));
+                // The pants and glove take the load. The calf and
+                // instep roll together instead of dragging both heels.
+                heel=std::min(heel,contact);
+                if(contact>.143f||dot(norm(leg.joint-leg.end),leg.normal)<.843f)invalid++;
                 if(i==(r.slideLead>0)&&len(leg.end-leg.root)<.848f)invalid++;
             }
-            if(j>=26&&j<73){
+            if(j>=42&&j<73){
                 const auto& arm=pose.arms[r.slideLead<0];
                 V forearm=norm(arm.end-arm.joint);
                 flex=std::max(flex,acosf(std::clamp(dot(forearm,arm.along),-1.f,1.f))/rad);
@@ -708,16 +723,94 @@ int slideBanks(){
                 V pad=arm.end+arm.along*.061f-arm.normal*Posture::palm;
                 if(dot(pad+arm.along*.134f,b.y)<-.005f)invalid++;
                 glove=std::max(glove,fabsf(dot(pad,b.y)));
-                if(!r.slide||!r.grounded||fabsf(dot(pose.pelvis,b.y)-.18f)>.035f)invalid++;
+                if(!r.slide||!r.grounded||fabsf(dot(pose.pelvis,b.y)-.12f)>.015f)invalid++;
+                V balance=pose.arms[r.slideLead>0].end-pose.chest;
+                if(j==46){back=pose.chest-pose.pelvis;hand=balance;}
+                if(j==72&&(len(pose.chest-pose.pelvis-back)<.031f||len(balance-hand)<.041f))invalid++;
             }
         }
-        if(!push||r.skid>.001f||!r.grounded)invalid++;
+        if(!push||r.skid>.001f||!r.grounded||scrapes!=1)invalid++;
         if(r.slideLead<0)left++;else right++;
         cases++;
     }
-    printf("Slide %d starts (%d left, %d right), glove %.3f heel %.3f knee %.3f wrist %.1f, %d invalid\n",
-           cases,left,right,glove,heel,knee,flex,invalid);
-    return invalid||!left||!right||glove>.016f||heel>.015f||knee>.18f||flex>71.f||lateral>.4f;
+    printf("Slide %d starts (%d left, %d right), glove %.3f heel %.3f knee %.3f wrist %.1f eye %.2f, %d invalid\n",
+           cases,left,right,glove,heel,knee,flex,eyeStep,invalid);
+    return invalid||!left||!right||glove>.013f||heel<.018f||knee>.18f||flex>43.f||lateral>.4f||eyeStep>1.87f;
+}
+
+int slideInterruptions(){
+    int errors=0,starts=0,leaps=0;
+    for(int hold:{2,6,15,21,34,48,76,114})for(int kind=0;kind<4;kind++)for(int phase=0;phase<45;phase+=3){
+        Solid floor(-Y,{70,2,124});
+        Scene scene(&floor,1);
+        Runner r;Events e;PoseTrack track;
+        r.p=Y*.003f;r.v=-Z*11.9f;
+        float bank=0,lowest=2;
+        int jumps=0;
+        for(int j=-37-phase;j<hold+115;j++){
+            Input in{.advance=1,.duck=j>=0&&j<hold};
+            if(kind==1)in.jump=j==hold;
+            if(kind==2)in.duck|=j>=hold+3&&j<hold+38;
+            if(kind==3&&j>=hold)in.advance=0;
+            r.tick(scene,{},in,e);track.advance(r,scene,j*tick);
+            for(auto s:e.sounds)if(s.type==Cue::Jump)jumps++;
+            e.sounds.clear();
+            if(j<0)continue;
+            if(!j){bank=r.slideLead;starts++;}
+            if(r.skid>.09f&&r.slideLead!=bank)errors++;
+            const auto& pose=track.now;
+            lowest=std::min(lowest,pose.pelvis.y);
+            if(!std::isfinite(pose.chest.y)||len(eyes(r,74,1).p-pose.chest)>.38f)errors++;
+            if(j==hold+37&&kind==1&&r.grounded)errors++;
+        }
+        if(r.slide||r.skid>0||jumps!=(kind==1)||!r.grounded)errors++;
+        if(kind!=1&&lowest>.149f)errors++;
+        leaps+=jumps;
+    }
+    printf("Slide releases %d, %d buffered jumps, %d invalid\n",starts,leaps,errors);
+    return errors!=0;
+}
+
+int slideGates(){
+    int cases=0,errors=0,leaps=0;
+    float gap=2;
+    for(float lip:{1.09f,1.284f,1.482f})for(float width:{.6f,1.9f,5.8f})
+    for(float lead:{2.63f,3.62f,4.2f})for(float pace:{7.3f,11.9f})for(bool leap:{false,true}){
+        Solid level[]={Solid(-Y,{18,2,90}),Solid({0,lip+.31f,-width*.5f},{2.7f,.62f,width})};
+        Scene scene(level,2);
+        Runner r;Events ev;PoseTrack track;
+        r.p={0,.003f,lead+3.5f};r.v=-Z*pace;
+        int age=-1,jumps=0,leave=-1;
+        bool pressed=false,inside=false;
+        float slow=pace;
+        for(int j=0;j<330;j++){
+            if(r.p.z<=lead)age++;
+            bool launch=leap&&r.p.z<=.092f&&!pressed;
+            pressed|=launch;
+            V before=eyes(r,74,1).p;
+            r.tick(scene,{},Input{.advance=1,.jump=launch,.duck=age>=0&&age<3,.walk=pace<8},ev);
+            track.advance(r,scene,j*tick);
+            for(auto sound:ev.sounds)if(sound.type==Cue::Jump)jumps++;
+            ev.sounds.clear();
+            if(age<0)continue;
+            V eye=eyes(r,74,1).p;
+            if(-r.p.z<width){
+                if(!r.grounded||r.reach.left>0||fabsf(eye.y-before.y)>7.f*tick)errors++;
+                slow=std::min(slow,r.speed());
+            }else if(leave<0)leave=j;
+            if(eye.z<0&&eye.z>-width){
+                gap=std::min(gap,lip-eye.y);
+                if(eye.y+.074f>lip||track.now.chest.y+.16f>lip)errors++;
+                inside=true;
+            }
+            if(leave>=0&&j==leave+33&&leap&&pace>10&&r.grounded)errors++;
+        }
+        if(!inside||leave<0||r.skid>0||!r.grounded||r.h<1.797f||slow<2.7f)errors++;
+        if(jumps>int(leap)||(leap&&pace>10&&jumps!=1))errors++;
+        leaps+=jumps;cases++;
+    }
+    printf("Low gates %d, headroom %.3f, %d takeoffs, %d invalid\n",cases,gap,leaps,errors);
+    return errors!=0;
 }
 
 int counters(){
@@ -958,7 +1051,7 @@ int movingLip(){
 }
 }
 int main(){
-    int failed=runningJumps()+runCorners()+wallHands()+transfers()+splitCoping()+slideBanks()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
+    int failed=runningJumps()+runCorners()+wallHands()+transfers()+splitCoping()+slideBanks()+slideInterruptions()+slideGates()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
         failed+=inclined(s,angle,Basis{}.turn(Y,s*.3f).turn(X,1.237f*s));

@@ -54,7 +54,7 @@ inline void Runner::leaveGround(Scene scene,V base){
     // pavement the incoming foot is closer than the one behind us.
     auto& old=soles[kickOff>0];
     bool carry=old.fixed&&old.surface==Support::Floor&&phase<.175f;
-    if(!carry&&phase>.153f&&stepping>.36f){
+    if(!carry&&phase>std::min(.153f,Footfall(*this).stance-.005f)&&stepping>.36f){
         kickOff=-kickOff;
         t.land=std::clamp((.5f-phase)*1.18f/std::max(cadence(),2.8f),.012f,.058f);
     }
@@ -77,6 +77,14 @@ inline void Runner::leaveGround(Scene scene,V base){
     float push=std::clamp((reach+.423f)/std::max(1.f,pace)-t.land,.011f,.091f);
     t.lift=std::min(.116f,t.land+push);
     t.push=ease(.014f,.064f,push);
+    if(skid>0){
+        float approach=dot(v,floorN)/std::max(.603f,dot(up,floorN));
+        t.pressSpeed=std::clamp(approach,1.2f,18.f);
+    }
+    if(slideDepth>0&&skid>0&&kickOff!=slideLead){
+        float roll=.911f*ease(.248f,.949f,slideDepth);
+        t.roll=std::max(t.roll,roll);
+    }
     t.age=0;
 }
 
@@ -86,6 +94,14 @@ inline void Runner::takeoffStep(float dt){
     t.age+=dt;
     float u=t.age-t.lift;
     if(u>=.224f||grounded||jumpAge>t.age+.012f){t={};return;}
+    if(t.pressSpeed>0){
+        // A slide jump begins with bent knees. Let the upper body
+        // leave the slope at its incoming speed, even on a short
+        // final step where the toe starts behind the hip.
+        float f=sat(1.f-t.age/.219f);
+        t.lower=t.pressSpeed*t.age*f*f*f;
+        return;
+    }
     float height=.009f+.044f*t.push;
     if(u<=0){
         float wind=t.land+(t.lift-t.land)*.319f;
@@ -182,7 +198,8 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
                 pad.weight=0;
             }
         };
-        bool landed=grounded&&!slide&&skid<=heelCatch&&roll<=0&&pace>.85f&&phase<stridePath.stance;
+        bool step=(!slide&&skid<=shoeCatch())||(slidingStep()&&side!=slideLead);
+        bool landed=grounded&&step&&roll<=0&&pace>.85f&&phase<stridePath.stance;
         if(wall){
             V upWall=norm(reject(up,wallN),up);
             V along=norm(cross(upWall,wallN))*sign(dot(cross(upWall,wallN),v));

@@ -8,7 +8,7 @@ struct Input {
     float sideways=0,advance=0,lookX=0,lookY=0;
     bool jump=false,jumpDown=false,duck=false,walk=false,use=false;
 };
-enum class Cue:u8 { Step,Jump,Land,Skid,Vault,Kick,Wall,Boost,Reset,Check,Finish,Select,Flip,Plant,Stride,Pass,Drift,Servo,Couple,Vent,Arrival,Departure,Brake,Depart,Grip,Loose,Tray,Delivery,Dip,Strike,Stamp,Effort,Brush };
+enum class Cue:u8 { Step,Jump,Land,Skid,Vault,Kick,Wall,Boost,Reset,Check,Finish,Select,Flip,Plant,Stride,Pass,Drift,Servo,Couple,Vent,Arrival,Departure,Brake,Depart,Grip,Loose,Tray,Delivery,Dip,Strike,Stamp,Effort,Brush,Rustle };
 struct TransitSound {
     float lift=0,liftPan=0,train=0,trainPan=0,pitch=1;
     float mail=0,mailPan=0,sorting=0;
@@ -181,7 +181,7 @@ struct Runner {
     struct Takeoff {
         Footprint sole{};
         V base{};
-        float age=0,land=0,lift=0,lower=0,push=0,roll=0,approach=0;
+        float age=0,land=0,lift=0,lower=0,push=0,roll=0,approach=0,pressSpeed=0;
         float contact() const{
             if(!sole.fixed||age>lift+.068f)return 0;
             float press=land>0?ease(0,land,age):1.f;
@@ -256,7 +256,7 @@ struct Runner {
     }
     float coyote=.1f,buffer=0,airTime=0,hang=0,wallTime=0,wallLock=0,wallGrace=0;
     static constexpr float rollTime=.49f;
-    float slideLock=0,slideTime=0,slideDepth=0,slideLead=1,roll=0,boost=0,plant=0,landing=0,runTime=0;
+    float slideLock=0,slideTime=0,slideDepth=0,slideSpeed=0,slideLead=1,roll=0,boost=0,plant=0,landing=0,runTime=0;
     float stride=0,eye=1.625f,bob=0,lean=0,airPose=0,reachArm=0,compression=0;
     float recoil=0,recoilV=0,turnLean=0,strike=0,twist=0,fovSpeed=0,dropMeter=0;
     float wallSide=0,jumpAge=8,clearance=height;
@@ -355,11 +355,37 @@ struct Runner {
         if(reach.left>0)return ease(.002f,.704f,reachArm);
         return ease(.014f,.077f,reachArm)*ease(-4.328f,-2.121f,gap);
     }
-    static constexpr float standRate=3.08f,heelCatch=.459f;
+    static constexpr float sitRate=2.829f,standRate=2.39f,heelCatch=.497f,slideBrake=73.f;
+    bool slidingStep()const{
+        return slide&&!seat.active&&slideTime<.151f;
+    }
     // The first push belongs to the folded leg. Only a committed
     // slide needs the forward weight transfer on the way up.
     float slideDrive()const{
-        return ease(.385f,.94f,slideDepth)*ease(slideDepth,slideDepth-.449f,skid)*ease(.0f,.543f,skid);
+        return ease(.402f,.93f,slideDepth)*ease(.0f,.521f,slideDepth-skid)*ease(.036f,.509f,skid);
+    }
+    // The hip hits first, then the ribcage swings down and rebounds
+    // against the bracing arm. A long slide settles as it sheds speed.
+    float slideLoad()const{
+        float fall=ease(.118f,.386f,slideTime);
+        float rebound=.386f*ease(.384f,.627f,slideTime);
+        float settle=.183f*ease(.643f,.966f,slideTime);
+        return (fall-rebound+settle)*ease(3.f,9.5f,speed());
+    }
+    // As the slide coasts, ease the feet back in. The elbow
+    // follows the turn of the ribs before the first planted step.
+    float slideGather()const{
+        return ease(.491f,1.171f,slideTime)*ease(.28f,.941f,skid);
+    }
+    float slideSeat()const{
+        float transfer=ease(.59f,.989f,slideDepth)*ease(.0f,.32f,slideDepth-skid);
+        return lerp(ease(.187f,.949f,skid),ease(.116f,.844f,skid),transfer);
+    }
+    float slidePalm()const{return skid+.12f*slideDrive()*ease(.482f,.703f,skid);}
+    float shoeCatch()const{return lerp(.209f,heelCatch,ease(.334f,.934f,slideDepth));}
+    float slideTilt()const{
+        float rise=ease(.357f,.943f,slideDepth)*ease(.0f,.64f,slideDepth-skid);
+        return (.451f+.441f*slideLoad()-.169f*slideGather())*(1.f-rise)-.4f*rise;
     }
     float speed() const{return len(reject(v,grounded?floorN:up));}
     bool moving()const{return len2(v)>1.f;}
@@ -940,6 +966,27 @@ struct Runner {
         up=target;
         forward=norm(reject(forward,up),-Z);
     }
+    bool overhead(Scene scene,bool entering,bool checkAhead){
+        // Look one stride ahead during a slide. Otherwise use the space
+        // the head will occupy over the front of the crouched capsule.
+        if(entering)slideSpeed=sitRate;
+        if(!entering&&clearance<1.673f)return true;
+        if(!entering&&!checkAhead)return false;
+        V heading=norm(reject(v,up),forward);
+        float scan=std::clamp(speed()*(entering?.317f:.462f*skid),.521f,3.41f);
+        auto face=ray(p+up*1.528f,heading,scan,scene);
+        if(!face)return false;
+        V below=p+up*.742f+heading*(face.t+.048f);
+        auto beam=ray(below,up,.935f,scene);
+        if(!beam||dot(beam.normal,up)>-.57f)return false;
+        if(entering){
+            // Shorten the last step for a late entry, with a limit on
+            // how quickly a runner can get down under a solid bar.
+            float needed=.548f+.224f*ease(.784f,.329f,beam.t);
+            slideSpeed=std::clamp(needed*speed()/std::max(.48f,face.t-.21f),sitRate,3.54f);
+        }
+        return true;
+    }
     void tickMotion(Scene scene,const std::vector<Field>& fields,Input input,float dt,Events& ev){
         auto decay=[dt](float &f){f=std::max(0.f,f-dt);};
         decay(buffer);decay(coyote);decay(plant);decay(slideLock);decay(wallLock);
@@ -956,8 +1003,18 @@ struct Runner {
         if(rideRail(scene,input,ev,dt))return;
         if(grab(scene,input,ev,dt))return;
         if(wallStep(scene,input,ev,dt,dir))return;
-        bool down=input.duck||roll>0;
+        bool slideJump=buffer>0&&skid>0&&grounded;
+        bool startSlide=grounded&&input.duck&&roll<=0&&speed()>5.75f&&!slide&&skid<=0&&slideLock<=0&&buffer<=0;
+        bool ahead=grounded&&((slide&&(!input.duck||slideJump)&&skid>.245f)||
+                              (!slide&&(skid>0||h<1.46f)));
+        bool covered=grounded&&overhead(scene,startSlide,ahead);
+        bool down=((input.duck||(slide&&skid<1.f))&&!slideJump)||covered||roll>0;
         float target=down?crouched:height;
+        // The hood must clear the lip before the body can pass it.
+        // Shaving off the whole capsule at the button press can let
+        // the head through a beam while the hips are still upright.
+        if(down&&(slide||startSlide)&&grounded)
+            target=std::min(h,lerp(height,crouched,ease(.126f,.92f,skid+slideSpeed*dt)));
         float extension=grounded&&skid>.076f?3.316f:6.5f;
         float next=approach(h,target,dt*(down?10.f:extension));
         if(next<h||clear(p,up,next,radius,scene))h=next;
@@ -988,23 +1045,33 @@ struct Runner {
         if(floating&&!wasFloating)ev.emit(Cue::Drift);
         if(grounded){
             coyote=.108f;wallTime=0;wall=false;hang=0;
-            if(input.duck&&roll<=0&&pace>5.75f&&!slide&&slideLock<=0){
+            // A second press while still on the hip continues the glide.
+            if(input.duck&&roll<=0&&pace>3.35f&&!slide&&skid>.889f&&slideDepth>.99f&&buffer<=0)slide=true;
+            if(startSlide){
                 // Send the advancing shoe through and brace on the
                 // opposite hand. Keep that side for the whole slide.
                 float t=footPhase(1.f);
-                slideLead=(t>.022f&&t<.522f)?-1.f:1.f;
+                slideLead=(t<.314f||t>=.814f)?-1.f:1.f;
                 slide=true;slideTime=0;slideLock=.72f;
                 passedGate=false;underFor=0;
-                ev.emit(Cue::Skid,1,0,groundKind,tread);recoilV=-.55f;
+                ev.emit(Cue::Rustle,1,slideLead*.28f);recoilV=-.33f;
             }
-            if(slide&&(!input.duck||pace<3.f)){
+            bool rise=!covered&&((!input.duck&&skid>=.999f)||slideJump);
+            if(slide&&(rise||pace<3.f)){
                 // Start the first running stride on the folded leg.
                 // The old phase can put the long leg behind the hip
                 // before either shoe has come back under the body.
                 slideDepth=skid;
-                if(skid>heelCatch){
+                float carry=ease(.156f,.256f,skid)*ease(1.f,.827f,skid);
+                slideSpeed=lerp(-standRate,slideSpeed,carry);
+                if(skid>.283f){
                     float plant=slideLead>0?1.f:2.f;
-                    stride=pi*(plant-cadence()*(skid-heelCatch)/standRate);
+                    float at=(skid-shoeCatch())/standRate;
+                    // The foot must arrive when the hip has travelled
+                    // back over it, including the time spent braking.
+                    float dv=slideSpeed+standRate;
+                    at+=dv*std::max(0.f,dv-slideBrake*dt)/(2*slideBrake*standRate);
+                    stride=pi*(plant-cadence()*at);
                 }
                 slide=false;
             }
@@ -1013,9 +1080,15 @@ struct Runner {
                 horiz=norm(heading+reject(wish,heading)*(3.25f*dt),heading)*std::max(0.f,pace-1.2f*dt);
             }else if(slide){
                 slideTime+=dt;
+                // Cloth first, then the glove and outside hip hit the surface.
+                auto passed=[&](float t){return skid<t&&skid+slideSpeed*dt>=t;};
+                if(passed(.671f))ev.emit(Cue::Plant,.336f,-.37f*slideLead);
+                if(passed(.827f))
+                    ev.emit(Cue::Skid,.47f+.53f*ease(4.f,11.2f,pace),-.24f*slideLead,groundKind,tread);
                 V along=norm(horiz,forward);
                 float downhill=-dot(norm(reject(along,floorN)),up);
-                float thrust=downhill*18.f-(slideTime<.54f?1.02f:7.76f);
+                float friction=lerp(.513f,2.947f,ease(.118f,.338f,slideTime));
+                float thrust=downhill*18.f-friction-4.83f*ease(.576f,.921f,slideTime);
                 auto roof=ray(p+up*.48f,up,1.21f,scene);
                 if(roof&&dot(roof.normal,up)<-.57f){
                     if(underFor==0.f)passedGate=slideTime>.028f&&slideTime<.525f;
@@ -1029,6 +1102,9 @@ struct Runner {
                 horiz=norm(horiz+steer*(dt*17.f),along)*mag;
             }else if(effort>.025f){
                 float targetSpeed=(input.walk?7.3f:down&&h<1.48f?4.2f:11.9f)*effort;
+                // The first useful acceleration comes from the planted
+                // foot. Keep turning control while the hips are still low.
+                if(slideDepth>0&&skid>shoeCatch())targetSpeed=std::min(targetSpeed,pace);
                 // Limit the rate of climbing along the flight. A landing
                 // or a turn across the treads has no vertical work to do.
                 float load=0;
@@ -1100,7 +1176,7 @@ struct Runner {
             // lateral velocity on every single tick of a long slide.
             V tangent=horiz-up*(dot(horiz,floorN)/dot(floorN,up));
             v=norm(tangent,norm(horiz))*len(horiz);
-            if(!down&&!slide&&input.advance>.1f&&startReach(dir,scene,buffer>0||input.jumpDown,ev)){doReach(scene,dt,ev,input);return;}
+            if(!down&&!slide&&skid<.219f&&input.advance>.1f&&startReach(dir,scene,buffer>0||input.jumpDown,ev)){doReach(scene,dt,ev,input);return;}
         }else{
             slide=false;
             if(input.advance>.1f&&input.jumpDown&&(vertical<2.8f||ray(p+up*.357f,dir,.893f,scene))&&
@@ -1145,18 +1221,25 @@ struct Runner {
             if(wallTime>=1.46f){wallLock=.45f;lastWall=wallN;wallTime=0;}
             wall=false;
         }
-        if(buffer>0){
+        // A deep slide needs the foot to come back under the hip.
+        // Keep the jump buffered until that step, or the edge of the floor.
+        bool loading=skid>shoeCatch()-.034f*ease(.37f,.93f,slideDepth);
+        if(buffer>0&&covered){
+            if(slide)buffer=std::max(buffer,.063f);
+        }else if(slideJump&&loading&&ray(p+up*.26f+dir*(.13f+pace*dt),-up,.578f,scene)){
+            buffer=std::max(buffer,.063f);
+        }else if(buffer>0){
             if(coyote>0){
-                float jump=slide?8.65f:9.15f;
+                float jump=slideJump?8.65f:9.15f;
                 if(pace>6.f&&effort>.3f){
                     auto lip=ray(p+up*.29f+dir*std::clamp(pace*.117f,.77f,1.58f),-up,.96f,scene);
                     if(!lip){
-                        bool push=!slide&&pace>7.f&&coyote>.046f&&dot(norm(horiz,dir),dir)>.72f&&
+                        bool push=!slideJump&&pace>7.f&&coyote>.046f&&dot(norm(horiz,dir),dir)>.72f&&
                             !ray(p+dir*.59f+up*.26f,-up,.9f,scene);
                         reward(Link::Edge,push?1.88f:.95f);
                         if(push){jump+=1.32f;bound=.39f;}
                     }
-                    else if(slide&&slideTime>.16f&&slideTime<.6f)reward(Link::Slide,.57f);
+                    else if(slideJump&&slideTime>.16f&&slideTime<.6f)reward(Link::Slide,.57f);
                 }
                 launch(jump,ev,Cue::Jump);
             }else if(wall||wallGrace>0){
@@ -1192,7 +1275,7 @@ struct Runner {
             v=flat+up*dot(v,up);
         }
         focus=std::max(0.f,focus-dt*.64f);
-        if(drive>0){
+        if(drive>0&&(!grounded||(!slide&&skid<=shoeCatch()))){
             float step=std::min(drive,dt*(bound>0?5.1f:2.86f));
             if(pace>3.5f&&(effort>.12f||slide))v+=norm(reject(v,up))*step*ease(20.f,15.f,pace);
             drive-=step;
@@ -1250,7 +1333,7 @@ struct Runner {
     void footprints(Scene scene,float dt,Events& ev,bool pushing);
     void tickState(float dt,Input input){
         float pace=speed();
-        bool onFeet=(grounded||wall)&&!slide&&roll<=0;
+        bool onFeet=(grounded||wall)&&(!slide||slidingStep())&&roll<=0;
         float weight=ease(.48f,8.76f,pace);
         bool release=sq(input.advance)+sq(input.sideways)<sq(.025f)&&!input.duck;
         bool check=release&&onFeet&&grounded&&skid<.091f&&!seat.active&&reach.left<=0;
@@ -1283,6 +1366,8 @@ struct Runner {
         recoilV+=(-355*recoil-29*recoilV)*dt;recoil+=recoilV*dt;
         recoil=std::clamp(recoil,-.25f,.15f);
         float desired=h-.17f-pushOff*.128f-brakeLoad*(.103f-.04f*landing);
+        if((slide||skid>0||takeoff.pressSpeed>0)&&!seat.active)
+            desired=lerp(desired,1.623f,slide||!grounded?1.f:ease(.571f,.992f,skid));
         if(seat.active)desired=lerp(desired,.829f+.016f*ease(7,12,seat.pace),seated);
         // Raising the knees to swing or vault shortens the collision shape
         // without making the head dive when the ankle clears the obstacle.
@@ -1312,13 +1397,19 @@ struct Runner {
         // yields, then decays through the supporting step.
         landing=damp(landing,strike>.118f?impact:0.f,strike>.118f?30.f:12.f,dt);
         bool low=slide&&!seat.active;
-        // The collision height responds immediately to a lintel. The
-        // seat takes a stride to descend and the hips lead the recovery.
-        if(low||!grounded||skid<=0.f)slideDepth=0;
-        skid=approach(skid,low?1.f:0.f,dt*(low?5.16f:grounded?standRate:9.26f));
+        // Keep the downward velocity on an interrupted slide, then
+        // load the planted foot before reversing the motion.
+        if(low||skid<=0.f)slideDepth=0;
+        else if(!grounded&&slideDepth==0)slideDepth=skid;
+        if(low&&slideSpeed<=0)slideSpeed=sitRate;
+        if(!low&&skid>0)slideSpeed=approach(slideSpeed,grounded?-standRate:-3.248f,dt*slideBrake);
+        if(low||skid>0)skid=std::clamp(skid+dt*slideSpeed,0.f,1.f);
         float target=seat.active?ease(0,seat.duration*.87f,seat.age):0;
         seated=damp(seated,target,seat.active?36.f:15.f,dt);
-        compression=damp(compression,sat((height-h)/(height-crouched)),18,dt);
+        float fold=sat((height-h)/(height-crouched));
+        if(slide||takeoff.pressSpeed>0)fold=smooth(skid);
+        else if(skid>0)fold=std::max(smooth(skid),fold);
+        compression=damp(compression,fold,18,dt);
         turnLean=damp(turnLean,0,10,dt);
         swing=damp(swing,grip.active?1.f:readyGrip,grip.active?68.f:readyGrip>0?39.f:18.f,dt);
         ascent=damp(ascent,scramble.active?1.f:0.f,scramble.active?21.f:15.f,dt);
@@ -1374,7 +1465,7 @@ struct Runner {
             break;
         }
         look(in.lookX,in.lookY);align(pull);V prev=p;
-        bool standing=grounded,onWall=wall,plantable=standing&&!slide&&!seat.active&&skid<.13f&&!carrier;
+        bool standing=grounded,onWall=wall,plantable=standing&&!seat.active&&skid<=heelCatch&&!carrier;
         float lastStep=footPhase(1.f);
         tickMotion(scene,fields,in,dt,ev);
         if(standing&&!grounded)kickOff=lastStep<.5f?1.f:-1.f;
@@ -1388,11 +1479,14 @@ struct Runner {
         path+=len(p-prev);
         tickState(dt,in);
         footprints(scene,dt,ev,in.advance>.245f);
-        clearance=height;
+        float room=height;
         if(h<height-.001f){
             auto roof=ray(p+up*.29f,up,height-.28f,scene);
-            if(roof)clearance=.29f+roof.t;
+            if(roof)room=.29f+roof.t;
         }
+        // The crouch can unwind as the back of the hood clears the
+        // beam. A runner still on the hip already has room to rise.
+        clearance=grounded&&!slide&&clearance<height?std::min(room,clearance+dt*4.81f):room;
     }
     static constexpr float tickPeriod(){return gs::tick;}
 };

@@ -34,7 +34,17 @@ int main(){
     for(int i=0;i<27;i++)r.tick(floor,{},Input{.advance=1,.duck=true},ev);
     speed=r.speed();
     r.tick(floor,{},Input{.advance=1,.jump=true,.duck=true},ev);
-    check(fabsf(r.speed()-speed)<.1f&&r.v.y>7,"Slide jump carries speed");
+    bool loaded=false,carry=true;
+    int wait=0;
+    while(r.grounded&&wait<29){
+        auto& foot=r.soles[r.slideLead<0];
+        loaded|=foot.fixed&&foot.weight>.72f;
+        carry&=fabsf(r.speed()-speed)<.1f;
+        r.tick(floor,{},Input{.advance=1},ev);
+        wait++;
+    }
+    check(wait>0&&wait<29&&loaded&&r.takeoff.sole.fixed,"Slide jump pushes through the folded foot");
+    check(carry&&fabsf(r.speed()-speed)<.1f&&r.v.y>7,"Slide jump carries speed");
     check(r.speed()>10.f,"Slide leaves momentum to carry into a jump");
     float launch=r.speed();
     for(int i=0;i<28;i++)r.tick(floor,{},Input{.advance=1},ev);

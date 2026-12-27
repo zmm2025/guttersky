@@ -154,11 +154,14 @@ public:
                 float weight=rig.contact[side];
                 if(weight>0&&joint>=Skeleton::Cuff&&joint<Skeleton::Elbow){
                     const auto& hand=r.palms[side];
-                    float h=dot(body.pelvis+pos-hand.at,hand.normal);
+                    bool sliding=r.grounded&&r.slidePalm()>.49f&&side==(r.slideLead<0);
+                    V axis=sliding?r.floorN:hand.normal;
+                    V at=sliding?r.p+(r.up-axis)*radius:hand.at;
+                    float h=dot(body.pelvis+pos-at,axis);
                     if(h<.007f){
                         float depth=std::min(.012f,.5f*(sqrtf(h*h+.000001f)-h));
-                        pos+=hand.normal*(weight*depth);
-                        n=norm(n+hand.normal*(dot(n,hand.normal)*weight*depth*116.f),n);
+                        pos+=axis*(weight*depth);
+                        n=norm(n+axis*(dot(n,axis)*weight*depth*116.f),n);
                     }
                 }
             }

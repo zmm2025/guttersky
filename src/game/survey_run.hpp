@@ -154,7 +154,8 @@ struct SurveyRun {
             if(s.move!=Move::Slide)continue;
             V dir=norm(reject(s.p-walk[k-1].p,up));
             float left=dot(s.edge-pos,dir);
-            if(left<3.027f&&left> -1.332f)in.duck=true;
+            float start=std::clamp(r.speed()*.375f,3.03f,5.47f);
+            if(left<start&&left> -1.476f)in.duck=true;
             break;
         }
         for(int k=cursor+1;k<=std::min(m,cursor+4);k++){
