@@ -158,7 +158,7 @@ int moving(){
         for(float distance:{14.f,51.f,98.f,166.f}){
             LighterArt(mesh,worker,t,i%3,distance).bake();check("lamplighter",i);
         }
-        Survey{mesh}.draw(makeScout({},CX,homeSeed),t,zero);check("surveyor",i);
+        Survey{mesh}.draw(makeScout(-Z*7,Z*6,CX,homeSeed),t,zero);check("surveyor",i);
         art.winch(LiftCar{},t,zero);check("lift",i);
         art.mail(ParcelHoist{{},32,11},t,zero);check("post",i);
         art.miner(Cutter{},t,zero);check("cutter",i);

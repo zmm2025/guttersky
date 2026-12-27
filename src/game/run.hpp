@@ -588,12 +588,20 @@ struct Game {
             }
             if(gain>ventilation){ventilation=gain;fanPan=dot(r.right(),source)/std::max(len(source),1.361f);}
         }
+        for(const auto& s:city.targets)if(s.kind==Kind::Vent&&s.form==Solid::Form::Box){
+            V source=s.c+s.b.y*s.r.y-r.p-r.up*1.22f;
+            float gain=.317f*ease(8.36f,.83f,len(source));
+            if(gain>ventilation){ventilation=gain;fanPan=dot(r.right(),norm(source));}
+        }
         for(auto &drone:city.scouts){
-            if(!drone.activeAt(last)&&drone.activeAt(haulTime)){
-                V source=drone.pose.point(drone.at(haulTime).p)-r.p;
-                float gain=ease(28.f,2.f,len(source));
-                if(gain>.02f)events.emit(Cue::Pass,gain*.55f,dot(r.right(),norm(source)));
-            }
+            auto pose=drone.at(haulTime);
+            V source=drone.pose.point(pose.p)-r.p;
+            float gain=ease(21.f,1.77f,len(source));
+            if(gain<.002f)continue;
+            float pan=dot(r.right(),norm(source));
+            float whirr=.336f*gain*(1.f-.64f*pose.scan);
+            if(whirr>ventilation){ventilation=whirr;fanPan=pan;}
+            if(pose.scan>.73f&&!drone.activeAt(last))events.emit(Cue::Pass,gain*.364f,pan);
         }
         for(const auto& path:city.freight){
             V source=path.pose.point(path.at(haulTime)-Y*6)-r.p;

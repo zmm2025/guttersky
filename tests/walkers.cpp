@@ -6,6 +6,39 @@ void check(bool value,const char* what){
     printf("%s  %s\n",value?"PASS":"FAIL",what);
     failures+=!value;
 }
+void inspectionRun(){
+    int flights=0,steps=0,misses=0;
+    for(u64 seed:{homeSeed,u64(19),u64(8337)})for(Cell id:{Cell{},-CZ}){
+        City city;
+        city.reset(seed,id);
+        auto scanner=city.get(id).inspector;
+        if(!scanner)continue;
+        flights++;
+        auto prev=scanner.at(0);
+        int drops=0;
+        for(int i=1;i<=164;i++){
+            double t=scanner.period*i/164.;
+            auto pose=scanner.at(t);
+            steps++;
+            if(dot(pose.dir,prev.dir)<.91f)misses++;
+            if(pose.scan>.95f&&prev.scan<=.95f)drops++;
+            city.refresh(pose.p);
+            for(auto& s:city.near){
+                float r=scanner.size*1.493f;
+                if(collide(pose.p-Y*r,Y,2*r,r,s))misses++;
+            }
+            if(pose.scan>.996f){
+                V v=pose.look-pose.p;
+                auto spot=ray(pose.p,norm(v),len(v)+1.f,city.near);
+                if(!spot||len(spot.point-pose.look)>.172f)misses++;
+            }
+            prev=pose;
+        }
+        if(drops!=2)misses++;
+    }
+    printf("%d inspection flights, %d samples, %d misses\n",flights,steps,misses);
+    check(flights>=5&&!misses,"Inspection units clear both berths and read two actual roof fixtures");
+}
 void berthClearance(){
     int samples=0;
     float house=100,gap=100,deck=100,retracted=100;
@@ -50,6 +83,7 @@ void berthClearance(){
 }
 int main(){
     berthClearance();
+    inspectionRun();
     Game g;g.restart(homeSeed);
     g.city.reset(homeSeed,-CZ);
     Hauler load=Borough::worker(-CZ,homeSeed);

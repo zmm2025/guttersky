@@ -127,50 +127,67 @@ inline Hauler hauler(Cell c,u64 seed,V shift={}){
     float h=main?6.15f:r.range(2.8f,9.4f);
     return {shift,key,tempo,delay,h,main?1.1f:r.range(.72f,1.18f),main?-17.f:r.range(-21.f,-12.8f),main?4:r.integer(3,4)};
 }
+// Patrol two roof fixtures. Gain clearance on the crossing, then brake
+// over the equipment and nose down to take a reading.
 struct Scout {
-    V from;
-    u64 key;
-    float size,phase;
-    struct Pose {V p,dir;float tilt,scan;};
+    V from{},to{};
+    u64 key=0;
+    float size=0,phase=0,period=1,reach=1;
+    explicit operator bool()const{return size>0;}
+    V middle()const{return (from+to)*.5f+Y*3.61f;}
+    struct Pose {
+        V p,dir;
+        float tilt,scan;
+        V look;
+        Basis frame()const{return Basis::along(dir).turn(dir,tilt);}
+    };
+    V site(float s,float c)const{
+        V out=cross(Y,norm(reject(to-from,Y),Z));
+        float rise=2.68f+size*.52f+.718f*s*s;
+        return lerp(from,to,.5f-.5f*c)+out*(1.418f*c+.62f*s)+Y*rise;
+    }
     Pose at(double time)const{
-        float t=float(fmod(time*.67+phase,tau*2.));
-        float swing=t*1.5f;
-        float scan=ease(.23f,.88f,cosf(t));
-        float dip=.6f+.4f*sinf(t*4.5f);
-        V center=from+V{3.57f*sinf(swing),3.76f+.54f*sinf(t*2)+dip*.18f,2.6f*cosf(swing)};
-        center.y-=scan*.72f;
-        V gaze=norm(V{cosf(swing),-.061f,-sinf(swing)});
-        V reading=norm(V{.37f*cosf(t*3),-1.f,.57f*sinf(t*2)});
-        return {center,norm(lerp(gaze,reading,scan),gaze),.21f*sinf(swing)*cosf(.5f*t),scan};
+        float a=float(fmod(time,period))*(tau/period)+phase;
+        float yaw=a-.4f*sinf(2*a);
+        float s=sinf(yaw),c=cosf(yaw);
+        float scan=ease(.826f,.989f,fabsf(c));
+        V along=norm(reject(to-from,Y),Z),out=cross(Y,along);
+        V p=site(s,c)+Y*(.088f*sinf(7*a));
+        V look=(c>0?from:to)+along*(.241f*sinf(6*a))+.071f*Y;
+        V travel=norm(along*s-out*c-Y*.164f);
+        V lens=norm(lerp(travel,norm(look-p),scan),travel);
+        return {p,lens,.197f*s+.058f*cosf(a*5),scan,look};
+    }
+    struct Wing {V center;Basis b;};
+    Wing wing(const Pose& pose,Basis b,float side,double time)const{
+        float bank=side*(.09f+.39f*pose.scan+.067f*float(sin(6.3*time+side)));
+        Basis w=b.turn(b.z,bank);
+        V hinge=pose.p+(b.y*.13f+b.x*(side*.39f)-b.z*.12f)*size;
+        return {hinge+w.x*(side*.62f*size*reach),w};
     }
     template<class F> void parts(double t,double prev,F emit)const{
         Pose pose=at(t),was=at(prev);
         float rate=t>prev?1.f/float(t-prev):0;
-        V velocity=(pose.p-was.p)*rate;
-        Basis frame=Basis::along(pose.dir).turn(pose.dir,pose.tilt);
-        V center=pose.p+frame.y*(.13f*size);
-        Solid body(center,V{.86f,.77f,1.04f}*size,frame,Kind::Carrier,u32(key)|1u);
-        body.speed=velocity;
-        body.angular=cross(was.dir,pose.dir)*rate;
-        emit(body);
+        Basis b=pose.frame(),last=was.frame();
+        auto part=[&](V p,V q,Basis frame,Basis prior,V dimensions,u64 token){
+            Solid s(p,dimensions*size,frame,Kind::Carrier,u32(token)|1u);
+            s.speed=(p-q)*rate;
+            s.angular=(cross(prior.x,frame.x)+cross(prior.y,frame.y)+cross(prior.z,frame.z))*(rate*.5f);
+            emit(s);
+        };
+        part(pose.p+b.y*(.13f*size),was.p+last.y*(.13f*size),b,last,{.86f,.84f,1.14f},key);
         for(float side:{-1.f,1.f}){
-            V offset=frame.x*(side*.92f*size)-frame.z*(.12f*size);
-            Solid wing(center+offset,V{.67f,.35f,1.01f}*size,frame,Kind::Carrier,
-                u32(hash64(key+(side>0?1:2)))|1u);
-            wing.speed=velocity+cross(body.angular,offset);wing.angular=body.angular;
-            emit(wing);
+            auto now=wing(pose,b,side,t),old=wing(was,last,side,prev);
+            part(now.center,old.center,now.b,old.b,{.691f,.429f,1.13f},hash64(key+(side>0?1:2)));
         }
     }
-    bool activeAt(double t)const{
-        return cosf(float(fmod(t*.67+phase,tau)))>.875f;
-    }
+    bool activeAt(double t)const{return at(t).scan>.73f;}
 };
-inline bool inspected(Cell c,u64 seed){
-    return c== -CZ||(c!=Cell{}&&hashCell(c,seed+7121)%7<2);
-}
-inline Scout makeScout(V hub,Cell c,u64 seed){
+inline Scout makeScout(V a,V b,Cell c,u64 seed){
     u64 code=hashCell(c,seed+52417);
     Rng r{code};
-    return {hub,code,c== -CZ?1.06f:r.range(.46f,1.21f),c== -CZ?1.19f:r.range(0,tau)};
+    float size=c== -CZ?.786f:r.range(.51f,.83f);
+    float phase=c== -CZ?.036f:r.range(0,tau);
+    return {a,b,code,size,phase,r.range(7.62f,11.41f)+len(b-a)*.596f,r.range(.85f,1.18f)};
 }
 } // namespace gs

@@ -1,6 +1,7 @@
 #pragma once
 #include "transit.hpp"
 #include "drying.hpp"
+#include "inspection.hpp"
 #include "sluice.hpp"
 #include "lamplighter.hpp"
 #include <unordered_map>
@@ -61,7 +62,10 @@ public:
     V sampled{1.e9f,0,0};
     static Chunk build(Cell p,u64 seed,int level=0){
         if(p.y<0)return Lantern(p,seed,level).make();
-        return p.y?Sluice(p,seed,level).make():Fabric(p,seed,level).make();
+        if(p.y)return Sluice(p,seed,level).make();
+        auto ch=Fabric(p,seed,level).make();
+        if(level<2)Inspection::assign(ch,seed);
+        return ch;
     }
     Chunk& get(Cell p){
         auto it=chunks.find(p);
@@ -125,7 +129,7 @@ public:
                 });
             }
             for(const auto& room:ch.halls)halls.emplace_back(room,frame);
-            if(ch.hasScout&&len2(ch.hub-q)<sq(48.f))scouts.emplace_back(makeScout(ch.hub,id,seed),frame);
+            if(ch.inspector&&len2(ch.inspector.middle()-q)<sq(51.f))scouts.emplace_back(ch.inspector,frame);
             for(const auto& mill:ch.cutters)cutters.emplace_back(mill,frame);
             for(const auto& chain:ch.spindles)spindles.emplace_back(chain,frame);
             for(const auto& chain:ch.sorters)sorters.emplace_back(chain,frame);

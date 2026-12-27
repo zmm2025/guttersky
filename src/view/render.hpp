@@ -292,7 +292,7 @@ struct Stream {
                 for(auto& chain:ch.spindles)spindles.emplace_back(chain,n.pose);
                 for(auto& chain:ch.sorters)sorters.emplace_back(chain,n.pose);
                 for(auto& car:ch.lifts)lifts.emplace_back(car,n.pose);
-                if(ch.hasScout)scouts.emplace_back(makeScout(ch.hub,n.id,city.seed),n.pose);
+                if(ch.inspector)scouts.emplace_back(ch.inspector,n.pose);
                 if(ch.activeFreight)freight.emplace_back(ch.route,n.pose);
                 for(Site site:ch.sites){
                     if(site.type==Monument::Drying)
@@ -497,6 +497,10 @@ struct Renderer {
             }else if(s.kind==Kind::Power&&(s.key&Reverse))add(s.c,-4.65f);
         }
         for(auto &f:city.fields)if(!f.type)add(f.at+Y*.78f,-4.3f);
+        for(auto& inspector:stream.scouts){
+            auto pose=inspector.at(travel);
+            if(pose.scan>.03f)add(inspector.pose.point(pose.look+Y*.493f),-2.96f*pose.scan);
+        }
         Vector4 positions[10]{};
         for(int i=0;i<count;i++){
             auto &p=lamps[i];
@@ -527,6 +531,10 @@ struct Renderer {
             MarketArt(dynamic,s.site,0).hands(Tramway::phase(travel,s.offset));
         });
         for(auto &s:stream.fans)place(s.pose,[&]{
+            if(s.type==Monument::Exhaust){
+                Architecture::rotor(dynamic,s,travel);
+                return;
+            }
             float t=time*(.12f+float(s.key%200)*.001f);
             float d=len(s.pose.point(s.at)-camera.p)/detail;
             int lod=d<65.f?0:d<201.f?1:2;
