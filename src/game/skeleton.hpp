@@ -37,7 +37,10 @@ struct Skeleton {
         V link=rest[parent].b.local(rest[joint].p-rest[parent].p);
         pose[joint]={a.p+a.b*link,b};
     }
-    void digits(int root,float side,float open,bool hold){
+    // The bind glove is cupped. During a plant the knuckles come
+    // down and the fingers extend back along the support plane.
+    std::array<float,2> contact{};
+    void digits(int root,float side,float open,bool hold,float press){
         // The little finger closes first. The thumb opposes the fingers
         // into the palm, then wraps across the index on a tight grip.
         const Basis palm=pose[root+Hand].b;
@@ -71,11 +74,14 @@ struct Skeleton {
                     float tuck=lerp(curl,.05f+.331f*curl,relaxed);
                     b=b.turn(palm.x,-oppose[j]*tuck);
                     // A flat brace opens the thumb beside the palm.
-                    if(!j&&!hold)b=b.turn(palm.z,side*(.241f*ease(.91f,1.f,open)+.054f*relaxed));
+                    if(!j&&!hold)b=b.turn(palm.z,side*(.241f*ease(.91f,1.f,open)+.054f*relaxed+.422f*press));
                     b=b.turn(palm.y,(j==0?.359f:-.315f)*side*tuck);
                 }else{
                     float splay=(1.48f-digit)*(.052f*(open-.52f)-.093f*relaxed);
-                    if(!j)b=b.turn(palm.x,-splay);
+                    if(!j){
+                        const float extend[4]={.513f,.508f,.492f,.495f};
+                        b=b.turn(palm.x,-splay).turn(palm.z,side*extend[digit]*press);
+                    }
                     b=b.turn(palm.z,-side*flex[j]*wrap);
                 }
                 place(k,parent,b);
@@ -93,7 +99,7 @@ struct Skeleton {
         pose[root+Heel]={l.end-origin,shoe};
         place(root+Toe,root+Heel,shoe.turn(shoe.x,load));
     }
-    void sleeve(int root,const Posture::Limb& arm,V origin,Basis torso,float side,bool hold){
+    void sleeve(int root,const Posture::Limb& arm,V origin,Basis torso,float side,bool hold,float press){
         V shoulder=arm.root-origin;
         V socket=pose[Ribs].p+torso.x*(side*.193f);
         V u=norm(arm.root-arm.joint,Y),v=norm(arm.joint-arm.end,Y);
@@ -106,8 +112,8 @@ struct Skeleton {
         pose[root+Elbow]={shoulder,elbow};
         pose[root+Lower]={arm.joint-origin,fore.turn(v,arm.twist*.16f)};
         pose[root+Cuff]={arm.joint-origin,fore.turn(v,arm.twist*.867f)};
-        pose[root+Hand]={arm.end-origin,palm};
-        digits(root,side,arm.open,hold);
+        pose[root+Hand]={arm.end-origin,palm.turn(palm.z,-side*.211f*press)};
+        digits(root,side,arm.open,hold,press);
     }
     Skeleton(const Frames& bind,const Posture& p,const Runner& r,float time):rest(bind){
         V spine=norm(p.chest-p.pelvis,p.y);
@@ -117,7 +123,9 @@ struct Skeleton {
         pose[Abdomen]={(p.chest-p.pelvis)*.457f,upright(p.waist+p.shoulders,spine)};
         pose[Ribs]={p.chest-p.pelvis,ribs};
         V throat=pose[Ribs].p+spine*.077f+ribs.z*.008f;
-        V face=rotate(r.forward,r.right(),std::clamp(r.pitch*.64f,-.8f,.66f));
+        float look=r.reach.high?r.reachArm*ease(.0f,.163f,r.reach.phase()):0;
+        float tilt=lerp(r.ascent*.243f,r.reach.gaze(),look);
+        V face=rotate(r.forward,r.right(),std::clamp(r.pitch*.64f+tilt,-1.153f,.719f));
         Basis head{r.right(),norm(cross(r.right(),face),p.y),-face};
         if(r.roll>0){
             head=upright(p.waist,p.balance);
@@ -151,6 +159,10 @@ struct Skeleton {
                 float roll=asinf(std::clamp(-dot(l.along,r.takeoff.sole.normal),0.f,.842f));
                 load=std::max(load,r.takeoffLoad()*roll);
             }
+            if(r.reach.left>0&&r.reach.high&&i==(r.reach.lead>0)&&len2(r.reach.stepOn)>.001f){
+                float roll=asinf(std::clamp(-dot(l.along,r.reach.normal),0.f,.878f));
+                load=std::max(load,roll*ease(.68f,r.reach.plantTime(),r.reach.phase()));
+            }
             // A braking stride can open the lock before the shoe has
             // actually cleared the pavement. Keep the forefoot flexed
             // until the ball and the tip have both passed the ground.
@@ -162,8 +174,15 @@ struct Skeleton {
                 load=std::max(load,roll*ease(.082f,.004f,gap));
             }
             foot(start(i),l,p.pelvis,belt.x,load);
-            sleeve(start(i),p.arms[i],p.pelvis,ribs,i?1.f:-1.f,
-                   r.grip.active&&(r.grip.overhead||i==(r.grip.hand>0)));
+            auto& hand=r.palms[i];
+            auto& arm=p.arms[i];
+            bool holding=r.grip.active&&(r.grip.overhead||i==(r.grip.hand>0));
+            if(!holding&&hand.surface!=Support::None&&hand.weight>.001f){
+                float height=dot(arm.end-hand.at,hand.normal);
+                contact[i]=hand.weight*ease(.762f,.987f,dot(arm.normal,hand.normal))*
+                           ease(.146f,.052f,fabsf(height))*ease(.69f,.99f,arm.open);
+            }
+            sleeve(start(i),arm,p.pelvis,ribs,i?1.f:-1.f,holding,contact[i]);
         }
     }
 };

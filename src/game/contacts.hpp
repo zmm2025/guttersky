@@ -118,6 +118,10 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
        (!grounded||held>0||buffer>0)&&dot(direction,forward)>.79f){
         float ahead=.77f+.247f*pace;
         auto high=ray(p+up*1.027f,direction,ahead,scene);
+        // A rising runner can already see over a waist-high catch.
+        // Keep the reaching arm moving while the shoulders pass it.
+        if(!high&&!grounded&&jumpAge<.533f)
+            high=ray(p+up*.413f,direction,ahead,scene);
         if(high&&dot(high.normal,direction)<-.757f&&fabsf(dot(high.normal,up))<.29f&&
            high.hit->kind!=Kind::Gate&&high.hit->kind!=Kind::Rail)
             reachFor=ease(.248f,.086f,(high.t-.778f)/pace);
@@ -204,10 +208,15 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
             float elapsed=scramble.age-(side==kickOff?.161f:0.f);
             float clock=fmodf(elapsed+.322f,.322f);
             float travel=std::max(4.5f,dot(climb,v));
-            V stance=base+across*(side*.154f)+climb*(.625f-.845f*takeoff.lower);
-            brace(foot,stance,n,climb,Support::Climb,clock<.462f/travel,.622f);
-            float stagger=side*.077f;
-            V press=base+across*(side*.266f)+climb*(1.762f+stagger);
+            // Land across the line of travel when approaching at an
+            // angle. Let the knee open before releasing the toe.
+            float lead=std::clamp(dot(v,across)*.039f,-.134f,.134f);
+            V stance=base+across*(side*.158f+lead)+climb*(.679f-.832f*takeoff.lower);
+            brace(foot,stance,n,climb,Support::Climb,clock<.462f/travel,.492f);
+            float stagger=.036f*side;
+            // Meet the hand in the body frame. The collision capsule can
+            // be well above the runner in the first part of the jump.
+            V press=base+across*(side*.289f+.48f*lead)+climb*(1.804f+stagger-.81f*takeoff.lower);
             brace(hand,press,n,climb,Support::Climb,fmodf(clock+.161f,.322f)<.462f/travel,.528f);
         }else{
             if(!landed||foot.surface!=Support::Floor||foot.carrier!=carrier||
@@ -236,7 +245,7 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
             ev.emit(Cue::Step,.38f+.62f*ease(1,10,pace),wall?wallSide*.58f:side*.22f,
                     wall?Kind::Wall:groundKind,wall?wallTread:tread);
         }
-        foot.weight=approach(foot.weight,foot.fixed?1.f:0.f,dt*(foot.fixed?(foot.surface==Support::Floor?53.f:foot.surface==Support::Climb?44.f:28.f):21.f));
+        foot.weight=approach(foot.weight,foot.fixed?1.f:0.f,dt*(foot.fixed?(foot.surface==Support::Floor?53.f:foot.surface==Support::Climb?23.f:28.f):21.f));
         hand.weight=approach(hand.weight,hand.fixed?1.f:0.f,dt*(hand.fixed?30.f:20.f));
     }
 }

@@ -15,7 +15,7 @@ struct Capture {
     u64 seed=homeSeed;
     Cell address{};
     V camera{},target{},track{};
-    std::optional<V> start;
+    std::optional<V> start,aim;
     int interval=0,replayFrom=-1,departure=-1;
     float elapsed=0;
     int destination()const{
@@ -57,6 +57,7 @@ struct Capture {
             else if(arg=="--track")track={float(atof(val())),float(atof(val())),float(atof(val()))};
             else if(arg=="--sample")interval=std::max(1,atoi(val()));
             else if(arg=="--eye"){camera={float(atof(val())),float(atof(val())),float(atof(val()))};photo=true;}
+            else if(arg=="--aim")aim=V{float(atof(val())),float(atof(val())),float(atof(val()))};
             else if(arg=="--tripod"){camera={float(atof(val())),float(atof(val())),float(atof(val()))};tripod=true;}
             else if(arg=="--to")target={float(atof(val())),float(atof(val())),float(atof(val()))};
             else if(arg=="--cell")address={atoll(val()),atoll(val()),atoll(val())};
@@ -243,7 +244,8 @@ struct App {
         if(cap.test){
             track=cap.track;captureChase=cap.chase;
             planted=cap.tripod;tripodCell=cap.address;
-            tripod={cap.camera,norm(cap.target-cap.camera,-Z),Y,48};
+            // Keep the spectator's focus independent of the route pin.
+            tripod={cap.camera,norm(cap.aim.value_or(cap.target)-cap.camera,-Z),Y,48};
         }
         if(!cap.test){
             auto epoch=std::chrono::system_clock::now().time_since_epoch();

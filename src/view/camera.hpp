@@ -123,8 +123,7 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     p-=r.forward*(r.ascent*.107f*(1.f-down));
     // With the eyes already level with the lip a second upward nod
     // loses both gloves. A high catch still leads with the eyes.
-    float catchAngle=lerp(.034f,.421f,ease(1.48f,2.066f,r.reach.rise));
-    float tilt=(r.ascent*.329f*(1-set)+set*lerp(catchAngle,-.428f,ease(.217f,.582f,r.reach.phase()))*ease(1.111f,.704f,r.reach.phase()))*
+    float tilt=(r.ascent*.329f*(1-set)+set*r.reach.gaze())*
                ease(1.12f,.29f,fabsf(r.pitch));
     if(vault>0){
         float gap=dot(r.reach.hand-r.p,r.reach.dir);
