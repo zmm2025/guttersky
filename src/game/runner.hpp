@@ -19,6 +19,7 @@ enum class Tread:u8 { Default, Timber, Slate, Metal, Tile, Canvas };
 inline Tread footing(const Solid& ground){
     if((ground.kind==Kind::Bend||ground.kind==Kind::Awning)&&
        (ground.key&(Laundry|Band))==(Laundry|Band))return Tread::Canvas;
+    if(ground.kind==Kind::Cask)return Tread::Timber;
     if(ground.kind==Kind::Cladding){
         switch(Finish(ground.key)){
             case Finish::Wood:case Finish::Plank:return Tread::Timber;
@@ -212,6 +213,15 @@ struct Runner {
         if(!top||dot(top.normal,up)<.77f)return false;
         float rise=dot(top.point-p,up);
         if(rise<.298f||rise>maxRise)return false;
+        // An automatic plant should carry a stride across an obstacle,
+        // never send a runner over a guard rail into a shaft. Check the
+        // far step and the run-out in the direction of the approach.
+        if(!request){
+            for(float d:{.881f,1.987f}){
+                auto floor=ray(top.point+dir*d+up*.245f,-up,rise+1.254f,scene);
+                if(!floor||dot(floor.normal,up)<.687f||floor.hit->kind==Kind::Rail)return false;
+            }
+        }
         // A flat landing looks like a wall to a horizontal shin ray on
         // the last few risers. Count the height above the stride we are
         // already taking before starting an automatic hand plant.

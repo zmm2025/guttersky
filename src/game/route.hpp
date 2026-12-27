@@ -41,7 +41,7 @@ struct Plot {
                 Atlas world({here,atlas.seed,{},{},{},{},atlas.generation},atlas.serial);
                 Plot segment(world);
                 bool good=segment.reach(f.local(start),
-                    {f.local(pin.p),f.b.local(pin.up),pin.owner,true,f.local(pin.target)},budget);
+                    {f.local(pin.p),f.b.local(pin.up),pin.owner,true,f.local(pin.target),f.b.local(pin.face),pin.fixed},budget);
                 for(auto s:segment.course.steps){
                     s.p=f.point(s.p);s.up=f.b*s.up;
                     s.edge=f.point(s.edge);s.side=f.b*s.side;
@@ -88,13 +88,32 @@ struct Plot {
         }
         // A turn in mid-jump can be far harder than the two individual
         // strides. Compare it with a connected route around the corner.
-        bool blind=false;
+        bool blind=false,balancing=false;
         auto& v=local.steps;
         auto tangent=[&](size_t k){return norm(reject(v[k].p-v[k-1].p,v[k].up));};
+        int previousJump=-5;
         for(size_t k=1;k<v.size()&&local.arrived;k++){
+            if(v[k].move==Move::Drop&&dot(v[k].p-v[k-1].p,v[k].up)< -2.81f){
+                blind=true;
+                balancing=v[k].material==Kind::Pipe;
+                break;
+            }
             if(v[k].move==Move::Walk||v[k].move==Move::Lift)continue;
-            if((k>=2&&dot(tangent(k),tangent(k-1))<.29f)||
-               (k+1<v.size()&&dot(tangent(k),tangent(k+1))<.27f)){
+            // A hand plant takes some of the approach speed. A long
+            // gap just beyond a low rail is easier as a running jump
+            // through the gate beside it.
+            if(v[k].move==Move::Vault&&len2(v[k].p-v[k].edge)>sq(3.64f)){
+                blind=true;break;
+            }
+            if(int(k)-previousJump<4){blind=true;break;}
+            previousJump=int(k);
+            float in=k>=2?dot(tangent(k),tangent(k-1)):1.f;
+            float out=k+1<v.size()?dot(tangent(k),tangent(k+1)):1.f;
+            // Two searches can meet right at the landing. A short step
+            // at the join must not hide a reversal onto the next stair.
+            bool returns=k+2<v.size()&&len2(v[k+1].p-v[k].p)<sq(1.24f)&&
+                         dot(tangent(k),tangent(k+2))<.23f;
+            if(in<.29f||out<.27f||(in<.77f&&out<.77f)||returns){
                 blind=true;break;
             }
         }
@@ -102,7 +121,10 @@ struct Plot {
             Search stairs(atlas,true);
             Path other=stairs.find(start,pin,std::min(budget,14500));
             visited+=stairs.visited;
-            if(other.arrived&&other.length<local.length*1.19f+11.f)local=std::move(other);
+            // A narrow cylinder can support a landing, but for a steep
+            // descent prefer the stairs if they are close by.
+            float spare=balancing?83.f:13.f;
+            if(other.arrived&&other.length<local.length*1.306f+spare)local=std::move(other);
         }
         for(auto s:local.steps)append(s);
         return local.arrived;
@@ -192,6 +214,7 @@ struct Plot {
     }
     Path find(V from,Pin pin,int budget=42500){
         if(!pin.valid)return {};
+        if(!pin.fixed){Search(atlas).address(pin);pin.fixed=true;}
         Cell a=Weir::read(atlas.origin,from,atlas.seed).cell;
         Cell b=Weir::read(atlas.origin,pin.p,atlas.seed).cell;
         int end=0;

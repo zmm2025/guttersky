@@ -162,6 +162,56 @@ bool neighborhoods(){
     }
     return true;
 }
+bool chandlery(){
+    auto dock=stops[17].anchor(homeSeed),street=stops[18].anchor(homeSeed);
+    auto furnace=stops[8].anchor(homeSeed);
+    auto trip=[&](Anchor from,Anchor to,const char* why,float limit=1700.f){
+        Atlas atlas(Request{from.cell,homeSeed});
+        V target=Fold::frame(from.cell,to.cell).point(to.at);
+        auto path=Plot(atlas).find(from.at,{target,atlas.vertical(target),to.cell,true,target});
+        if(path.length>limit||len(path.pin.p-target)>.16f||path.pin.nearby())return false;
+        return follow(path,homeSeed,why);
+    };
+    // The incline, upper landing and sail must join at running speed.
+    Anchor canvas={{4,0,3},{-.514f,9.867f,0},Z};
+    Anchor stern={{2,0,2},{13.47f,-7.202f,-3.458f},Z};
+    return trip(street,canvas,"Dye house to the middle of the sail",188.f)&&
+           trip(canvas,street,"Back to the wharf",188.f)&&
+           trip(street,stern,"Up to the stern",203.f)&&
+           trip(stern,street,"Back through the gangway gate",215.f)&&
+           trip(street,dock,"Through customs to the ferry")&&
+           trip(dock,street,"From the dock to the canal")&&
+           trip(furnace,street,"Along the folded substation apron")&&
+           trip(street,furnace,"Return to the Furnaces");
+}
+bool wallMark(){
+    auto a=stops[17].anchor(homeSeed);
+    Atlas map(Request{a.cell,homeSeed});
+    V eye=a.at+Y*1.62f;
+    V wall={-47.36f,2.4f,27.04f};
+    auto hit=map.pick(eye,norm(wall-eye));
+    if(!hit.valid||!hit.facade()||len(hit.target-wall)>.18f)return false;
+    auto path=Plot(map).find(a.at,hit);
+    V offset=path.pin.p-hit.target;
+    if(!path.pin.fixed||len(path.pin.target-hit.target)>.02f||
+       dot(offset,hit.face)<-.2f||len(reject(offset,Y))>3.41f)return false;
+    if(path.pin.nearby()!=(len(offset)>2.68f))return false;
+    if(!follow(path,homeSeed,"Dock wall to outside gallery"))return false;
+    // A request for a particular point in midair cannot silently
+    // turn into the same suggested approach.
+    V high=a.at+Y*150.f;
+    return !Plot(map).find(a.at,Pin{high,Y,a.cell,true,high},256).arrived;
+}
+bool replaced(){
+    Game g;g.restart(homeSeed);
+    SurveyRun run;
+    run.used=run.cursor=81;run.done=true;
+    Path p;
+    p.steps={{g.r.p,Y},{g.r.p-Z*3,Y},{g.r.p-Z*6,Y}};
+    p.generation=2;
+    run.input(g,p);
+    return run.cursor==0&&run.used<0&&!run.done;
+}
 bool schedule(){
     Game g;
     g.restart(homeSeed,{CX,{-16.8f,KiteCourt::floor,-.67f},-X});
@@ -191,6 +241,9 @@ int main(){
     check(controls(g,guide),"Hold to cancel an active request, tap for arrival");
     check(schedule(),"Board, wait and step out follow the car's clock");
     check(signalTiming(),"The rail crossing follows the timetable, including a train at rest");
+    check(chandlery(),"Both directions at the cloth roof, dock and canal");
+    check(replaced(),"A shorter replacement route starts at the current feet");
+    check(wallMark(),"Offer a nearby approach only for a wall hit");
     check(neighborhoods(),"Run into and out of four trades from every side");
     Atlas atlas(Request{});
     auto run=[&](const char* name,V from,V to,float lead=2.f){

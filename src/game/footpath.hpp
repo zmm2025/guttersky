@@ -61,6 +61,67 @@ struct Search {
         }
         return nearest<1.e8f;
     }
+    // A mark on a wall belongs to its public side. Look for the sill,
+    // loading dock or pavement at the height of the hit before redirecting
+    // a person standing by the front door all the way to the roof.
+    void address(Pin& pin){
+        if(!pin.facade())return;
+        V up=pin.up;
+        V out=norm(reject(pin.face,up)),across=cross(out,up);
+        float best=1.e8f;
+        V foot=pin.p;
+        auto examine=[&](V p,float above,float below,float bias){
+            auto h=drop(p,up,above,below);
+            if(!standing(h,up))return;
+            V d=h.point-pin.target;
+            float v=dot(d,up);
+            float score=len(reject(d,up))+.76f*fabsf(v+.643f)+bias;
+            // Avoid balancing the marker on a bracket or a handrail.
+            if(!atlas.free(h.point+up*.06f,up,height-.096f,.52f))score+=.65f;
+            if(score>=best)return;
+            best=score;foot=h.point;
+        };
+        // Preserve a mark on the lip of a parapet.
+        examine(pin.p,.428f,7.76f,-.546f);
+        if(best<1.08f)return;
+        if(len2(out)>.1f){
+            for(float m:{.761f,1.645f,3.23f,5.151f}){
+                if(m>best+.45f)break;
+                for(float w:{0.f,-1.169f,1.169f,-3.346f,3.346f}){
+                    if(fabsf(w)>best+.12f)break;
+                    V p=pin.target+out*m+across*w;
+                    for(float rise:{.37f,2.77f,6.2f})
+                        examine(p,rise,best<9.f?13.61f:55.1f,0);
+                }
+            }
+        }else{
+            // Undersides of canopies and bridges often have a perfectly
+            // usable tread just above the soffit.
+            for(float rise:{.51f,2.13f,5.17f})examine(pin.target,rise,39.5f,0);
+        }
+        if(best<1.e8f)pin.p=foot;
+    }
+    // Reuse the forward footfalls of a failed exact search. A wall may
+    // have no walkable surface at its height. Only offer an approach
+    // outside that face and within its own frontage. Keep roof hits exact.
+    int approach(Pin pin)const{
+        int chosen=-1;
+        float bestScore=1.e8f;
+        V outward=norm(reject(pin.face,pin.up));
+        for(int i=1;i<int(nodes.size());i++){
+            const Node& n=nodes[i];
+            V delta=n.step.p-pin.target;
+            float level=dot(delta,pin.up);
+            if(level>13.1f||level< -47.f||dot(delta,outward)<-1.64f)continue;
+            float gap=len(reject(delta,pin.up));
+            if(gap>11.67f||dot(n.step.up,pin.up)<.77f)continue;
+            if(len2(n.step.p-nodes[0].step.p)<sq(2.14f))continue;
+            float turn=n.step.move!=Move::Walk?2.4f:0.f;
+            float score=gap+.66f*fabsf(level+.722f)+.012f*n.cost+turn;
+            if(score<bestScore){bestScore=score;chosen=i;}
+        }
+        return chosen;
+    }
     bool walk(V a,V b,V up){
         V delta=b-a;
         int steps=std::max(2,int(ceilf(len(delta)/.44f)));
@@ -115,6 +176,13 @@ struct Search {
             for(float s=0;s<1;s+=.159f)if(!atlas.free(lerp(top,b+up*.16f,s),up,1.17f))return false;
         }else{
             if(dy>1.57f||d>(dy>1.f?5.12f:7.2f))return false;
+            // A sharp drop straight beyond a railing needs a clear jump.
+            // There is no room to turn under the rail or stop in midair.
+            if(!low&&dy< -3.62f&&d<.78f*fabsf(dy))return false;
+            if(dy< -2.37f){
+                auto follow=drop(b+dir*.921f,up,.654f,.894f);
+                if(steep(follow,up))return false;
+            }
             // Check the swept clearance at the takeoff, apex and landing.
             // The same gravity and launch speed as an unassisted jump.
             float duration=(9.15f+sqrtf(sq(9.15f)-49.6f*dy))/24.8f;
@@ -183,6 +251,17 @@ struct Search {
             move(id,at,dir,d+.693f);return;
         }
         if(valid&&already(hit.point,at.cost+d+.06f))return;
+        // A diagonal over the stringer can look like a continuous ramp
+        // if only the next tread is probed. Approach the first riser
+        // from the flat end, including when tracing a route backwards.
+        if(valid&&fabsf(dot(hit.point-a,up))>.352f){
+            if(at.step.material!=Kind::Stair&&hit.hit->stairs()&&
+               fabsf(dot(dir,hit.hit->b.x))>.568f)return;
+            if(at.step.material==Kind::Stair&&!hit.hit->stairs()){
+                auto before=drop(a,up,.135f,.146f);
+                if(before&&before.hit->stairs()&&fabsf(dot(dir,before.hit->b.x))>.568f)return;
+            }
+        }
         if(valid&&standing(hit,up)&&walk(a,hit.point,up)){
             V incoming=at.previous<0?dir:norm(a-nodes[at.previous].step.p,dir);
             float turn=.297f*(1.f-dot(dir,incoming));
@@ -205,15 +284,21 @@ struct Search {
                 turn+=.242f*sq(1.f-margin/stair.r.x);
                 if(at.step.material!=Kind::Stair)
                     turn+=3.617f*fabsf(dot(dir,stair.b.x));
-            }else if(kind==Kind::Bend&&hit.hit->form==Solid::Form::Face){
+            }else if(hit.hit->form==Solid::Form::Face&&
+                    (kind==Kind::Bend||kind==Kind::Road||kind==Kind::Cladding)){
                 // A rising ramp is walkable along its length. Cutting
                 // across the side at speed puts a foot under the lip.
                 V across=norm(cross(hit.normal,up));
-                if(at.step.material!=Kind::Bend){
+                if(kind==Kind::Bend&&at.step.material!=Kind::Bend){
                     float rise=dot(hit.point-a,up);
                     turn+=4.28f*fabsf(dot(dir,across));
                     if(fabsf(rise)>.34f)turn+=7.1f;
                 }
+                // A metal skid or canvas is made from the very same
+                // triangles as its flat approach. Keep the line off
+                // the high lip when entering from the side.
+                if(kind==Kind::Cladding&&dot(hit.normal,up)<.977f)
+                    turn+=3.745f*sq(dot(dir,across));
                 V side=norm(cross(up,dir));
                 for(float k:{-1.f,1.f}){
                     auto h=drop(hit.point+side*(k*.808f),up,.442f,.485f);
@@ -249,12 +334,27 @@ struct Search {
             float diff=len(to.p-a);
             if(already(to.p,at.cost+diff+1.68f))break;
             if(!standing(end,up))continue;
+            // Check the run-up and run-out, including on the reverse
+            // search. A crosswise hop over a balustrade can clear it
+            // in the air but leave no tread to brake on.
+            if(to.material==Kind::Stair||at.step.material==Kind::Stair){
+                auto crossFlight=[&](const Solid& s){
+                    return s.stairs()&&(fabsf(dot(dir,s.b.x))>.47f||
+                        dot(to.p-a,up)*(backward?-1.f:1.f)< -3.457f);
+                };
+                if(crossFlight(*end.hit))continue;
+                if(at.step.material==Kind::Stair){
+                    auto takeoff=drop(a,up,.128f,.16f);
+                    if(takeoff&&crossFlight(*takeoff.hit))continue;
+                }
+            }
             if(!(backward?jump(to.p,a,up,to):jump(a,to.p,up,to))){
                 if(wall&&wall.t<range&&range>2.2f)break;
                 continue;
             }
             to.up=atlas.vertical(to.p);
             float pause=to.move==Move::Vault?5.17f:to.move==Move::Mantle?9.433f:7.17f;
+            if(to.move==Move::Drop&&fabsf(dot(to.p-a,up))>2.f)pause+=15.7f;
             if(at.step.material==Kind::Stair)pause+=19.f;
             if(at.previous>=0){
                 V along=norm(reject(a-nodes[at.previous].step.p,up),dir);
@@ -319,13 +419,19 @@ struct Search {
     Path find(V from,Pin pin,int limit=12000){
         Path path;path.pin=pin;path.origin=atlas.origin;path.generation=atlas.generation;
         Step first,end;
-        if(!pin.valid||!support(from,atlas.vertical(from),first,9.f,true)||!support(pin.p,pin.up,end,29.f))return path;
+        if(!pin.valid||!support(from,atlas.vertical(from),first,9.f,true))return path;
+        bool anchor=support(pin.p,pin.up,end,29.f);
+        if(!anchor){
+            if(continuous||!pin.facade())return path;
+            end={pin.p,pin.up};
+            limit=std::min(limit,7200);
+        }
         goal=end.p;normal=atlas.vertical(goal);path.pin.p=goal;path.pin.up=normal;
         enqueue(-1,first,0);
         Search other(atlas,continuous);
         other.goal=first.p;other.normal=first.up;
         other.backward=true;
-        other.enqueue(-1,end,0);
+        if(anchor)other.enqueue(-1,end,0);
         int last=-1;
         int direct=std::min(3750,limit/2);
         while(visited+other.visited<limit&&!atlas.stopped()){
@@ -338,12 +444,26 @@ struct Search {
                 continue;
             }
             int j=b.join(a.nodes[i].step);
-            if(j<0)continue;
+            if(j<0){
+                // Once the isolated top has been mapped from its far
+                // side, another lap around the same frontage adds no exit.
+                if(pin.facade()&&other.open.empty()&&visited>4900&&least<18.f)break;
+                continue;
+            }
             best=reverse?j:i;last=reverse?i:j;
             path.arrived=true;
             break;
         }
         visited+=other.visited;
+        if(!path.arrived&&!continuous&&pin.facade()&&!atlas.stopped()){
+            int stop=approach(pin);
+            if(stop>=0){
+                best=stop;
+                path.arrived=true;
+                path.pin.p=nodes[best].step.p;
+                path.pin.up=nodes[best].step.up;
+            }
+        }
         auto& steps=path.steps;
         for(int i=best;i>=0;i=nodes[i].previous)steps.push_back(nodes[i].step);
         std::reverse(steps.begin(),steps.end());

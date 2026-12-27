@@ -6,10 +6,16 @@ namespace gs {
 // exactly the same controls and generated line as the player.
 struct SurveyRun {
     int cursor=0,used=-1;
+    u64 generation=0;
     bool done=false;
     Input input(const Game& g,const routes::Path& p,float lead=2.f){
         using routes::Move;
         auto& walk=p.steps;
+        // Replanning starts the new line at the current feet. The old
+        // landing index can be beyond the end of its replacement.
+        if(generation!=p.generation||cursor>=int(walk.size())){
+            cursor=0;used=-1;done=false;generation=p.generation;
+        }
         if(walk.size()<2||done)return {};
         const auto& r=g.r;
         auto f=Fold::frame(p.origin,g.city.origin);
@@ -65,9 +71,11 @@ struct SurveyRun {
         float stride=lead;
         for(int k=std::max(cursor-1,1);k<std::min(cursor+5,m);k++){
             auto a=walk[k-1],b=walk[k],c=walk[k+1];
-            if(a.material!=Kind::Stair&&b.material!=Kind::Stair&&c.material!=Kind::Stair)continue;
             V u=norm(reject(b.p-a.p,up)),v=norm(reject(c.p-b.p,up));
-            if(dot(u,v)<.86f)stride=std::min(stride,1.353f);
+            if(dot(u,v)>=.86f)continue;
+            bool stairs=a.material==Kind::Stair||b.material==Kind::Stair||c.material==Kind::Stair;
+            if(stairs)stride=std::min(stride,1.353f);
+            else if(b.move==Move::Walk&&c.move==Move::Walk)stride=std::min(stride,1.497f);
         }
         V go=at(stride)-pos,look=at(5.14f)-pos;
         auto in=steer(r,f.b.local(go),f.b.local(look-up*.694f));
@@ -82,7 +90,9 @@ struct SurveyRun {
             if(s.move==Move::Ride)break;
             float remaining=len(reject(walk[k-1].p-pos,up));
             if(remaining<.818f&&k!=used&&r.grounded){
-                in.jump=s.move!=Move::Drop||len(reject(walk[k-1].p-s.p,up))>5.61f;
+                // Drop edges use the same takeoff in the clearance
+                // check as a level jump, including on short parapets.
+                in.jump=s.move!=Move::Lift;
                 used=k;
             }
             if(s.move==Move::Mantle)in.jumpDown=true;

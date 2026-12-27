@@ -195,7 +195,7 @@ struct Guide {
         if(!path.arrived&&len2(p-attempt)<sq(9.f))return;
         attempt=g.r.p;
         Pin goal=path.pin;
-        goal.p=to.point(goal.p);goal.target=to.point(goal.target);goal.up=to.b*goal.up;
+        goal.p=to.point(goal.p);goal.target=to.point(goal.target);goal.up=to.b*goal.up;goal.face=to.b*goal.face;
         busy=true;worker.post({g.city.origin,g.city.seed,g.r.p,{},{},goal,0,g.haulTime,g.r.carrier});
     }
 };

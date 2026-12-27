@@ -123,7 +123,9 @@ struct Ui {
             if(!guide.busy)DrawCircleV({cx*s,(cy-16)*s},3.05f*s,ink);
         }
         float py=cy+(off&&!won?14.f:-47.f);
-        const char *label=won?"HERE":guide.busy?"...":!path.arrived?"NO LINK":TextFormat("%.0f m",d);
+        bool nearby=path.pin.nearby();
+        const char *label=won?(nearby?"NEARBY":"HERE"):guide.busy?"...":!path.arrived?"NO LINK":
+            TextFormat(nearby?"NEAR  %.0f m":"%.0f m",d);
         if(traffic&&!won)label="TRAM";
         if(lift&&!won){
             if(lift.ready)label=lift.aboard?"EXIT":"BOARD";
@@ -271,7 +273,7 @@ struct Ui {
     bool routeButton(){
         return hovered(w-518,h-105,220,62);
     }
-    static constexpr int stopSpace=28;
+    static constexpr int stopSpace=24;
     float stopTop(int i)const{return (h-720)*.5f+146+i*stopSpace;}
     bool stopRow(int i){return hovered(59,stopTop(i),335,stopSpace);}
     void starts(int selected,int shown,bool active,u64 seed){
@@ -283,20 +285,20 @@ struct Ui {
         marker(left,top+44,22,paper);
         digits(TextFormat("GUTTERSKY   /   S%05llu",seed),left+33,top+44,14,paper,0,1.1f);
         text(display,active?"Destinations":"Starting points",left-4,top+66,68,paper,0,-.6f);
-        box(left+9,stopTop(0)+14,3,stopSpace*(stopCount-1),alpha(fog,.55f));
+        box(left+9,stopTop(0)+12,3,stopSpace*(stopCount-1),alpha(fog,.55f));
         for(int i=0;i<stopCount;i++){
             float y=stopTop(i);
             bool pick=i==selected;
             if(!pick&&stopRow(i))slash(left+38,y+1,263,stopSpace-1,8,alpha(paper,.19f));
-            DrawCircleV({s*(left+10.5f),s*(y+14)},(pick?10.f:6.5f)*s,pick?hot:paper);
-            DrawCircleV({s*(left+10.5f),s*(y+14)},(pick?4.5f:3.f)*s,dark);
+            DrawCircleV({s*(left+10.5f),s*(y+12)},(pick?10.f:6.5f)*s,pick?hot:paper);
+            DrawCircleV({s*(left+10.5f),s*(y+12)},(pick?4.5f:3.f)*s,dark);
             if(pick){
-                box(left+19,y+12,29,4,hot);
+                box(left+19,y+10,29,4,hot);
                 slash(left+38,y+1,263,stopSpace-1,8,hot);
                 slash(left+306,y+1,5,stopSpace-1,8,paper);
             }
-            digits(TextFormat("%02d",i+1),left+61,y+6,14,pick?dark:fog);
-            text(plain,stops[i].title(seed),left+99,y-.6f,25,pick?dark:paper);
+            digits(TextFormat("%02d",i+1),left+61,y+5,13,pick?dark:fog);
+            text(plain,stops[i].title(seed),left+99,y-.6f,22,pick?dark:paper);
         }
         digits("ESC   BACK",left,h-82,16,hovered(45,h-104,174,62)?hot:paper,0,.8f);
         const auto &place=stops[shown];

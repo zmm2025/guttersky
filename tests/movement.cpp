@@ -80,5 +80,12 @@ int main(){
     }
     check(windows,"Clear a rail across a quarter-second input window");
     check(timed&&coast,"Timed vault earns a controlled push");
+    std::vector<Solid> dock{{{0,-.5f,4},{14,1,8}},{{0,.451f,.22f},{4,.902f,.184f},Basis{},Kind::Rail}};
+    auto plant=[&](Scene scene,bool request){
+        r=Runner{};r.p={0,.001f,1.49f};r.v=-Z*11.9f;
+        return r.startReach(-Z,scene,request,ev);
+    };
+    check(plant(hurdle,false)&&!plant(dock,false)&&plant(dock,true),
+          "Guard rails above drops wait for jump input");
     return errors!=0;
 }

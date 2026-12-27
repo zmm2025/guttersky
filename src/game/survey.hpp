@@ -8,7 +8,10 @@ struct Pin {
     V p{},up=Y;
     Cell owner{};
     bool valid=false;
-    V target{};
+    V target{},face{};
+    bool fixed=false;
+    bool facade()const{return len2(face)>.61f&&dot(up,face)<.55f;}
+    bool nearby()const{return facade()&&len2(target-p)>sq(2.68f);}
 };
 struct Request {
     Cell origin{};
@@ -323,7 +326,7 @@ struct Atlas {
                 else target+=hit.normal*.84f;
             }else target+=hit.normal*.63f;
         }
-        return {target,up,owner,true,hit.point};
+        return {target,up,owner,true,hit.point,hit.normal};
     }
 };
 } // namespace gs::routes

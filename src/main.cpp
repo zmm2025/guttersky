@@ -15,7 +15,7 @@ struct Capture {
     u64 seed=homeSeed;
     Cell address{};
     V camera{},target{},track{};
-    int interval=0,replayFrom=-1;
+    int interval=0,replayFrom=-1,departure=-1;
     float elapsed=0;
     int destination()const{
         if(!take.starts_with("route-"))return -1;
@@ -23,7 +23,7 @@ struct Capture {
         return which>=1&&which<=stopCount?which-1:-1;
     }
     bool wayfinding()const{
-        return take=="navigate"||take=="pin"||take=="ticket"||take=="kite"||take=="loftline"||take=="galley"||destination()>=0;
+        return take=="walkto"||take=="navigate"||take=="pin"||take=="ticket"||take=="kite"||take=="loftline"||take=="galley"||destination()>=0;
     }
 
     bool photo=false;
@@ -44,6 +44,7 @@ struct Capture {
             else if(arg=="--check"){test=true;check=true;}
             else if(arg=="--benchmark"){test=true;bench=true;}
             else if(arg=="--take")take=val();
+            else if(arg=="--from")departure=std::clamp(atoi(val()),0,stopCount+1)-1;
             else if(arg=="--frames")frames=std::clamp(atoi(val()),1,30000);
             else if(arg=="--fps")fps=std::clamp(atoi(val()),10,120);
             else if(arg=="--video")video=true;
@@ -261,8 +262,15 @@ struct App {
                 pose=previous=game.r;
             }
             if(cap.wayfinding()){
+                if(cap.departure>=0&&cap.departure<stopCount)game.depart(cap.departure);
                 auto w=Weir::plan(0,0,game.city.seed);
                 auto target=Wetland(w,game.city.seed).place(584,-55.f).p;
+                if(cap.take=="walkto"){
+                    auto bounded=[](i64 n){return n>=-1024&&n<=1024;};
+                    if(bounded(cap.address.x)&&bounded(cap.address.z)&&cap.address.y==0&&len2(cap.target)<sq(500.f))
+                        target=Fold::frame(game.city.origin,cap.address).point(cap.target);
+                    else target=game.r.p;
+                }
                 if(cap.take=="ticket")target={.1f,-1.1f,-30.58f};
                 if(cap.take=="kite")target={234.71f,KiteCourt::roof,15.341f};
                 if(cap.take=="loftline")target=Loom::atPlate+Z*80.f;
@@ -273,7 +281,7 @@ struct App {
                 }
                 auto& r=game.r;
                 auto gaze=norm(target-(r.p+Y*1.665f));
-                if(cap.destination()>=0)gaze=r.forward;
+                if(cap.destination()>=0||cap.take=="walkto")gaze=r.facing();
                 r.forward=norm(reject(gaze,Y));r.pitch=asinf(gaze.y);
                 pose=previous=r;
                 Lens camera=eyes(r,opts.fov,opts.motion);

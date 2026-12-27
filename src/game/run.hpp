@@ -119,7 +119,11 @@ inline constexpr Departure stops[]={
     {"Brine Station","Take the Siphon across the gorge to Springhead.",
         Siphon::head,{0,Siphon::deck+.015f,8.26f},-Z,.121f,{-8.071f,2.03f,12.12f},{7.35f,-8.153f,0}},
     {"Springhead","The return cable runs to Brine Station.",
-        Siphon::tail,{0,Siphon::deck+.015f,-8.26f},Z,.121f,{-.728f,-4.5f,-7.61f},{-15.62f,.88f,4.88f}}
+        Siphon::tail,{0,Siphon::deck+.015f,-8.26f},Z,.121f,{-.728f,-4.5f,-7.61f},{-15.62f,.88f,4.88f}},
+    {"Eider Slip","Shipwrights mend a ferry under the Lantern.",
+        Drydock::slip,{-33.77f,Drydock::deck+.015f,-24.426f},{.774f,0,1},.182f,{-34.762f,-4.719f,-22.636f},{-17.71f,-.63f,2.964f}},
+    {"Chandlers","Two spiral ramps serve the old customs canal.",
+        {3,0,3},{32.693f,-15.983f,14.476f},{-1,0,-.344f},-.069f,{26.06f,-11.862f,8.636f},{-5.782f,-7.433f,-4.284f}}
 };
 constexpr int stopCount=int(std::size(stops));
 
@@ -239,6 +243,19 @@ struct Game {
     void listenToGarden(float affinity){
         garden={};
         V right=r.right();
+        Cell dock=Drydock::slip-city.origin;
+        if(std::abs(dock.x)<4&&std::abs(dock.z)<4){
+            auto f=Fold::frame(city.origin,Drydock::slip);
+            V q=f.local(r.p+r.up*1.52f);
+            // The awning shelters the hull, but sound escapes through
+            // the open lock and the alleys behind the sail loft.
+            V d=q-(clamp3(q-V{0,1.5f,26.82f},{106.f,26.5f,58.18f})+V{0,1.5f,26.82f});
+            garden.dock=ease(38.f,3.f,len(d));
+            V hull=clamp3(q+V{14.12f,10.56f,0},{57.29f,7.44f,7.1f})-V{14.12f,10.56f,0};
+            V tools=hull-q;
+            garden.rigging=ease(54.f,1.6f,len(tools));
+            garden.riggingPan=dot(right,f.b*norm(tools));
+        }
         float canopy=0;
         for(const Solid& s:city.targets){
             bool stream=s.kind==Kind::Channel;
