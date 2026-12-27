@@ -22,6 +22,28 @@ struct Departure {
     V lookout,aim;
     bool orchard=false;
     int trade=-1;
+    Quarter::Trade quarter=Quarter::Other;
+    // Resolve the door and heading against the same lot the player
+    // will enter. A different seed may put this shop on a different hill.
+    Anchor door(u64 seed)const{
+        auto find=[&](Cell id,Anchor& start){
+            if(Quarter::trade(id,seed)!=quarter)return false;
+            Fabric f(id,seed);
+            if(!f.neighborhood()||Concourse::plan(id,seed)||Cradle::foundation(id,seed)||
+               SaltCut::measure(id,seed)||Loom::ward(id))return false;
+            Quarter q(f);
+            auto parcel=f.make(false);
+            start={id,parcel.hub+Y*.018f,q.dir(norm(heading))};
+            return true;
+        };
+        Anchor place;
+        if(find(cell,place))return place;
+        for(int r=1;r<=19;r++)for(int i=-r;i<r;i++){
+            for(Cell d:{Cell{i,0,-r},Cell{r,0,i},Cell{-i,0,r},Cell{-r,0,-i}})
+                if(find(cell+d,place))return place;
+        }
+        return {};
+    }
 
     // Use a real station within this world. Search successive rings of
     // junctions instead of changing the seed or reserving extra lots.
@@ -43,6 +65,7 @@ struct Departure {
     }
 
     Anchor anchor(u64 seed)const{
+        if(quarter!=Quarter::Other)return door(seed);
         if(orchard){
             Weir w=Weir::plan(0,0,seed);
             Wetland wet(w,seed);
@@ -84,7 +107,15 @@ inline constexpr Departure stops[]={
     {"The Lantern","Two cities share the walls of one immense chimney.",
         {3,0,0},{-24.84f,55.91f,12.0648f},X,.227f,{-24.84f,57.548f,12.0648f},{74,87,24}},
     {"Sun Loft","Silk patterns hang above the weaving floor.",
-        CZ,Loom::atPlate,Loom::byPlate,.034f,{-11.2f,57.884f,34.873f},{-19.72f,55.11f,18.42f}}
+        CZ,Loom::atPlate,Loom::byPlate,.034f,{-11.2f,57.884f,34.873f},{-19.72f,55.11f,18.42f}},
+    {"Bellfounder Steps","Castings cool in the shops below the stair market.",
+        {-2,0,4},{},X,-.074f,{},{},false,-1,Quarter::Steps},
+    {"Palm House","The nursery draws warm water from the mill.",
+        {-3,0,4},{},{1,0,.588f},-.076f,{},{},false,-1,Quarter::Planting},
+    {"Sounding Well","A pressure main climbs out of the settling tanks.",
+        {-1,0,3},{},{1,0,-.464f},.078f,{},{},false,-1,Quarter::Water},
+    {"Paper Arcade","Follow the morning editions from press to freight car.",
+        {-4,0,3},{},X,-.042f,{},{},false,-1,Quarter::News}
 };
 constexpr int stopCount=int(std::size(stops));
 

@@ -38,8 +38,23 @@ struct SurveyRun {
             }
             return t;
         };
-        V go=at(lead)-pos,look=at(5.14f)-pos;
+        // Aim down the next flight before stepping off the landing.
+        // Give a tight return less steering lead than an open pavement.
+        float stride=lead;
+        for(int k=std::max(cursor-1,1);k<std::min(cursor+5,m);k++){
+            auto a=walk[k-1],b=walk[k],c=walk[k+1];
+            if(a.material!=Kind::Stair&&b.material!=Kind::Stair&&c.material!=Kind::Stair)continue;
+            V u=norm(reject(b.p-a.p,up)),v=norm(reject(c.p-b.p,up));
+            if(dot(u,v)<.86f)stride=std::min(stride,1.353f);
+        }
+        V go=at(stride)-pos,look=at(5.14f)-pos;
         auto in=steer(r,f.b.local(go),f.b.local(look-up*.694f));
+        if(auto crossing=routes::approachingTram(g,p,cursor)){
+            if(r.grounded&&len(crossing.point-g.r.p)<3.065f+len2(r.v)/83.f){
+                in.advance=in.sideways=0;
+                return in;
+            }
+        }
         for(int k=cursor+1;k<=std::min(m,cursor+4);k++){
             auto& s=walk[k];if(s.move==Move::Walk)continue;
             float remaining=len(reject(walk[k-1].p-pos,up));

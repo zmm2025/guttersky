@@ -17,6 +17,15 @@ struct Capture {
     V camera{},target{},track{};
     int interval=0,replayFrom=-1;
     float elapsed=0;
+    int destination()const{
+        if(!take.starts_with("route-"))return -1;
+        int which=std::atoi(take.c_str()+6);
+        return which>=1&&which<=stopCount?which-1:-1;
+    }
+    bool wayfinding()const{
+        return take=="navigate"||take=="pin"||take=="ticket"||take=="kite"||take=="loftline"||take=="galley"||destination()>=0;
+    }
+
     bool photo=false;
     std::ofstream rgba,audio;
     struct Still {std::string name;V from,to;Cell lot;float time;};
@@ -196,6 +205,22 @@ struct App {
             p=a.at+a.up*3.55f-a.dir*2.81f;
             target=a.at+a.dir*20.f+cross(a.dir,a.up)*5.f+a.up*6.f;
         }
+        if(place.quarter!=Quarter::Other){
+            V eye=a.at+Y*2.063f;
+            V side=cross(a.dir,Y);
+            p=eye-a.dir*1.49f;
+            target=a.at+a.dir*9.84f-Y*.792f;
+            if(place.quarter==Quarter::Planting){
+                p=eye+Y*1.353f-a.dir*1.572f;
+                target=eye+a.dir*8.33f+side*3.614f+Y*2.811f;
+            }else if(place.quarter==Quarter::Water){
+                p=eye+Y*2.112f-a.dir*1.83f;
+                target=a.at+a.dir*15.18f+Y*10.67f;
+            }else if(place.quarter==Quarter::News){
+                p=eye+a.dir*4.74f+side*1.21f;
+                target=a.at+a.dir*9.163f-side*13.717f-Y*2.281f;
+            }
+        }
         lookout={p,norm(target-p),a.up,66};
         prospect.refresh(p,true);
         int ward=place.orchard?2:district(a.cell,prospect.seed);
@@ -223,7 +248,9 @@ struct App {
         mixer.init(files,!cap.test);
         if(cap.test){
             if(cap.take!="title")screen=Screen::Play;
-            if(cap.take=="starts")screen=Screen::Starts;
+            if(cap.take=="starts"||cap.take=="directory"){
+                screen=Screen::Starts;active=cap.take=="directory";
+            }
             if(cap.take=="help")screen=Screen::Help;
             if(cap.take=="settings")screen=Screen::Settings;
             if(cap.take=="pause"){screen=Screen::Pause;active=true;cursorTest=true;}
@@ -232,20 +259,26 @@ struct App {
                 game.r.pitch=.118f;
                 pose=previous=game.r;
             }
-            if(cap.take=="navigate"||cap.take=="pin"||cap.take=="kite"||cap.take=="loftline"||cap.take=="galley"){
+            if(cap.wayfinding()){
                 auto w=Weir::plan(0,0,game.city.seed);
                 auto target=Wetland(w,game.city.seed).place(584,-55.f).p;
+                if(cap.take=="ticket")target={.1f,-1.1f,-30.58f};
                 if(cap.take=="kite")target={234.71f,KiteCourt::roof,15.341f};
                 if(cap.take=="loftline")target=Loom::atPlate+Z*80.f;
                 if(cap.take=="galley")target={-9.5f,4.33f,.2f};
+                if(int door=cap.destination();door>=0){
+                    auto a=stops[door].anchor(game.city.seed);
+                    target=Fold::frame(game.city.origin,a.cell).point(a.at);
+                }
                 auto& r=game.r;
                 auto gaze=norm(target-(r.p+Y*1.665f));
+                if(cap.destination()>=0)gaze=r.forward;
                 r.forward=norm(reject(gaze,Y));r.pitch=asinf(gaze.y);
                 pose=previous=r;
                 Lens camera=eyes(r,opts.fov,opts.motion);
                 routes::Request req{game.city.origin,game.city.seed,r.p,camera.p,camera.dir};
                 routes::Atlas map(req);
-                auto goal=cap.take=="navigate"||cap.take=="pin"?map.pick(req.eye,req.aim):
+                auto goal=cap.take=="navigate"||cap.take=="pin"||cap.take=="ticket"?map.pick(req.eye,req.aim):
                     routes::Pin{target,map.vertical(target),{},true,target};
                 guide.path=routes::Plot(map).find(req.from,goal);
             }
@@ -409,8 +442,15 @@ struct App {
                 selected=(selected+stopCount-1)%stopCount;
             if(IsKeyPressed(KEY_DOWN)||IsKeyPressedRepeat(KEY_DOWN)||IsKeyPressed(KEY_S)||wheel<0)
                 selected=(selected+1)%stopCount;
-            if(click)for(int i=0;i<stopCount;i++)
-                if(ui.stopRow(i)){selected=i;break;}
+            bool middle=active&&IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE);
+            bool mark=active&&(IsKeyPressed(KEY_M)||(click&&ui.routeButton()));
+            if(click||middle)for(int i=0;i<stopCount;i++)
+                if(ui.stopRow(i)){selected=i;mark|=middle;break;}
+            if(mark){
+                guide.destination(game,stops[selected].anchor(game.city.seed));
+                change(Screen::Play);
+                return;
+            }
             if(last!=selected)selectionTime=time+(click?0.f:.059f);
             if(!enter&&!(click&&ui.startButton()))return;
             game.depart(selected);guide.clear();reel.clear();rig.live=false;
@@ -493,7 +533,7 @@ struct App {
             while(accumulator+1e-8>=tick){
                 Input in=queued;
                 if(cap.test){
-                    if(cap.take=="navigate"||cap.take=="pin"||cap.take=="kite"||cap.take=="loftline"||cap.take=="galley"){
+                    if(cap.wayfinding()){
                         if(game.clock>.91f)in=itinerary.input(game,guide.path);
                         if(game.clock<1.55f||cap.take=="pin"){in.advance=in.sideways=0;in.jump=false;}
                     }

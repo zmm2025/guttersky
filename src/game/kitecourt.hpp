@@ -66,11 +66,11 @@ struct KiteCourt:Houses {
         V l={-25.471f,ground,-22.459f},r={11.112f,floor,-22.459f};
         flight(l,r,5.661f,-Z);
         slab(r.x,19.88f,-25.2895f,-17.f,floor,.87f,F::Fired);
-        slab(-4.26f,r.x,-19.6285f,-17.f,floor-.202f,.806f,F::Zinc);
+        slab(-11.316f,r.x,-19.6285f,-17.f,floor-.046f,.806f,F::Zinc);
         V a={25.72f,ground,23.185f},e={-9.8f,floor,23.185f};
         flight(a,e,5.544f,Z);
         slab(-17.98f,e.x,17.6f,25.957f,floor,.91f,F::Zinc);
-        slab(e.x,6.f,17.6f,20.413f,floor-.202f,.814f,F::Brick);
+        slab(e.x,15.148f,17.6f,20.413f,floor-.046f,.814f,F::Brick);
         for(V p:{r,e}){
             V post=p+X*(p.z>0?-5.728f:6.369f);
             b.clad({post.x,ground,post.z},{1.951f,floor-ground-1.f,2.441f},F::Plaster);

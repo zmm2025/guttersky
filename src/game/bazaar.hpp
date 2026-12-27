@@ -602,6 +602,65 @@ struct Bazaar:Arcade {
             b.railing(at(7.617f,upper,s*(end+.179f)),at(31.66f,upper,s*(end+.179f)),.925f);
         }
     }
+    // Give someone coming round the leading carriage enough paving to
+    // turn off the tram stop onto the neighbouring bank without jumping.
+    void curb(int k,bool full){
+        auto id=b.ch.id;
+        float edge=depth(ground,float(k));
+        bool bend=Fold::turn(id,k)!=0;
+        float line=bend?edge-b.aisle(k<0?id:id+CZ,b.seed):edge;
+        float start=full?rim(float(k)):end;
+        float inset=width();
+        constexpr float span=15.973f;
+        if(line<start)return;
+        if(line-start>.002f)deck(inset,inset+span,k*start,k*line,ground,1.342f,F::Fired);
+        if(bend)b.roundEdge(k,x(inset+span*.5f),span*.5f,1.342f,Avenue|Main);
+        if(!far()&&line-start>.43f){
+            V post=at(inset+span-.639f,ground-1.775f,k*(start+.266f));
+            V knee=at(inset+.66f,ground-1.772f,k*(line-.174f));
+            beam(knee-Y*6.68f,post,.863f,1.527f,F::CastIron);
+            beam(post,knee,1.226f,1.216f,F::Copper);
+        }
+    }
+    float rim(float k)const{
+        return std::min({31.831f,depth(ground,k)-1.424f,
+                         b.streetEdge(b.ch.id,int(k))-b.aisle(k<0?b.ch.id:b.ch.id+CZ,b.seed)});
+    }
+    // Fresh goods can come in at rail level from the side streets.
+    // Leave the quay open at both ends, including the very last bay.
+    void deliveryLane(float k,bool through){
+        float reach=through?80.f:back;
+        float rim=this->rim(k);
+        F stone=c.trade==Concourse::Water?F::Warm:c.trade==Concourse::Citrus?F::Terrazzo:F::Zinc;
+        deck(width(),reach,k*end,k*rim,ground,1.137f,stone);
+        if(far())return;
+        float z=(end+rim)*.5f;
+        V left=at(width(),ground-1.687f,k*z);
+        V right=at(reach,ground-1.687f,k*z);
+        beam(left,right,1.122f,1.341f,F::CastIron);
+        float bottom=b.bottomAt(-83.783f,int(k),z+1.53f);
+        for(float u:{24.617f,47.182f,68.527f}){
+            block(u-1.189f,u+1.189f,k*(z-1.216f),k*(z+1.216f),bottom,ground-1.745f,F::Fired);
+            for(int j:{-1,1})beam(at(u,ground-7.476f,k*z),at(u+j*6.529f,ground-1.852f,k*z),
+                                   .808f,.932f,F::Copper);
+        }
+        if(!near())return;
+        if(!through)b.railing(at(reach-.13f,ground,k*(end+.112f)),at(reach-.13f,ground,k*(rim-.128f)),.917f);
+        for(float u:{18.738f,42.671f,62.228f}){
+            V p=at(u,ground,k*(rim-.15f));
+            b.railing(p-side()*6.518f,p+side()*6.514f,.887f);
+            b.lamp(at(u,ground,k*(rim-.574f)),-k*Z,3.305f,5.714f);
+        }
+        for(int i=0;i<3;i++){
+            float x=first+4.37f+i*7.815f;
+            V p=at(x,ground,k*25.289f);
+            Basis front=Basis::along(k*Z);
+            b.prop(Monument::Shutter,p,front,5.615f,{6.725f,0,0});
+            b.clad(p+Z*(k*.894f)+Y*5.76f,{7.236f,.237f,2.275f},i==1?F::Copper:F::Wood,front);
+            glow(p+Z*(k*1.485f)+Y*5.524f,{3.74f,.164f,.231f},i==1);
+            if(i!=1)b.trough(p+Z*k*.718f,4.926f,1.216f,.699f,front,0,.78f);
+        }
+    }
     template<class Town>void district(Town& land){
         make();
         fronts();

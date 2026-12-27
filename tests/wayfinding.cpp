@@ -29,7 +29,7 @@ bool follow(const Path& p,u64 seed,const char* name,float lead=2.f){
     for(int i=0;i<18000&&!trial.done;i++){
         auto input=trial.input(g,p,lead);
         if(trial.cursor!=old)idle=0;
-        if(++idle>330||g.resetFlash>0)break;
+        if(++idle>1320||g.resetFlash>0)break;
         old=trial.cursor;
         auto before=g.city.origin;
         g.step(input);
@@ -56,6 +56,7 @@ bool pickBank(Game& g,Guide& guide){
     guide.button(false,.025f);
     if(!settle(guide,g)||!guide.path.arrived)return false;
     auto& path=guide.path;
+    if(std::abs(guide.distance(g.r.p)-path.length)>.151f)return false;
     bool valid=path.pin.owner.y>0&&path.length>500.f&&path.length<950.f&&
         len(path.pin.target-target)<6.f&&dot(Y,path.steps.back().up)<.52f;
     return valid&&follow(path,seed,"Orchard Wall");
@@ -79,6 +80,31 @@ bool detour(Game& g,Guide& guide){
     guide.update(g,1.f);
     return !guide.path.pin.valid;
 }
+bool rail(Game& g,Guide& guide){
+    g.restart(homeSeed);
+    V gaze=norm(V{.1f,-1.1f,-30.58f}-(g.r.p+Y*1.665f));
+    g.r.forward=norm(reject(gaze,Y));g.r.pitch=asinf(gaze.y);
+    Lens eye=eyes(g.r,74,1);
+    guide.mark(g,eye.p,eye.dir);
+    guide.button(false,.014f);
+    if(!settle(guide,g)||!guide.path.arrived)return false;
+    bool contact=false;
+    for(auto& step:guide.path.steps)if(step.move==Move::Vault)
+        contact|=fabsf(step.edge.z+11.49f)<.073f&&fabsf(step.edge.y-.93f)<.08f&&
+                 fabsf(step.side.x)>.97f&&step.width>2.5f;
+    return contact&&follow(guide.path,homeSeed,"Post office handrail");
+}
+bool directory(Game& g,Guide& guide){
+    g.restart(homeSeed);
+    auto start=g.r.p;
+    auto door=stops[9].anchor(homeSeed);
+    guide.destination(g,door);
+    if(!settle(guide,g)||!guide.path.arrived||g.city.origin!=Cell{}||len(g.r.p-start)>.001f)return false;
+    V target=Fold::frame(guide.path.origin,door.cell).point(door.at);
+    if(len(guide.path.pin.p-target)>.2f||!follow(guide.path,homeSeed,"Through the upper intake"))return false;
+    guide.destination(g,stops[0].anchor(homeSeed));
+    return guide.reached>0&&!guide.busy;
+}
 bool controls(Game& g,Guide& guide){
     g.restart(homeSeed);
     auto eye=eyes(g.r,74,1);
@@ -95,6 +121,46 @@ bool controls(Game& g,Guide& guide){
     if(guide.reached<=0)return false;
     guide.clear();
     return !guide.reached&&!guide.path.pin.valid;
+}
+bool signalTiming(){
+    for(float start:{0.f,4.f,7.f,10.f,20.f,45.f,51.f}){
+        Game g;
+        g.haulTime=start;
+        g.restart(homeSeed,{{},{32.f,Borough::street+.014f,1.5f},X});
+        Path path;
+        path.arrived=true;
+        for(int x=32;x<=46;x++)path.steps.push_back({{float(x),Borough::street,1.5f},Y});
+        // There is a crossing here. A train should never hold runners on
+        // the bridge above the very same crossing.
+        if(start==0.f&&!approachingTram(g,path,0))return false;
+        Path bridge=path;
+        for(auto& t:bridge.steps)t.p.y+=8;
+        if(approachingTram(g,bridge,0))return false;
+        SurveyRun trial;
+        for(int i=0;i<1500&&!trial.done;i++){
+            g.step(trial.input(g,path));
+            g.events.sounds.clear();
+            if(g.resetFlash>0||g.r.carrier)return false;
+        }
+        if(!trial.done)return false;
+    }
+    return true;
+}
+bool neighborhoods(){
+    for(Cell id:{Cell{-2,0,4},Cell{-3,0,4},Cell{-1,0,3},Cell{-4,0,3}}){
+        Atlas map(Request{id});
+        auto ward=City::build(id,homeSeed);
+        if(!ward.name)return false;
+        for(V axis:{X,-X,Z,-Z}){
+            V edge=axis*30.216f+Y*Quarter::grade;
+            for(bool out:{true,false}){
+                V a=out?ward.hub:edge,b=out?edge:ward.hub;
+                auto path=Plot(map).find(a,Pin{b,Y,id,true,b},6400);
+                if(!follow(path,homeSeed,ward.name))return false;
+            }
+        }
+    }
+    return true;
 }
 bool schedule(){
     Game g;
@@ -120,8 +186,12 @@ int main(){
     bool wall=pickBank(g,guide);
     check(wall,"Pick the green river from the live spawn lens and run the whole fold");
     check(wall&&detour(g,guide),"Reroute after a cell change and clear at the destination");
+    check(rail(g,guide),"Highlight the actual railing picked from the spawn roof");
+    check(directory(g,guide),"Choose a destination without moving the runner");
     check(controls(g,guide),"Hold to cancel an active request, tap for arrival");
     check(schedule(),"Board, wait and step out follow the car's clock");
+    check(signalTiming(),"The rail crossing follows the timetable, including a train at rest");
+    check(neighborhoods(),"Run into and out of four trades from every side");
     Atlas atlas(Request{});
     auto run=[&](const char* name,V from,V to,float lead=2.f){
         Plot plan(atlas);
@@ -135,5 +205,13 @@ int main(){
     run("The post walk",base,{20.67f,31.82f,60.29f});
     run("The new mill stairs",base,top);
     run("Sun Loft to the starting roof",top,base);
+    V river={-42.18f,-16.f,81.137f},booth={-22.614f,-16.f,81.137f};
+    run("The mill's west doors",river,booth);
+    run("From the dock to the quay",booth,river);
+    for(auto id:{Cell{-4,0,3},Cell{-1,0,3},Cell{3,0,-4}}){
+        auto ward=City::build(id,homeSeed);
+        V target=Fold::frame({},id).point(ward.hub);
+        run(ward.name,base,target);
+    }
     return failures!=0;
 }

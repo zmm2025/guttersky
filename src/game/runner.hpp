@@ -411,6 +411,29 @@ struct Runner {
             for(auto &s:scene){
                 Contact col=collide(p,up,h,radius,s);
                 if(!col)continue;
+                // At a raised lip the foot capsule can roll back into
+                // the joint every tick. Test a foothold just past the
+                // corner, including a diagonal entry across a bend.
+                float lift=dot(col.point-previous,up);
+                float tilt=dot(col.n,up);
+                if(k==0&&snapping&&tilt<.92f&&tilt>-.1f&&lift>.016f&&lift<.289f&&
+                   dot(travel,col.n)<-.027f&&!leavingStairs&&
+                   (s.kind==Kind::Bend||s.kind==Kind::Cladding||s.kind==Kind::Curb)){
+                    V inside=col.point+norm(reject(-col.n,up))*.054f;
+                    auto lip=ray(inside+up*.346f,-up,.418f,scene);
+                    if(lip&&!lip.hit->stairs()&&dot(lip.normal,up)>.79f&&dot(lip.normal,up)>tilt+.047f){
+                        float raise=dot(lip.point-p,up);
+                        if(raise>.018f&&raise<.291f&&clear(p+up*(raise+.012f),up,h,radius,scene)){
+                            p+=up*(raise+.0001f);
+                            recoil-=raise*.55f;
+                            grounded=true;floorN=lip.normal;groundKind=lip.hit->kind;tread=footing(*lip.hit);
+                            stairUp=lip.hit->stairs()?lip.hit->localUp:zero;
+                            carrier=0;supportVelocity=zero;
+                            contact=true;
+                            continue;
+                        }
+                    }
+                }
                 // A capsule can touch an internal edge as well as the flat face
                 // under it. Only the deepest floor contact supports its weight.
                 if(dot(col.n,up)>.68f){

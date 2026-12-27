@@ -180,10 +180,40 @@ struct Loom:Stonework {
             }
         }
     }
+    // Dyestuffs come down the quay. Split both western bearing walls
+    // at dock height so the boat door also serves as a public passage.
+    void riverDoor(float a,float d){
+        constexpr float half=4.931f;
+        room(west,left,a,d,floor,street,F::CastIron);
+        room(west,left,a,-half,street,street+10.573f,F::Glazed);
+        room(west,left,half,d,street,street+10.573f,F::Glazed);
+        room(west,left,a,d,street+10.573f,eaves,F::CastIron);
+        vault({{west,street+4.585f,0},Basis::along(-X)},half,5.988f,left-west,F::Warm,F::Glazed);
+        slab(-40,west,-40,40,street,1.213f,F::Fired);
+        if(distant())return;
+        for(float k:{-1.f,1.f}){
+            V p={west-.384f,street+3.8f,k*5.61f};
+            lamp(p,{.536f,2.112f,.452f},k>0);
+            V q={-37.263f,street-1.873f,k*38.98f};
+            strut(q,{q.x,q.y,k*.319f},1.46f,1.32f,F::CastIron);
+            for(int j=0;j<3;j++){
+                V foot={-39.24f,street,k*(9.611f+j*11.31f)};
+                strut(foot-Y*1.317f,{west+.574f,street-9.96f,foot.z},1.227f,.734f,F::Copper);
+                V joint={west+.124f,street+6.47f,foot.z};
+                b.tube(joint,joint-X*5.257f,.37f,Kind::Pipe,Steam);
+                if(!close())continue;
+                lamp(joint-X*4.112f-Y*.416f,{1.451f,.158f,.183f},j==1);
+                b.prop(Monument::Drying,joint-X*2.916f-Y*2.79f,
+                       Basis::along(-Z*k),2.26f,{4.121f,0,0});
+            }
+        }
+        b.tube({-38.721f,street+6.84f,-40},{-38.721f,street+6.84f,40},.577f,Kind::Pipe,Reverse);
+        if(close())b.prop(Monument::Lantern,{west-1.137f,street+7.133f,0},Basis::along(-X),1.268f);
+    }
     void housing(float a,float d){
         // The lower mill is fed through the tram arcade. Above it the
         // thick wall is cut into pressure ducts, offices and repair bays.
-        room(west,left,a,d,floor,eaves,F::CastIron);
+        riverDoor(a,d);
         room(right,east,a,d,floor,supply-.875f,F::Basalt);
         room(right,east,a,-4.92f,supply-.875f,-19.5f,F::Basalt);
         room(right,east,4.92f,d,supply-.875f,-19.5f,F::Basalt);
@@ -201,16 +231,16 @@ struct Loom:Stonework {
                 bool outer=s>0;
                 float edge=outer?right:left;
                 V base={edge-.687f*s,floor+1.81f,z};
-                if(!outer||fabsf(z)>7.9f){
+                if(fabsf(z)>7.9f){
                     b.clad(base,{1.424f,eaves-base.y,2.425f},k%2?F::Wood:F::Basalt);
                     b.clad(base-X*(.944f*s),{.618f,eaves-base.y-.41f,.624f},F::Warm);
                 }
                 if(distant())continue;
                 float boundary=outer?east:west;
-                float rise=(outer&&fabsf(z)<8.03f)?-6.12f:-90.41f;
+                float rise=fabsf(z)<8.03f?-6.12f:-90.41f;
                 float height=eaves+(k%3==1?7.71f:-3.937f);
                 b.clad({boundary+s*.47f,rise,z},{.932f,height-rise,5.632f},k%3==0?F::Glazed:F::Copper);
-                if(!outer||z< -8.4f||z>8.4f){
+                if(z< -8.4f||z>8.4f){
                     float x=boundary+s*.745f;
                     b.tube({x,rise-8,z+3.542f},{x,height+2.1f,z+3.542f},.689f,Kind::Pipe,Steam);
                 }

@@ -23,7 +23,7 @@ struct Search {
     V goal{},normal{};
     int best=0,visited=0;
     float least=1.e8f;
-    bool continuous=false;
+    bool continuous=false,backward=false;
     explicit Search(Atlas& world,bool onFoot=false):atlas(world),continuous(onFoot){}
     static bool steep(const RayHit& hit,V up){return !hit||dot(hit.normal,up)<.725f;}
     static Cell key(V p){return Atlas::tile(p,1.003f);}
@@ -179,6 +179,15 @@ struct Search {
         if(valid&&standing(hit,up)&&walk(a,hit.point,up)){
             V incoming=at.previous<0?dir:norm(a-nodes[at.previous].step.p,dir);
             float turn=.297f*(1.f-dot(dir,incoming));
+            // Use the pavement along a line. Cross the rails in a
+            // single stride instead of pacing between the carriages.
+            auto kind=hit.hit->kind;
+            if(kind==Kind::Concrete||kind==Kind::Road){
+                float x=hit.point.x+float(imod(atlas.origin.x,5))*span.x-40.f;
+                if(fabsf(remainderf(x,5*span.x))<2.138f)
+                    turn+=5.8f*(1.216f-fabsf(dir.x));
+            }
+            if(!atlas.free(hit.point+up*.089f,up,height-.16f,.57f))turn+=1.72f;
             if(hit.hit->stairs()){
                 auto& stair=*hit.hit;
                 float margin=stair.r.x-fabsf(dot(hit.point-stair.c,stair.b.x));
@@ -187,6 +196,22 @@ struct Search {
                 // The shortest straight chord can miss a real landing.
                 turn+=4.72f*sq(sat(1.f-margin/safe))+.426f*fabsf(dot(dir,stair.b.x));
                 turn+=.242f*sq(1.f-margin/stair.r.x);
+                if(at.step.material!=Kind::Stair)
+                    turn+=3.617f*fabsf(dot(dir,stair.b.x));
+            }else if(kind==Kind::Bend&&hit.hit->form==Solid::Form::Face){
+                // A rising ramp is walkable along its length. Cutting
+                // across the side at speed puts a foot under the lip.
+                V across=norm(cross(hit.normal,up));
+                if(at.step.material!=Kind::Bend){
+                    float rise=dot(hit.point-a,up);
+                    turn+=4.28f*fabsf(dot(dir,across));
+                    if(fabsf(rise)>.34f)turn+=7.1f;
+                }
+                V side=norm(cross(up,dir));
+                for(float k:{-1.f,1.f}){
+                    auto h=drop(hit.point+side*(k*.808f),up,.442f,.485f);
+                    if(steep(h,up)||!atlas.free(h.point+up*.072f,up,1.126f,.247f))turn+=2.37f;
+                }
             }else if(hit.hit->form==Solid::Form::Box){
                 auto& s=*hit.hit;
                 V p=abs3(s.b.local(hit.point-s.c));
@@ -199,6 +224,8 @@ struct Search {
                     }
                 }
             }
+            if(at.previous>=0&&at.step.material==Kind::Stair&&!hit.hit->stairs())
+                turn+=2.82f*(1.f-dot(incoming,dir));
             enqueue(id,{hit.point,atlas.vertical(hit.point),Move::Walk,{},{},0,hit.hit->kind},
                     at.cost+len(hit.point-a)+turn);
             return;
@@ -215,7 +242,7 @@ struct Search {
             float diff=len(to.p-a);
             if(already(to.p,at.cost+diff+1.68f))break;
             if(!standing(end,up))continue;
-            if(!jump(a,to.p,up,to)){
+            if(!(backward?jump(to.p,a,up,to):jump(a,to.p,up,to))){
                 if(wall&&wall.t<range&&range>2.2f)break;
                 continue;
             }
@@ -244,11 +271,43 @@ struct Search {
                     auto floor=drop(out,at.step.up,.45f,.6f);
                     // Include both the average wait and travel in running metres.
                     if(standing(floor,at.step.up))
-                        enqueue(id,{floor.point,atlas.vertical(out),Move::Lift,start,axis,1.65f},
+                        enqueue(id,{floor.point,atlas.vertical(out),Move::Lift,backward?finish:start,axis,1.65f},
                             at.cost+124.f+l.rise*1.8f);
                 }
             }
         }
+    }
+    // Search backwards as well when a direct approach stalls under an
+    // overhanging floor. In the second tree each action is tested in
+    // the direction the runner will take it, including drops and lifts.
+    int expand(){
+        while(!open.empty()&&nodes[open.top().id].closed)open.pop();
+        if(open.empty())return -1;
+        int id=open.top().id;open.pop();
+        nodes[id].closed=true;
+        visited++;
+        auto at=nodes[id];
+        V y=at.step.up;
+        V x=fabsf(y.x)>.69f?norm(cross(y,Z)):norm(reject(X,y));
+        V z=cross(x,y);
+        for(int side:{1,-1}){
+            move(id,at,x*side,1.043f);move(id,at,z*side,1.043f);
+            for(int k:{1,-1})move(id,at,(x*side+z*k)*.70710678f,1.475f);
+        }
+        if(!continuous)transfers(id,at);
+        return id;
+    }
+    int join(const Step& here){
+        if(nodes.empty())return -1;
+        if(len2(nodes.front().step.p-here.p)<sq(1.48f)&&walk(here.p,nodes.front().step.p,here.up))return 0;
+        auto k=key(here.p);
+        for(auto side:{Cell{},CX,-CX,CZ,-CZ,CY,-CY}){
+            auto it=cells.find(k+side);
+            if(it==cells.end())continue;
+            auto& step=nodes[it->second].step;
+            if(len2(step.p-here.p)<sq(1.58f)&&walk(here.p,step.p,here.up))return it->second;
+        }
+        return -1;
     }
     Path find(V from,Pin pin,int limit=12000){
         Path path;path.pin=pin;path.origin=atlas.origin;path.generation=atlas.generation;
@@ -256,31 +315,45 @@ struct Search {
         if(!pin.valid||!support(from,atlas.vertical(from),first,9.f,true)||!support(pin.p,pin.up,end,29.f))return path;
         goal=end.p;normal=atlas.vertical(goal);path.pin.p=goal;path.pin.up=normal;
         enqueue(-1,first,0);
-        while(!open.empty()&&visited<limit&&!atlas.stopped()){
-            int id=open.top().id;open.pop();
-            if(nodes[id].closed)continue;
-            nodes[id].closed=true;
-            visited++;
-            auto at=nodes[id];
-            V here=at.step.p,y=at.step.up;
-            if(len2(here-goal)<sq(1.48f)&&walk(here,goal,y)){
-                if(len2(goal-here)>.018f){
-                    best=int(nodes.size());
-                    nodes.push_back({end,id,at.cost+len(goal-here)});
-                }else best=id;
-                path.arrived=true;break;
+        Search other(atlas,continuous);
+        other.goal=first.p;other.normal=first.up;
+        other.backward=true;
+        other.enqueue(-1,end,0);
+        int last=-1;
+        int direct=std::min(3750,limit/2);
+        while(visited+other.visited<limit&&!atlas.stopped()){
+            bool reverse=(open.empty()||visited>direct+other.visited)&&!other.open.empty();
+            Search& a=reverse?other:*this;
+            Search& b=reverse?*this:other;
+            int i=a.expand();
+            if(i<0){
+                if(open.empty()&&other.open.empty())break;
+                continue;
             }
-            V x=fabsf(y.x)>.69f?norm(cross(y,Z)):norm(reject(X,y));
-            V z=cross(x,y);
-            for(int side:{1,-1}){
-                move(id,at,x*side,1.043f);move(id,at,z*side,1.043f);
-                for(int k:{1,-1})move(id,at,(x*side+z*k)*.70710678f,1.475f);
-            }
-            if(!continuous)transfers(id,at);
+            int j=b.join(a.nodes[i].step);
+            if(j<0)continue;
+            best=reverse?j:i;last=reverse?i:j;
+            path.arrived=true;
+            break;
         }
-        for(int i=best;i>=0;i=nodes[i].previous)path.steps.push_back(nodes[i].step);
-        std::reverse(path.steps.begin(),path.steps.end());
-        for(size_t i=1;i<path.steps.size();i++)path.length+=len(path.steps[i].p-path.steps[i-1].p);
+        visited+=other.visited;
+        auto& steps=path.steps;
+        for(int i=best;i>=0;i=nodes[i].previous)steps.push_back(nodes[i].step);
+        std::reverse(steps.begin(),steps.end());
+        if(last>=0){
+            auto at=other.nodes[last].step;
+            if(len2(steps.back().p-at.p)>.018f){
+                at.move=Move::Walk;steps.push_back(at);
+            }
+            while(other.nodes[last].previous>=0){
+                auto take=other.nodes[last].step;
+                last=other.nodes[last].previous;
+                auto to=other.nodes[last].step;
+                take.p=to.p;take.up=to.up;take.material=to.material;
+                steps.push_back(take);
+            }
+        }
+        for(size_t i=1;i<steps.size();i++)path.length+=len(steps[i].p-steps[i-1].p);
         return path;
     }
 };

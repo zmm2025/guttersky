@@ -70,10 +70,12 @@ struct Ui {
         auto frame=guide.local(game);
         V rel=frame.point(path.pin.p)-lens.p;
         auto lift=guide.lift(game);
+        auto traffic=routes::approachingTram(game,path,guide.first);
+        if(traffic)rel=traffic.point+game.r.up*1.48f-lens.p;
         if(lift)rel=lift.door+game.r.up*1.04f-lens.p;
         // When the next corner is behind the camera, the far destination
         // alone can point the wrong way. Show the next turn at the rim.
-        if(path.arrived&&!lift&&!guide.reached&&!guide.busy&&guide.first+1<int(path.steps.size())){
+        if(path.arrived&&!lift&&!traffic&&!guide.reached&&!guide.busy&&guide.first+1<int(path.steps.size())){
             int next=guide.first+1;
             float ahead=0;
             for(;next+1<int(path.steps.size());next++){
@@ -93,7 +95,8 @@ struct Ui {
                 }
             }
         }
-        float d=len(rel),x=dot(rel,lens.right()),y=-dot(rel,lens.up),z=dot(rel,lens.dir);
+        float d=guide.distance(frame.local(game.r.p));
+        float x=dot(rel,lens.right()),y=-dot(rel,lens.up),z=dot(rel,lens.dir);
         float scale=h*.5f/(tanf(.5f*rad*lens.fov)*std::max(.001f,z));
         float left=w*.5f-58,top=h*.5f-91;
         float edge=std::max(fabsf(x)/left,fabsf(y)/top);
@@ -121,6 +124,7 @@ struct Ui {
         }
         float py=cy+(off&&!won?14.f:-47.f);
         const char *label=won?"HERE":guide.busy?"...":!path.arrived?"NO LINK":TextFormat("%.0f m",d);
+        if(traffic&&!won)label="TRAM";
         if(lift&&!won){
             if(lift.ready)label=lift.aboard?"EXIT":"BOARD";
             else if(lift.aboard)label=lift.leaving?"DESCENDING":"ASCENDING";
@@ -245,7 +249,7 @@ struct Ui {
             marker(x,base+83,25,paper);digits("GUTTERSKY",x+42,base+85,16,paper,0,1.5f);
             text(display,"PAUSED",x-5,base+108,110,paper);
         }
-        const char* items[]={started?"Resume":"Start running","Starting points","Controls","Settings","Credits","Exit"};
+        const char* items[]={started?"Resume":"Start running",started?"Destinations":"Starting points","Controls","Settings","Credits","Exit"};
         for(int i=0;i<(replay?7:6);i++){
             float y=base+menuTop(replay)+i*52;
             const char* name=replay&&i==1?"Watch replay":items[i-int(replay&&i>1)];
@@ -263,8 +267,11 @@ struct Ui {
     bool startButton(){
         return hovered(w-292,h-105,236,62);
     }
-    static constexpr int stopSpace=42;
-    float stopTop(int i)const{return (h-720)*.5f+162+i*stopSpace;}
+    bool routeButton(){
+        return hovered(w-518,h-105,220,62);
+    }
+    static constexpr int stopSpace=32;
+    float stopTop(int i)const{return (h-720)*.5f+146+i*stopSpace;}
     bool stopRow(int i){return hovered(59,stopTop(i),335,stopSpace);}
     void starts(int selected,int shown,bool active,u64 seed){
         float top=(h-720)*.5f;
@@ -272,28 +279,34 @@ struct Ui {
         box(0,0,edge,h,alpha(dark,.85f));
         DrawRectangleGradientH(int(edge*s),0,int(375*s),int(h*s),alpha(dark,.85f),alpha(dark,0));
         DrawRectangleGradientV(0,int((h-226)*s),int(w*s),int(227*s),alpha(dark,0),alpha(dark,.9f));
-        marker(left,top+62,22,paper);
-        digits(TextFormat("GUTTERSKY   /   S%05llu",seed),left+33,top+62,14,paper,0,1.1f);
-        text(display,"Starting points",left-4,top+83,72,paper,0,-.6f);
-        box(left+9,stopTop(0)+21,3,stopSpace*(stopCount-1),alpha(fog,.55f));
+        marker(left,top+44,22,paper);
+        digits(TextFormat("GUTTERSKY   /   S%05llu",seed),left+33,top+44,14,paper,0,1.1f);
+        text(display,active?"Destinations":"Starting points",left-4,top+66,68,paper,0,-.6f);
+        box(left+9,stopTop(0)+16,3,stopSpace*(stopCount-1),alpha(fog,.55f));
         for(int i=0;i<stopCount;i++){
             float y=stopTop(i);
             bool pick=i==selected;
-            if(!pick&&stopRow(i))slash(left+38,y+1,263,41,10,alpha(paper,.19f));
-            DrawCircleV({s*(left+10.5f),s*(y+21)},(pick?10.f:6.5f)*s,pick?hot:paper);
-            DrawCircleV({s*(left+10.5f),s*(y+21)},(pick?4.5f:3.f)*s,dark);
+            if(!pick&&stopRow(i))slash(left+38,y+1,263,31,8,alpha(paper,.19f));
+            DrawCircleV({s*(left+10.5f),s*(y+16)},(pick?10.f:6.5f)*s,pick?hot:paper);
+            DrawCircleV({s*(left+10.5f),s*(y+16)},(pick?4.5f:3.f)*s,dark);
             if(pick){
-                box(left+19,y+19,29,4,hot);
-                slash(left+38,y+1,263,41,10,hot);
-                slash(left+306,y+1,5,41,10,paper);
+                box(left+19,y+14,29,4,hot);
+                slash(left+38,y+1,263,31,8,hot);
+                slash(left+306,y+1,5,31,8,paper);
             }
-            digits(TextFormat("%02d",i+1),left+61,y+13,15,pick?dark:fog);
-            text(plain,stops[i].title(seed),left+99,y+3,30,pick?dark:paper);
+            digits(TextFormat("%02d",i+1),left+61,y+8,14,pick?dark:fog);
+            text(plain,stops[i].title(seed),left+99,y+.5f,26,pick?dark:paper);
         }
         digits("ESC   BACK",left,h-82,16,hovered(45,h-104,174,62)?hot:paper,0,.8f);
         const auto &place=stops[shown];
         float right=w-62;
-        if(active)digits("STARTING HERE ENDS YOUR CURRENT RUN",right,h-187,14,paper,1,.5f);
+        if(active){
+            Color fill=routeButton()?paper:mint;
+            slash(right-452,h-100,214,53,12,fill);
+            text(display,"Set route",right-422,h-94,34,dark);
+            digits("M",right-267,h-80,16,dark,1,.6f);
+            digits("START HERE RESETS THE RUN",right,h-35,12,paper,1,.5f);
+        }
         text(plain,place.note,right,h-152,27,paper,1);
         Color fill=startButton()?paper:hot;
         slash(right-222,h-100,214,53,12,fill);

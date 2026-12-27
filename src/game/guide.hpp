@@ -84,6 +84,21 @@ struct Guide {
         clear();busy=armed=true;attempt=game.r.p;
         worker.post({game.city.origin,game.city.seed,game.r.p,eye,norm(aim)});
     }
+    void destination(const Game& game,Anchor door){
+        clear();
+        auto f=Fold::frame(game.city.origin,door.cell);
+        V p=f.point(door.at);
+        path.origin=game.city.origin;
+        path.pin={p,f.b*door.up,door.cell,true,p};
+        if(len2(p-game.r.p)<sq(1.91f)){
+            path.arrived=true;
+            reached=.86f;
+            return;
+        }
+        busy=true;
+        attempt=game.r.p;
+        worker.post({path.origin,game.city.seed,game.r.p,{},{},path.pin});
+    }
     void button(bool down,float dt){
         if(!down)armed=false;
         if(armed&&(hold+=dt)>.425f)clear();
@@ -120,6 +135,16 @@ struct Guide {
             }
         }
         return {};
+    }
+    float distance(V p)const{
+        // Measure along the run. A dot on the ceiling may be only six
+        // metres away with two full flights still ahead.
+        auto& line=path.steps;
+        int n=int(line.size());
+        if(!path.arrived||first+1>=n)return len(path.pin.p-p);
+        float d=len(line[first+1].p-p);
+        for(int i=first+2;i<n;i++)d+=len(line[i].p-line[i-1].p);
+        return d;
     }
     float nearest(V p){
         int count=int(path.steps.size());

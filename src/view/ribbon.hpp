@@ -17,6 +17,7 @@ struct Ribbon {
         int n=int(path.size());
         if(n<2||!guide.path.arrived)return;
         Frame3 local=guide.local(g);
+        if(auto s=routes::approachingTram(g,guide.path,guide.first))n=std::min(n,s.cut);
         float total=0;
         Point before{};
         bool active=false;
@@ -88,10 +89,17 @@ struct Ribbon {
                     if(t>.54f&&i+2<n&&path[i+2].move==Move::Walk)
                         point+=(next-(q-p))*(.104f*sq((t-.54f)/.46f));
                 }else if(move==Move::Vault||move==Move::Mantle){
-                    V edge=local.point(b.edge)+up*.112f;
-                    V center=lerp(p,q,t);
-                    float weight=4.f*t*(1.f-t);
-                    point=center+(edge-(p+q)*.5f)*weight;
+                    // A highlight can extend toward the centre of the
+                    // whole rail. The line crosses it where the runner
+                    // actually meets it and never doubles back.
+                    V edge=local.point(b.edge),normal=cross(up,local.b*b.side);
+                    float d=dot(q-p,normal);
+                    float plant=std::clamp(fabsf(d)>.01f?dot(edge-p,normal)/d:.5f,.083f,.917f);
+                    float rise=dot(edge-p,up)+.126f;
+                    float exit=dot(q-p,up);
+                    float arc=t<plant?rise*ease(0,plant,t):
+                        lerp(rise,exit,sq((t-plant)/(1.f-plant)));
+                    point+=up*(arc-dot(point-p,up));
                 }else point+=up*(4.f*t*(1.f-t)*(move==Move::Jump?1.37f:.751f));
                 line(point+up*.078f,up,direction,move);
             }

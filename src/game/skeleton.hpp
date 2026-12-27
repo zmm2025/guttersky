@@ -46,6 +46,8 @@ struct Skeleton {
             int parent=root+Hand,first=root+Fingers+3*digit;
             bool thumb=digit==4;
             float wrap=curl*(1.03f-.053f*digit);
+            float relaxed=hold?0.f:ease(.08f,.46f,open)*ease(1.f,.935f,open);
+            wrap=lerp(wrap,curl*(1.07f-.207f*digit),relaxed);
             float flex[3]={.941f,1.56f,.847f};
             if(hold){
                 flex[0]=1.28f;
@@ -60,10 +62,11 @@ struct Skeleton {
                 auto relative=[&](V v){return prev*rest[parent].b.local(v);};
                 Basis b{relative(axis.x),relative(axis.y),relative(axis.z)};
                 if(thumb){
-                    b=b.turn(palm.x,-oppose[j]*curl);
-                    b=b.turn(palm.y,(j==0?.26f:-.222f)*side*curl);
+                    float tuck=lerp(curl,.282f+.514f*curl,relaxed);
+                    b=b.turn(palm.x,-oppose[j]*tuck);
+                    b=b.turn(palm.y,(j==0?.26f:-.222f)*side*tuck);
                 }else{
-                    float splay=(1.48f-digit)*.052f*(open-.52f);
+                    float splay=(1.48f-digit)*(.052f*(open-.52f)-.089f*relaxed);
                     if(!j)b=b.turn(palm.x,-splay);
                     b=b.turn(palm.z,-side*flex[j]*wrap);
                 }

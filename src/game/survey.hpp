@@ -33,6 +33,35 @@ struct Path {
     bool arrived=false;
     float length=0;
 };
+// The route is fixed to masonry. The crossing signal instead reads
+// the live timetable so it remains right after a pause or a detour.
+struct CrossingSignal {
+    V point{};
+    int cut=-1;
+    explicit operator bool()const{return cut>=0;}
+};
+inline CrossingSignal approachingTram(const Game& g,const Path& path,int cursor){
+    if(g.city.cars.empty()||g.r.carrier||!path.arrived)return {};
+    auto f=Fold::frame(g.city.origin,path.origin);
+    V from=g.r.p;
+    float distance=0;
+    for(int i=cursor;i<=cursor+14&&i<int(path.steps.size());i++){
+        V q=f.point(path.steps[i].p);
+        if(i>cursor)distance+=len(q-from);
+        from=q;
+        if(distance>13.5f)break;
+        if(path.steps[i].move!=Move::Walk)break;
+        for(auto& car:g.city.cars){
+            if(fabsf(q.x-car.frame.p.x)>1.73f||fabsf(g.r.p.x-car.frame.p.x)<1.723f)continue;
+            float time=len(q-g.r.p)/std::max(6.f,len(g.r.v));
+            V local=car.frame.local(q-car.delta*time);
+            if(local.y>Tramway::apron-.06f||local.y< -1.7f)continue;
+            if(fabsf(local.z)>Tramway::length*.5f+.794f+.33f*car.velocity)continue;
+            return {q,i};
+        }
+    }
+    return {};
+}
 struct Bounds {
     V low{1.e8f,1.e8f,1.e8f},high=-low;
     void grow(V c,V radius){
@@ -67,7 +96,7 @@ struct Page {
         size_t first=0,last=0;
     };
     std::vector<Node> tree;
-    std::vector<Solid> pieces;
+    std::vector<Solid> pieces,motion;
     std::vector<Placed<LiftCar>> lifts;
     std::vector<Field> fields;
     int divide(size_t i,size_t j){
@@ -98,6 +127,13 @@ struct Page {
             pieces.push_back(Solid::face(p,q,u,r.kind,r.marks));
             pieces.push_back(Solid::face(u,v,p,r.kind,r.marks));
         });
+        // Reserve the wheel's swept volume for walking. A pin ray
+        // should still pass through the empty space between two trays.
+        for(auto& n:page.wheels){
+            auto a=n.axle-n.side()*(Noria::reach+.5f*Noria::tray.x);
+            auto b=n.axle+n.side()*.262f;
+            motion.push_back(Solid::cylinder(f.point(a),f.point(b),n.radius+.761f,Kind::Rail));
+        }
         for(auto &s:page.lifts)lifts.emplace_back(s,f);
         for(auto s:page.fields){s.at=f.point(s.at);s.axis=f.b*s.axis;fields.push_back(s);}
         divide(0,pieces.size());
@@ -161,7 +197,11 @@ struct Atlas {
         auto [it,fresh]=bins.try_emplace(key);
         if(fresh){
             V mid=center(key,3.f);
-            for(auto& [id,slot]:around(mid))slot->gather(mid,3.89f,it->second);
+            for(auto& [id,slot]:around(mid)){
+                slot->gather(mid,3.89f,it->second);
+                for(auto& obstacle:slot->motion)
+                    if(obstacle.near(mid,3.89f))it->second.push_back(&obstacle);
+            }
         }
         return it->second;
     }
