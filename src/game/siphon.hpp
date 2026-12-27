@@ -7,6 +7,8 @@ namespace gs {
 // surveyed on the fold, not along an axis of the current floating origin.
 struct Siphon {
     static constexpr Cell head{-1,0,-7},tail{-1,0,-16};
+    static constexpr Cell aqueduct{-1,0,-9};
+    static constexpr float wash=17.814f,promenade=5.171f;
     static constexpr float spanLength=720,deck=-6.25f,gauge=6.88f,width=6.67f,length=16.68f;
     static constexpr float axle=5.77f,rail=4.84f,flange=1.872f;
     static constexpr double dwell=8.,ramp=4.,run=27.,period=dwell+run;
@@ -171,6 +173,111 @@ struct Ropeway:Stonework {
             }
         }
         b.bar(bottom-f.b.x*9.926f,bottom+f.b.x*9.926f,2.269f,2.528f,Kind::Girder,Bay,f.b.y);
+    }
+    // The branch from the pump house crosses the gulf beneath the
+    // railway. Its two mains are slung under a public filter walk.
+    void washline(){
+        constexpr float z=Line::wash,half=Line::promenade;
+        auto at=[&](float x,float h,float d){return V{x,street+h,z+d};};
+        b.ch.name="The Washline";
+        b.ch.hub=at(0,0,0);
+        slab(-40,40,z-half,z+half,street,1.079f,F::Terrazzo);
+        for(float s:{-1.f,1.f}){
+            float lip=s*(half-.179f);
+            float line=s*3.413f;
+            b.tube(at(-40,-2.67f,line),at(40,-2.67f,line),.876f,Kind::Pipe,Steam);
+            if(b.broad())b.bar(at(-40,.68f,lip),at(40,.68f,lip),.134f,.56f,Kind::Rail);
+            else b.railing(at(-39.81f,0,lip),at(39.81f,0,lip),1.065f);
+            b.bar(at(-40,-.82f,lip),at(40,-.82f,lip),.674f,1.391f,Kind::Girder,Spine);
+            for(int k=-4;k<=4;k++){
+                float x=9.61f*k;
+                if(!b.broad()){
+                    b.tube(at(x-.183f,-2.67f,line),at(x+.183f,-2.67f,line),1.054f,Kind::Pipe,Intake);
+                    b.bar(at(x,-3.841f,line+.947f),at(x,-3.841f,line-.947f),.37f,.28f,Kind::Girder,Steam);
+                    for(float d:{-.961f,.961f})b.bar(at(x,-3.866f,line+d),at(x,-.97f,line+d),.144f,.173f,Kind::Girder);
+                }
+            }
+            // Two trestles leave the tidal piers and the reach of the
+            // cable cars clear. Cross braces take the load of each end.
+            float x=19.22f*s;
+            b.pier(x,z,b.bottomAt(-134.f,1,z+3.6f),street-2.124f,3.51f,4.53f);
+            b.bar(at(x,-1.577f,-half),at(x,-1.577f,half),2.181f,1.018f,Kind::Girder,Bay);
+            for(float d:{-1.53f,1.53f})for(float k:{-1.f,1.f})
+                b.bar(at(x,-14.66f,d),at(x+k*14.55f,-1.656f,d),1.06f,1.414f,Kind::Girder,Spine);
+            float outer=half-.728f;
+            for(float k:{-1.f,1.f}){
+                V sill=at(x,0,k*outer);
+                b.clad(sill,{1.466f,2.845f,1.52f},F::Fired);
+                b.clad(sill+Y*2.845f,{1.654f,.316f,1.646f},F::StoneCap);
+                if(!b.broad()){
+                    V lamp=sill-X*(s*.844f)+Y*2.187f;
+                    b.unit(lamp,{.299f,.602f,.352f},Kind::Lamp,Side);
+                    b.clad(lamp+Y*.602f,{.396f,.118f,.484f},F::Zinc);
+                }
+            }
+            float bore=outer-.743f;
+            vault({at(x+.682f,3.161f,0),Basis::along(X)},bore,bore+.694f,1.364f,F::Fired,F::StoneCap);
+            // The west main feeds a low valve chest. The return header
+            // opposite it hangs between two risers. Keep the middle of
+            // the promenade free for hand carts.
+            float bx=s*10.67f;
+            if(s<0){
+                b.clad(at(bx,0,-2.837f),{1.421f,.864f,3.787f},F::CastIron);
+                b.clad(at(bx,.864f,-2.837f),{1.46f,.106f,3.932f},F::Copper);
+                if(!b.broad())for(float face:{-.733f,.733f})
+                    for(float d:{-1.429f,-2.29f,-3.151f})
+                        b.clad(at(bx+face,.104f,d),{.071f,.652f,.663f},F::Indigo);
+            }else{
+                b.clad(at(bx,0,1.181f),{.897f,.669f,.81f},F::Basalt);
+                b.tube(at(bx,.545f,1.181f),at(bx,2.316f,1.181f),.274f,Kind::Pipe,Steam);
+                b.box(at(bx,1.521f,2.617f),{2.937f,.635f,1.214f},Kind::Gate,Intake,Basis::along(X));
+                b.tube(at(bx,2.112f,1.18f),at(bx,2.112f,4.056f),.298f,Kind::Pipe,Steam);
+                if(!b.broad())for(float d:{1.624f,3.339f})
+                    b.tube(at(bx,2.112f,d),at(bx,2.112f,d+.196f),.374f,Kind::Pipe,Intake);
+            }
+            b.tube(at(bx,s<0?.952f:0.f,s*4.036f),at(bx,2.812f,s*4.036f),.423f,Kind::Pipe,Steam|Laundry);
+            if(!b.broad()){
+                b.tube(at(bx,2.368f,s*4.036f),at(bx,2.63f,s*4.036f),.597f,Kind::Pipe,Intake);
+                b.conduit({at(bx,2.81f,s*4.036f),at(bx,3.871f,s*4.036f),at(x,3.871f,s*4.036f)},.298f);
+            }
+            // Side piers close the arch at its springing line. They
+            // also carry the ridge and the gutter at either end.
+            float cap=3.161f+bore+.694f;
+            for(float k:{-1.f,1.f}){
+                b.clad(at(x,3.161f,k*(bore+.754f)),{1.35f,cap-3.161f,1.508f},F::Fired);
+                if(!b.broad()){
+                    V face=at(x+.713f*s,3.206f,k*outer);
+                    b.clad(face,{.194f,cap-3.313f,.626f},F::Indigo);
+                    for(int j=0;j<5;j++)
+                        b.clad(face+X*(s*.099f)+Y*(.617f+j*.671f),{.093f,.286f,.286f},F::Copper,
+                               Basis{}.turn(X,.25f*pi));
+                }
+            }
+            b.clad(at(x,cap,0),{1.562f,.368f,9.813f},F::StoneCap);
+            b.clad(at(x,cap+.368f,0),{1.771f,.134f,10.044f},F::Copper);
+        }
+        b.ch.halls.push_back({at(0,3.14f,0),{19.23f,3.37f,half},{.133f,.223f,.246f},.45f});
+        if(b.level>=3)return;
+        // Daylight through a pitched canopy above the exposed middle bay.
+        for(float k:{-1.f,1.f}){
+            V edge=at(0,4.194f,4.788f*k),ridge=at(0,6.45f,0);
+            b.bar(edge,ridge,37.05f,.105f,Kind::Glazing,Main);
+            b.bar(edge-X*18.54f,edge+X*18.54f,.255f,.332f,Kind::Girder,Steam);
+            if(b.broad())continue;
+            for(float x:{-12.969f,-4.323f,4.323f,12.969f}){
+                V foot=at(x,0,4.735f*k);
+                b.clad(foot,{.513f,.641f,.439f},F::Fired);
+                b.clad(foot+Y*.64f,{.247f,3.48f,.242f},F::CastIron);
+                b.bar(foot+Y*2.875f,at(x,4.726f,k*3.256f),.156f,.128f,Kind::Girder,Steam);
+                for(float d:{-1.22f,1.22f})
+                    b.bar(foot+Y*3.229f,foot+Y*4.14f+X*d,.123f,.107f,Kind::Girder,Bay);
+            }
+            for(int i=-4;i<=4;i++){
+                V d=X*(4.323f*i)-Y*.114f;
+                b.bar(edge+d,ridge+d,.128f,.215f,Kind::Girder,Bay);
+            }
+        }
+        b.bar(at(-18.55f,6.497f,0),at(18.55f,6.497f,0),.312f,.188f,Kind::Girder,Steam);
     }
     void landing(){
         Cell id=b.ch.id;

@@ -246,6 +246,20 @@ struct Arcade:Stonework {
             V a=at(stair,ground,-11.46f*c.sign);
             V d=at(stair,h,11.46f*c.sign);
             b.sweep(bottom,a,d,top,stepWidth,.893f,pavingMarks(),0,far()?7:18);
+            // Keep the outer rail continuous through the last turn.
+            // Between this ramp and the balcony is a full-height drop.
+            if(!far()){
+                V offset=-side()*(stepWidth*.5f-.131f);
+                auto& run=b.ch.roads.back().points;
+                for(size_t i=0;i<run.size();i++){
+                    V p=run[i].p+offset;
+                    b.unit(p,{.134f,.876f,.14f},Kind::Rail,Pylon);
+                    if(i==0)continue;
+                    V a=run[i-1].p+offset;
+                    b.bar(a+Y*.876f,p+Y*.876f,.105f,.115f,Kind::Rail);
+                    b.bar(a+Y*.377f,p+Y*.377f,.067f,.065f,Kind::Rail,Under);
+                }
+            }
         }else flight(bottom,top,stepWidth,-side());
         // Both ends must be square to the landing, including on the
         // banked span. Offset and slope both vanish at the abutments.

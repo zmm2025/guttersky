@@ -87,5 +87,16 @@ int main(){
     };
     check(plant(hurdle,false)&&!plant(dock,false)&&plant(dock,true),
           "Guard rails above drops wait for jump input");
+    // Keep the part of a diagonal stride that can run along a wall.
+    auto edge=floor;
+    edge.emplace_back(V{.5f,3,0},V{1,6,40},Basis{},Kind::Girder);
+    for(float side:{-1.f,1.f}){
+        r=Runner{};r.p={-radius-.001f,0,0};
+        for(int i=0;i<144;i++)r.tick(edge,{},Input{.sideways=.81f,.advance=.585f*side},ev);
+        check(r.p.x<-.3f&&-side*r.p.z>4.2f&&r.speed()<8.92f,"Slide a shoulder along a girder without sticking");
+    }
+    r=Runner{};r.p={-radius-.001f,0,0};
+    for(int i=0;i<144;i++)r.tick(edge,{},Input{.sideways=1},ev);
+    check(fabsf(r.p.z)<.01f&&r.p.x<-.3f,"No sideways drift when pressing straight at a wall");
     return errors!=0;
 }

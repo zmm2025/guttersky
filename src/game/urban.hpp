@@ -77,13 +77,14 @@ struct Borough : Planner {
         if(grade.theta>=0)return minimum;
         return std::max(minimum,(distance+.19f)/grade.ratio-grade.radius);
     }
-    void carriageway(bool perimeter=false){
+    void carriageway(bool perimeter=false,bool yardWalk=false){
         // The deep footings and service passages continue beneath the bridge.
         float w=avenueWidth(ch.id);
         float front=streetEdge(ch.id,-1);
         float back=streetEdge(ch.id,1);
         float lo=-front+aisle(ch.id,seed),hi=back-aisle(ch.id+CZ,seed);
         auto streetbed=[&](float l,float r,float a,float b,unsigned flags){
+            if(yardWalk&&!(flags&Viaduct&&imod(ch.id.x-((flags&Reverse)?1:0),5)==0))flags|=Under;
             volume(l,r,a,b,street-1.54f,street,Kind::Concrete,Avenue|flags);
         };
         {
@@ -96,7 +97,7 @@ struct Borough : Planner {
             int bend=Fold::turn(ch.id,end);
             unsigned flags=Main|(end<0?Reverse:Plain);
             if(!bend)streetbed(-40.f,40.f,near,edge,flags);
-            else roundEdge(end,0,40.f,1.54f,Avenue|flags);
+            else roundEdge(end,0,40.f,1.54f,Avenue|flags|(yardWalk?Under:Plain));
             if(level>=3)continue;
             float z=near+end*1.f;
             bar({-40,street-2.f,z},{40,street-2.f,z},1.86f,1.09f,Kind::Support,Spine);
@@ -231,6 +232,12 @@ struct Borough : Planner {
                 volume(-14.17f,14.17f,z-8.51f,z+8.51f,inner,sill,Kind::Workshop,Bay|Dock,Z*sign);
                 bar({0,inner,z},{0,sill+.22f,end},27.4f,1.93f,Kind::Girder,Spine);
             }
+            // A short maintenance grate joins the end house and the
+            // west shed over the pipe chase. Keep the loading lane open.
+            if(ch.id!=-CZ){
+                volume(-18.384f,-15.784f,sign*24.26f,sign*25.78f,top-.284f,top,Kind::Grate,Side|Dock);
+                if(!broad())railing({-15.91f,top,sign*20.98f},{-15.91f,top,sign*25.65f},.963f);
+            }
             volume(14.56f,28.43f,z-8.76f,z+8.76f,base,top+3.27f,Kind::Workshop,Dock|Steam,-X);
             volume(-28.46f,-15.78f,z-8.76f,z+8.76f,base,top,Kind::Workshop,Dock,X);
             V socket={14.57f,h.rise-3.98f,z};
@@ -249,7 +256,7 @@ struct Borough : Planner {
                 unit({ch.id==-CZ?-23.88f:-20.f,top,z+sign*6.37f},{4.21f,.92f,1.64f},Kind::Load);
                 steps({15.12f,top,sign*30.1f},{15.12f,top+3.27f,sign*24.26f},2.98f);
                 unit({8.1f,top,end},{1.13f,.96f,1.44f},Kind::Load);
-                unit({-9.17f,top,ch.id==-CZ?sign*27.58f:end},{1.13f,.73f,2.37f},Kind::Counter);
+                unit({ch.id==-CZ?-9.17f:-10.51f,top,ch.id==-CZ?sign*27.58f:sign*30.317f},{1.13f,.73f,2.37f},Kind::Counter);
             }
             float x=sign*h.rail();
             box({x,h.bed-1.71f,0},{3.74f,3.42f,53.7f},Kind::Plate,Track);

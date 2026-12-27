@@ -298,6 +298,13 @@ int main(){
     auto weir=Weir::plan(0,0,homeSeed);
     errors+=inspect({-CX-CX,weir.tile(0,0),weir.tile(0,1)},0,1);
     errors+=inspect({weir.tile(3,0),weir.tile(4,0)},1,2);
+    for(int level:{0,1,2,3}){
+        int next=(level+1)%4;
+        Cell pipe=Siphon::aqueduct;
+        errors+=inspect({pipe-CX,pipe,pipe+CX},level,next);
+        errors+=inspect({{1,0,-16},{2,0,-16}},level,next);
+        errors+=inspect({{7,0,-14},{8,0,-14}},level,next);
+    }
     for(auto dock:{Siphon::head,Siphon::tail}){
         for(int i=0;i<4;i++)
             errors+=inspect({dock,dock+CX,dock==Siphon::head?dock-CZ:dock+CZ},i,(i+1)%4);

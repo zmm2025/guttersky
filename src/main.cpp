@@ -182,6 +182,7 @@ struct App {
     RoofRun roof;
     CornerRun corner;
     RailRun brass;
+    WashlineRun washline;
     TideRun tide;
     MarqueeRun marquee;
     GardenRun gardens;
@@ -315,6 +316,10 @@ struct App {
             }
             if(cap.take=="laundry"){
                 game.restart(game.city.seed,WashRun::start(game.city.seed));
+                pose=previous=game.r;
+            }
+            if(cap.take=="washline"){
+                game.restart(game.city.seed,WashlineRun::start());
                 pose=previous=game.r;
             }
             if(cap.take=="tideglass"){
@@ -591,6 +596,7 @@ struct App {
                     }
                     else if(cap.take=="crossarm"||cap.take=="wallstep")in=roof.input(game,cap.take=="crossarm");
                     else if(cap.take=="laundry")in=WashRun{}.input(game);
+                    else if(cap.take=="washline")in=washline.input(game);
                     else if(cap.take=="tideglass")in=tide.input(game);
                     else if(cap.take=="marquee")in=marquee.input(game);
                     else if(cap.take=="banister")in=brass.input(game);

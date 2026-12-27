@@ -201,7 +201,14 @@ struct Runner {
         float clearance(V up)const{return radius/std::max(.62f,dot(normal,up))-radius+.018f;}
         V arc(float t,V up)const{
             V point=top+axis*line+up*clearance(up);
-            return lerp(from,point,t)+up*(height*4.f*t*(1.f-t));
+            V seat=lerp(from,point,t)+up*(height*4.f*t*(1.f-t));
+            if(height>.2f){
+                // Push up beside the horizontal rail before swinging the
+                // hips across it. Keep forward travel and airtime intact.
+                V side=norm(cross(axis,up));
+                seat+=side*(dot(point-from,side)*(ease(.19f,1.f,t)-t));
+            }
+            return seat;
         }
     } seat;
     float seated=0;
@@ -571,7 +578,8 @@ struct Runner {
                 float tilt=dot(col.n,up);
                 if(k==0&&snapping&&tilt<.92f&&tilt>-.1f&&lift>.016f&&lift<.289f&&
                    dot(travel,col.n)<-.027f&&!leavingStairs&&
-                   (s.kind==Kind::Bend||s.kind==Kind::Cladding||s.kind==Kind::Curb)){
+                   (s.kind==Kind::Bend||s.kind==Kind::Cladding||s.kind==Kind::Curb||
+                    (s.kind==Kind::Concrete&&(s.key&Borough::CurbMark)))){
                     V inside=col.point+norm(reject(-col.n,up))*.054f;
                     auto lip=ray(inside+up*.346f,-up,.418f,scene);
                     if(lip&&!lip.hit->stairs()&&dot(lip.normal,up)>.79f&&dot(lip.normal,up)>tilt+.047f){
@@ -752,26 +760,47 @@ struct Runner {
                     if(input.walk||down)return 21.f;
                     return std::max(load*13.1f,drive>.04f?.19f:speed>16.f?2.9f:1.04f);
                 };
-                float along=dot(horiz,dir);
+                // At a grazing contact braking the sideways component
+                // every tick cancels the only stride the wall permits.
+                // Push along the face, keeping the actual input heading
+                // for grabs and mantles. Ignore curbs and overhead lips.
+                V driveDir=dir;
+                if(!down){
+                    for(const auto& s:scene){
+                        if(!s.near(p+up*.93f,.97f))continue;
+                        auto edge=collide(p+up*.327f,up,h-.448f,radius,s,.026f);
+                        if(!edge||fabsf(dot(edge.n,up))>.102f)continue;
+                        V face=norm(reject(edge.n,up));
+                        if(dot(driveDir,face)>-.18f)continue;
+                        V away=reject(driveDir,face);
+                        float span=len(away);
+                        if(span<.204f)continue;
+                        driveDir=away/span;
+                        // With a shallow glance the next stride is already
+                        // parallel to the wall. A steeper approach loses drive.
+                        targetSpeed*=lerp(span,1.f,ease(.774f,.943f,span));
+                    }
+                }
+                float along=dot(horiz,driveDir);
                 // A runner can lean through a continuous turn. Redirect the
                 // existing tangent before applying acceleration so a change
                 // in heading cannot add speed or discard it on each step.
                 // A deliberate reversal still needs braking and a new push.
                 if(!down&&pace>3.4f&&effort>.54f&&along>.21f*pace){
-                    float theta=atan2f(dot(cross(horiz,dir),up),along);
+                    float theta=atan2f(dot(cross(horiz,driveDir),up),along);
                     float rate=std::clamp(89.f/pace,4.76f,8.2f);
                     V heading=rotate(horiz/pace,up,std::clamp(theta,-dt*rate,dt*rate));
                     float drag=braking(pace);
                     float acc=acceleration(pace);
                     horiz=heading*approach(pace,targetSpeed,dt*(pace<targetSpeed?acc:drag));
                 }else{
-                    V sideways=horiz-dir*along;
+                    V sideways=horiz-driveDir*along;
                     float brake=(along<0?60.f:42.f);
                     sideways=limit(sideways,std::max(0.f,len(sideways)-dt*brake));
                     float acc=along<0?std::min(51.f,-along/dt+acceleration(0)):acceleration(along);
                     float drag=braking(along);
                     along=approach(along,targetSpeed,dt*(along<targetSpeed?acc:drag));
-                    horiz=dir*along+sideways;
+                    horiz=driveDir*along+sideways;
                 }
             }else horiz=limit(horiz,std::max(0.f,pace-dt*42.f));
             // Reconstruct along the same axis used to remove height.

@@ -18,7 +18,7 @@ enum Mark : unsigned {
 struct Field { V at; float radius, height; unsigned type; V axis=Y; float core=.72f; bool silk=false; };
 enum class Monument:unsigned { Turbine, Fig, Flowering, Reed, Vine, Citrus, HerbBox, Sunshade, Shutter, Drying, FishShop, Glasshouse, BathSign, PantrySign, Aperture, OrchardSign, Pantry, Cuttings, PostBoxes, Express, DyeWorks, Bunting, Cataract, IntakeHall, Gazette, TypeCase, Letterpress, SaltSign,
     Selvedge, Skein, Banner, WeaveShop, Creel, Pinion, Pattern, Jacquard, Proof, DryingBed,
-    Grocer, Lightwell, Gable, Roundel, Lantern, Spillway, Landing, Furnace, Kite, Chase, Tenement, Counter, Registry, Loft, Exhaust };
+    Grocer, Lightwell, Gable, Roundel, Lantern, Spillway, Landing, Furnace, Kite, Chase, Tenement, Counter, Registry, Loft, Exhaust, Passage };
 enum class Finish:unsigned { Stucco, Glazed, Indigo, Wood, Onyx, Warm, Straw, Salt, Brick, Leafage, Tile, Clear, Basalt, Halite, StoneCap, CastIron, Copper, Skylight, Terrazzo, Fired, Plaster, Zinc, Shale, Plank, RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion };
 struct Site {
     Monument type;V at;Basis frame;float size;u64 key;V dims{};
@@ -59,6 +59,14 @@ struct Wash {
     size_t index;
     std::array<Pigment,3> corners;
 };
+// The landings inside an industrial frontage are also its public
+// entrance. Keep the two ends of each flight with the geometry that
+// defines it, in the lot's own coordinate system.
+struct PublicStair {
+    std::vector<V> up,down;
+    V xz{},radius{};
+    explicit operator bool()const{return !up.empty();}
+};
 struct Chunk {
     Cell id{};
     u64 key{};
@@ -81,6 +89,7 @@ struct Chunk {
     Scout inspector{};
     Hauler route{};
     V hub{};
+    PublicStair entrance;
     int district{};
 };
 inline int district(Cell c,u64 seed){

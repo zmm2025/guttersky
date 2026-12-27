@@ -184,6 +184,7 @@ struct Page {
         size_t first=0,last=0;
     };
     std::vector<Node> tree;
+    PublicStair entrance;
     std::vector<Solid> pieces,motion;
     std::vector<Placed<LiftCar>> lifts;
     std::vector<Field> fields;
@@ -207,6 +208,7 @@ struct Page {
     Page(Cell origin,Cell address,u64 seed){
         auto f=placement(origin,address,seed);
         auto page=City::build(address,seed);
+        entrance=std::move(page.entrance);
         pieces.reserve(page.shapes.size()+page.fittings.size()+page.roads.size()*64);
         for(auto& s:page.shapes)pieces.push_back(s.placed(f));
         for(auto& s:page.fittings)pieces.push_back(s.placed(f));
@@ -221,6 +223,13 @@ struct Page {
             auto a=n.axle-n.side()*(Noria::reach+.5f*Noria::tray.x);
             auto b=n.axle+n.side()*.262f;
             motion.push_back(Solid::cylinder(f.point(a),f.point(b),n.radius+.761f,Kind::Rail));
+        }
+        // Allow for an entire delivery cycle on the way to a distant
+        // mark. The porter's track is reserved just like the wheel, and
+        // only the live car obstructs the sightline when placing the pin.
+        for(const auto& cart:page.porters){
+            V base=cart.floor+Y*.883f;
+            motion.emplace_back(f.point(base),Porter::size+Z*(2*Porter::outer),f.b,Kind::Rail);
         }
         for(auto &s:page.lifts)lifts.emplace_back(s,f);
         for(auto s:page.fields){s.at=f.point(s.at);s.axis=f.b*s.axis;fields.push_back(s);}

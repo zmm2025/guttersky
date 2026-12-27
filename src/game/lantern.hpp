@@ -79,6 +79,11 @@ struct Approach:Stonework {
             V q={p.x,tier,-23.456f*sign},e={a.x,h,q.z};
             flight(a,p,6.392f,-Z*sign);
             flight(q,e,6.429f,-Z*sign);
+            // Both risers end on the edge of their landings. Give a
+            // running turn room to round the inside stringer.
+            V lead=X*(s*2.376f);
+            b.ch.entrance.up={a+lead,a,p,p-lead,q-lead,q,e,e+lead,
+                {s*27.567f,h,-17.815f*sign}};
         }
         float bearing=b.rng.range(2.441f,3.286f);
         float crossarm=b.rng.range(16.843f,20.69f);

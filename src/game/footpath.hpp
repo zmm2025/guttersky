@@ -132,9 +132,15 @@ struct Search {
             bool incline=false;
             if(i!=steps){
                 auto hit=drop(q,up,.349f,.35f);
-                if(steep(hit,up)||!atlas.free(hit.point+up*.047f,up,height-.041f))return false;
+                if(steep(hit,up))return false;
                 q=hit.point;
-                incline=dot(hit.normal,up)<.968f;
+                float grade=dot(hit.normal,up);
+                incline=grade<.968f;
+                // A capsule following a slope touches it uphill of the
+                // centre ray. Clear the rounded heel above the tread or
+                // a second triangle of the same roof looks like a step.
+                float lift=std::max(.047f,(radius+.025f)*(1.f/grade-1.f)+.011f);
+                if(!atlas.free(q+up*lift,up,height-.041f))return false;
             }
             V rise=q-last;
             // A vertical lip higher than the runner can step over needs
@@ -281,6 +287,9 @@ struct Search {
                     turn+=5.8f*(1.216f-fabsf(dir.x));
             }
             if(!atlas.free(hit.point+up*.089f,up,height-.16f,.57f))turn+=1.72f;
+            // Clear the end post before turning across the last step.
+            if(at.previous>=0&&at.step.material==Kind::Stair&&!hit.hit->stairs())
+                turn+=4.6f*(1.f-dot(incoming,dir));
             if(hit.hit->stairs()){
                 auto& stair=*hit.hit;
                 float margin=stair.r.x-fabsf(dot(hit.point-stair.c,stair.b.x));
@@ -323,8 +332,6 @@ struct Search {
                     }
                 }
             }
-            if(at.previous>=0&&at.step.material==Kind::Stair&&!hit.hit->stairs())
-                turn+=2.82f*(1.f-dot(incoming,dir));
             enqueue(id,{hit.point,atlas.vertical(hit.point),Move::Walk,{},{},0,hit.hit->kind},
                     at.cost+len(hit.point-a)+turn);
             return;

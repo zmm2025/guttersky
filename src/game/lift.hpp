@@ -101,12 +101,13 @@ struct Porter {
     unsigned cargo;
     static constexpr float wait=2.178f,shortRun=2.372f,crossing=5.294f;
     static constexpr float period=6*wait+4*shortRun+2*crossing;
+    static constexpr float outer=15.3455f,inner=9.1525f;
     static constexpr V size{1.837f,1.494f,2.614f},tray{1.174f,.472f,1.969f};
     struct State {V base;float arm,duty;bool handing;int bay;};
     State at(double time)const{
         float t=float(fmod(time+delay,period));
         if(t<0)t+=period;
-        static constexpr float stop[]={-15.3455f,-9.1525f,9.1525f,15.3455f,9.1525f,-9.1525f,-15.3455f};
+        static constexpr float stop[]={-outer,-inner,inner,outer,inner,-inner,-outer};
         for(int i=0;;i++){
             float across=i==1||i==4?crossing:shortRun;
             if(i<5&&t>=wait+across){t-=wait+across;continue;}
