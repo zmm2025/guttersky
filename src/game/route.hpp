@@ -1,5 +1,5 @@
 #pragma once
-#include "footpath.hpp"
+#include "shortcuts.hpp"
 #include <optional>
 namespace gs::routes {
 struct Plot {
@@ -590,6 +590,11 @@ struct Plot {
     }
     Path chimney(V from,Pin pin,int budget);
     Path find(V from,Pin pin,int budget=42500){
+        auto trip=select(from,pin,budget);
+        Shortcuts{atlas,trip}.refine(trip);
+        return trip;
+    }
+    Path select(V from,Pin pin,int budget){
         if(!pin.valid)return {};
         if(pin.surveyed()&&!atlas.aboard&&pin.owner.y<0){
             auto inside=chimney(from,pin,budget);

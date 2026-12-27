@@ -145,6 +145,20 @@ struct Guide {
         }
         return {};
     }
+    Move cue(V p)const{
+        if(busy||reached>0||!path.arrived)return Move::Walk;
+        float dist=0;
+        for(int i=first+1;i<int(path.steps.size())&&dist<16.f;++i){
+            auto& step=path.steps[i];
+            if(step.move==Move::Walk){dist+=len(p-step.p);p=step.p;continue;}
+            if(step.move==Move::Ride||step.move==Move::Lift)break;
+            auto dir=norm(reject(step.p-path.steps[i-1].p,step.up));
+            float ahead=dot(step.edge-p,dir);
+            if(ahead>-.62f&&dist+ahead<14.5f)return step.move;
+            break;
+        }
+        return Move::Walk;
+    }
     float distance(V p)const{
         // Measure along the run. A dot on the ceiling may be only six
         // metres away with two full flights still ahead.

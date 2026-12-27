@@ -116,12 +116,13 @@ struct Ribbon {
             if(move!=Move::Walk&&count<4&&len2(p-eye)<sq(40.f)){
                 V center=local.point(b.edge),side=local.b*b.side;
                 if(move==Move::Vault||move==Move::Mantle)center-=y*.246f;
+                if(move==Move::Slide)center+=y*.148f;
                 if(move==Move::Lift){
                     if(auto wait=guide.lift(g))center=wait.deck;
                     side=norm(cross(side,y),Z);
                 }
                 contact[3*count]={center.x,center.y,center.z,b.width};
-                contact[3*count+1]={side.x,side.y,side.z,move==Move::Jump||move==Move::Drop?.346f:move==Move::Lift?1.662f:.524f};
+                contact[3*count+1]={side.x,side.y,side.z,move==Move::Jump||move==Move::Drop?.346f:move==Move::Lift?1.662f:move==Move::Slide||move==Move::Vault?.756f:.524f};
                 contact[3*count+2]={y.x,y.y,y.z,move==Move::Lift?.674f:move==Move::Vault?.592f:.364f};
                 count++;
             }
@@ -144,6 +145,8 @@ struct Ribbon {
                     }
                     if(t>.54f&&i+2<n&&path[i+2].move==Move::Walk)
                         point+=(next-(q-p))*(.104f*sq((t-.54f)/.46f));
+                }else if(move==Move::Slide){
+                    point+=up*(.188f*sq(sinf(pi*t)));
                 }else if(move==Move::Vault||move==Move::Mantle){
                     // A highlight can extend toward the centre of the
                     // whole rail. The line crosses it where the runner

@@ -409,6 +409,51 @@ bool replaced(){
     run.input(g,p);
     return run.cursor==0&&run.used<0&&!run.done;
 }
+bool workBays(){
+    int sites=0;
+    for(Cell id:{Cell{5,0,1},Cell{5,0,0},Cell{5,0,-1},Cell{0,0,-4},Cell{1,0,-4},Cell{},Siphon::aqueduct}){
+        auto street=City::build(id,homeSeed);
+        for(int level=1;level<=3;level++){
+            auto other=City::build(id,homeSeed,level);
+            if(other.shortcuts.size()!=street.shortcuts.size())return false;
+            for(size_t i=0;i<street.shortcuts.size();i++)
+                if(len2(other.shortcuts[i].floor.p-street.shortcuts[i].floor.p)>.001f)return false;
+        }
+        Atlas map(Request{id,homeSeed});
+        for(auto& bay:street.shortcuts){
+            sites++;
+            for(float side:{-1.f,1.f}){
+                auto floor=bay.floor;
+                auto dir=floor.b.z*side;
+                V center=floor.p;
+                if(id!=Siphon::aqueduct)center.x=id.x==1?-37.369f:37.369f;
+                V start=center-dir*12.074f+Y*.012f,finish=center+dir*12.074f;
+                Game g;g.restart(homeSeed,{id,start,dir});
+                Guide guide;
+                auto& p=guide.path;
+                p=Plot(map).find(start,{finish,Y,id,true,finish});
+                Move expected=bay.under?Move::Slide:Move::Vault;
+                if(!p.arrived||p.length>25.2f||guide.cue(start)!=expected)return false;
+                bool action=false,under=false,over=false;
+                SurveyRun run;
+                for(int i=0;i<600&&!guide.reached&&!guide.busy;i++){
+                    g.step(run.input(g,p));
+                    guide.update(g,tick);
+                    auto& r=g.r;
+                    action|=r.action==(bay.under?Action::Slide:Action::Vault);
+                    auto at=floor.local(r.p);
+                    if(fabsf(at.z)<.164f&&fabsf(at.x)<bay.width*.5f){
+                        under|=r.h<bay.lip&&r.slide;
+                        over|=at.y>bay.lip-.06f;
+                    }
+                    if(g.resetFlash>0)return false;
+                }
+                if(!guide.reached||!action||!(bay.under?under:over))return false;
+            }
+        }
+    }
+    return sites>=7;
+}
 bool interchange(int from,int to,bool tramFirst){
     Game g;g.haulTime=0;
     g.restart(homeSeed,stops[from].anchor(homeSeed));
@@ -465,6 +510,7 @@ int main(){
     check(controls(g,guide),"Hold to cancel an active request, tap for arrival");
     check(schedule(),"Board, wait and step out follow the car's clock");
     check(nightPost(),"Follow the open van on both line directions, including a missed departure");
+    check(workBays(),"Keep the same bay at all distances and pass over or under it both ways");
     check(interchange(2,16,true)&&interchange(15,19,false),"Exit both cars in order on tram and cable connections");
     check(markTram(),"Mark a passing carriage and replan from its moving floor");
     check(signalTiming(),"The rail crossing follows the timetable, including a train at rest");

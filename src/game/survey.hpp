@@ -26,7 +26,7 @@ struct Request {
     double clock=-1;
     u32 aboard=0;
 };
-enum class Move:u8 { Walk,Jump,Vault,Mantle,Drop,Lift,Wind,Ride };
+enum class Move:u8 { Walk,Jump,Vault,Mantle,Drop,Lift,Wind,Ride,Slide };
 struct Step {
     V p{},up{};
     Move move=Move::Walk; // action on the way to this point
@@ -206,6 +206,7 @@ struct Page {
     };
     std::vector<Node> tree;
     PublicStair entrance;
+    std::vector<Shortcut> shortcuts;
     std::vector<Solid> pieces,motion;
     std::vector<Placed<LiftCar>> lifts;
     std::vector<Field> fields;
@@ -230,6 +231,8 @@ struct Page {
         auto f=placement(origin,address,seed);
         auto page=City::build(address,seed);
         entrance=std::move(page.entrance);
+        shortcuts=std::move(page.shortcuts);
+        for(auto& cut:shortcuts)cut.floor=f*cut.floor;
         pieces.reserve(page.shapes.size()+page.fittings.size()+page.roads.size()*64);
         for(auto& s:page.shapes)pieces.push_back(s.placed(f));
         for(auto& s:page.fittings)pieces.push_back(s.placed(f));

@@ -108,9 +108,22 @@ struct SurveyRun {
                 return in;
             }
         }
+        // Start lowering the hips before the lintel and keep them down
+        // until the heels are clear, including after the nearest sample
+        // changes to the far side. Low counters take a running hand plant.
+        for(int k=std::max(1,cursor);k<=std::min(m,cursor+5);k++){
+            const auto& s=walk[k];
+            if(s.move==Move::Ride)break;
+            if(s.move!=Move::Slide)continue;
+            V dir=norm(reject(s.p-walk[k-1].p,up));
+            float left=dot(s.edge-pos,dir);
+            if(left<3.027f&&left> -1.332f)in.duck=true;
+            break;
+        }
         for(int k=cursor+1;k<=std::min(m,cursor+4);k++){
             auto& s=walk[k];if(s.move==Move::Walk)continue;
-            if(s.move==Move::Ride)break;
+            if(s.move==Move::Ride||s.move==Move::Slide||
+               (s.move==Move::Vault&&s.material==Kind::Vault))break;
             float remaining=len(reject(walk[k-1].p-pos,up));
             if(remaining<.818f&&k!=used&&r.grounded){
                 // Drop edges use the same takeoff in the clearance

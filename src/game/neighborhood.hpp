@@ -728,11 +728,23 @@ struct Fabric : Borough {
     void waterTower();
     void undercity();
     void bank();
+    // Outside works have a clear apron. In town, use the bay selected
+    // against the full street, including details omitted in the distance.
+    int baySide=2;
+    static int sideOfBay(const Chunk& c){
+        return c.shortcuts.empty()?0:(c.shortcuts.front().floor.p.z<0?-1:1);
+    }
+    void furnish();
     Chunk make(bool connect=true){
+        layout(connect);
+        furnish();
+        return std::move(ch);
+    }
+    void layout(bool connect){
         if(Drydock::inside(ch.id)){
             if(ch.id.x==1)Coopers{*this}.build();
             else Chandlers{*this}.build();
-            return std::move(ch);
+            return;
         }
         if(Siphon::crossing(ch.id)){
             Ropeway{{*this}}.make();
@@ -741,14 +753,14 @@ struct Fabric : Borough {
             CableWorks shops{*this};
             if(ch.id==Siphon::head){shops.salt();shops.crossing();}
             if(ch.id==Siphon::tail)shops.springs();
-            return std::move(ch);
+            return;
         }
         bool ferry=Siphon::terminal(ch.id-CX);
         if(ferry&&!Concourse::plan(ch.id,seed)){
             serviceStreet(true);
             Ropeway{{*this}}.approach();
             CableWorks{*this}.scaleHouse();
-            return std::move(ch);
+            return;
         }
         if(land.empty){
             serviceStreet();
@@ -756,7 +768,7 @@ struct Fabric : Borough {
                 bool west=Land::thoroughfare(ch.id.x);
                 Tideglass{{*this},west?-1.f:1.f,avenueWidth(west?ch.id:ch.id-CX)}.make();
             }
-            return std::move(ch);
+            return;
         }
         bool settled=false;
         auto seam=SaltCut::measure(ch.id,seed);
@@ -848,17 +860,18 @@ struct Fabric : Borough {
                 if(len2(outward)<.8f)undercity();
             }
         }
-        if(!connect||far())return std::move(ch);
+        if(!connect||far())return;
         if(broad()){
             // A crossing can span two detail levels. Survey with the same
             // obstacles at both distances so neither landing jumps.
             auto exact=Fabric(ch.id,seed).make();
+            baySide=sideOfBay(exact);
             for(auto& road:exact.roads)if((road.marks&Branch)&&(road.marks&(Main|Shelter)))
                 ch.roads.push_back(std::move(road));
             for(auto& s:exact.shapes)if((s.kind==Kind::Girder||s.kind==Kind::Rail||s.kind==Kind::Pipe)&&
                     (s.key&(Main|Branch))==(Main|Branch)&&!(s.key&(Lip|Under)))
                 ch.shapes.push_back(s);
-            return std::move(ch);
+            return;
         }
         // Links belong to the lower survey address and are only built once.
         // The map can stream either side first.
@@ -868,7 +881,6 @@ struct Fabric : Borough {
         if(commute(ch.id-CZ)||(ch.key%7)!=3||std::abs(ch.id.x)<2)link(ch.id-CZ);
         if(!home&&ch.id!=-CX&&ch.id!=Cell{0,0,-9}&&
            (commute(ch.id+CX)||(ch.key%5)>1||std::abs(ch.id.z)<=2||ch.id.z==-9))link(ch.id+CX);
-        return std::move(ch);
     }
 };
 } // namespace gs
@@ -877,3 +889,4 @@ struct Fabric : Borough {
 #include "basins.hpp"
 #include "loading.hpp"
 #include "connections.hpp"
+#include "streetworks.hpp"

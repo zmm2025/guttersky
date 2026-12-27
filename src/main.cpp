@@ -15,6 +15,7 @@ struct Capture {
     u64 seed=homeSeed;
     Cell address{};
     V camera{},target{},track{};
+    std::optional<V> start;
     int interval=0,replayFrom=-1,departure=-1;
     float elapsed=0;
     int destination()const{
@@ -52,6 +53,7 @@ struct Capture {
             else if(arg=="--replay-from")replayFrom=atoi(val());
             else if(arg=="--width")w=std::clamp(atoi(val()),480,3840);
             else if(arg=="--height")h=std::clamp(atoi(val()),270,2160);
+            else if(arg=="--start")start=V{float(atof(val())),float(atof(val())),float(atof(val()))};
             else if(arg=="--track")track={float(atof(val())),float(atof(val())),float(atof(val()))};
             else if(arg=="--sample")interval=std::max(1,atoi(val()));
             else if(arg=="--eye"){camera={float(atof(val())),float(atof(val())),float(atof(val()))};photo=true;}
@@ -282,6 +284,11 @@ struct App {
                     auto bounded=[](i64 n){return n>=-1024&&n<=1024;};
                     if(bounded(cap.address.x)&&bounded(cap.address.z)&&cap.address.y==0&&len2(cap.target)<sq(500.f)){
                         address=cap.address;
+                        if(cap.start&&len2(*cap.start)<sq(83.f)){
+                            V up=Weir::read(address,*cap.start,cap.seed).axes.y;
+                            V dir=norm(reject(cap.target-*cap.start,up),-Z);
+                            game.restart(cap.seed,{address,*cap.start,dir,up});
+                        }
                         target=Fold::frame(game.city.origin,address).point(cap.target);
                     }else target=game.r.p;
                 }
