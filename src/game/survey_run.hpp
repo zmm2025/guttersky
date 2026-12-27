@@ -24,7 +24,30 @@ struct SurveyRun {
         int m=int(walk.size())-1;
         float best=1.e8f;
         if(p.transfer>0&&cursor<p.transfer){
-            if(auto line=routes::crossing(g,p)){
+            if(auto line=routes::crossing(g,p);line&&(!line.tram||line.aboard||cursor>=p.transfer-5)){
+                if(line.tram){
+                    const auto& route=p.tram;
+                    if(line.aboard){
+                        if(line.ready)return steer(r,line.island-r.p,line.island-r.p-r.up*.37f,.79f);
+                        // Stay over the middle of the deck. Let the car
+                        // carry our feet and face the exit on approach.
+                        V offset=reject(line.deck-r.p,r.up);
+                        V ahead=cross(r.up,X)*float(Tramway::direction(route.enter.x));
+                        V turn=X*float(route.to);
+                        V look=lerp(ahead*.68f+turn*.74f,turn,ease(5.4f,1.3f,line.seconds));
+                        float drive=std::min(.46f,ease(.18f,1.64f,len(offset)));
+                        return steer(r,offset,look-r.up*.16f,drive);
+                    }
+                    V offset=reject(line.island-r.p,r.up);
+                    float side=dot(offset,X)*float(route.from);
+                    if(line.ready&&(side>-3.28f&&fabsf(offset.x)<3.42f&&len(reject(offset,X))<1.39f)){
+                        V toward=line.deck-r.p;
+                        return steer(r,toward,toward-r.up*.74f,.63f);
+                    }
+                    V forward=line.deck-r.p;
+                    float power=ease(.16f,2.76f,len(offset)-.0082f*len2(r.v));
+                    return steer(r,offset,forward-r.up*.71f,power);
+                }
                 V goal=line.aboard&&line.ready?line.island:
                     line.aboard||line.ready?line.deck:line.island+X*line.lane*1.724f;
                 V d=reject(goal-r.p,r.up);

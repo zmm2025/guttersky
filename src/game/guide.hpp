@@ -109,12 +109,16 @@ struct Guide {
     struct Arrival {
         V door{},deck{};
         float seconds=0;
-        bool aboard=false,ready=false,leaving=false,cable=false;
+        bool aboard=false,ready=false,leaving=false,cable=false,tram=false;
         explicit operator bool()const{return aboard||ready||seconds>0;}
     };
     Arrival lift(const Game& g)const{
         auto to=local(g);
         if(auto line=crossing(g,path)){
+            if(line.tram){
+                V target=line.aboard?line.island:line.ready?line.deck:line.island;
+                return {target,line.deck,line.seconds,line.aboard,line.ready,false,false,true};
+            }
             V wait=line.island+X*(line.lane*2.192f);
             V target=line.aboard?line.island:line.ready?line.deck:wait;
             return {target,line.deck,line.seconds,line.aboard,line.ready,false,true};
@@ -147,8 +151,8 @@ struct Guide {
         auto& line=path.steps;
         int n=int(line.size());
         if(!path.arrived||first+1>=n)return len(path.pin.p-p);
-        float d=first+1==path.transfer?len(line[first].p-p)+Siphon::spanLength:len(line[first+1].p-p);
-        for(int i=first+2;i<n;i++)d+=i==path.transfer?Siphon::spanLength:len(line[i].p-line[i-1].p);
+        float d=first+1==path.transfer?len(line[first].p-p)+path.rideLength():len(line[first+1].p-p);
+        for(int i=first+2;i<n;i++)d+=i==path.transfer?path.rideLength():len(line[i].p-line[i-1].p);
         return d;
     }
     float nearest(V p){
@@ -180,15 +184,22 @@ struct Guide {
         V p=to.local(g.r.p);
         float gap=nearest(p);
         if(busy)return;
-        if(path.arrived&&len2(p-path.pin.p)<sq(2.05f)&&
+        if(path.arrived&&!(path.tram&&g.r.carrier)&&len2(p-path.pin.p)<sq(2.05f)&&
            fabsf(dot(p-path.pin.p,path.pin.up))<1.35f){
             reached=.86f;
-            path.steps.clear();first=0;return;
+            path.steps.clear();path.transfer=-1;path.tram={};first=0;return;
         }
         cooldown=std::max(0.f,cooldown-dt);
         if(auto line=crossing(g,path)){
             if(line.aboard)first=path.transfer-1;
             if(line.aboard||len2(g.r.p-line.island)<sq(8.46f)){gapTime=0;return;}
+        }
+        if(path.tram&&g.r.carrier){
+            for(auto& car:g.city.cars)if(car.key==g.r.carrier){
+                // A rider who stayed on past the intended stop needs the
+                // next reachable platform, even inside the old arrival radius.
+                gap=std::max(gap,4.f);
+            }
         }
         if(gap<3.42f||!g.r.grounded){gapTime=0;return;}
         if((gapTime+=dt)<.29f||cooldown>0)return;

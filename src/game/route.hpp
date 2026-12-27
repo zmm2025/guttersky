@@ -1,5 +1,6 @@
 #pragma once
 #include "footpath.hpp"
+#include <optional>
 namespace gs::routes {
 struct Plot {
     Atlas& atlas;
@@ -212,9 +213,108 @@ struct Plot {
         at=course.steps.back().p;
         return true;
     }
+    // Only use the express if its approach, actual wait and ride make
+    // sense together. A sprint to the next corner should stay a sprint.
+    Path express(V from,Pin pin,int budget){
+        if(atlas.clock<0||Siphon::car(atlas.aboard))return {};
+        auto seed=atlas.seed;
+        Cell origin=atlas.origin;
+        std::optional<Tramway::Car> seated;
+        if(atlas.aboard){
+            Tramway::traffic(origin,from,atlas.clock,atlas.clock,seed,21.f,[&](auto car){
+                if(car.key==atlas.aboard)seated=car;
+            });
+        }
+        auto a=Weir::read(origin,from,seed).cell;
+        auto b=Weir::read(origin,pin.p,seed).cell;
+        if(pin.ticket||(!pin.owner.y&&len2(pin.face)>.5f))b=pin.owner;
+        auto stationDistance=[&](Cell c,V p){
+            return double(c.z)+double(Fold::frame(origin,c).local(p).z)/span.z;
+        };
+        double here=stationDistance(a,from),there=stationDistance(b,pin.p);
+        if(!seated&&!pin.ticket){
+            if(fabs(there-here)<2.72)return {};
+            if((Siphon::terminal(a)||Siphon::terminal(b))&&
+               ((a.z>=-9&&b.z<=-15)||(a.z<=-15&&b.z>=-9)))return {};
+        }
+        int sign=there<here?1:-1;
+        float direct=hypotf(pin.p.x-from.x,float(there-here)*span.z);
+        float best=pin.ticket||seated?1.e8f:direct/10.9f+1.82f;
+        StreetRide service;
+        auto nearest=[](double z){return i64(std::round(z/Tramway::stationInterval))*Tramway::stationInterval;};
+        i64 middle=floorDiv((a.x+b.x)/2+2,5)*5;
+        if(seated)middle=seated->line;
+        else if(pin.ticket)middle=b.x;
+        for(i64 line=middle-10;line<=middle+10;line+=5){
+            if(seated||pin.ticket){
+                if(line!=middle)continue;
+            }else if(Tramway::direction(line)!=sign)continue;
+            float x=(line-origin.x)*span.x+40.f;
+            int dir=Tramway::direction(line);
+            int in=from.x<x?-1:1,out=pin.p.x<x?-1:1;
+            double offset=Tramway::age(line,atlas.clock,seed);
+            for(int i:{0,1,-1})for(int j:{0,1,-1}){
+                if((seated&&i)||(pin.ticket&&j))continue;
+                Cell enter{line,0,nearest(here)+i*Tramway::stationInterval};
+                Cell exit{line,0,nearest(there)+j*Tramway::stationInterval};
+                if(seated)enter=Tramway::lastStop(origin,line,atlas.clock,seed);
+                if(pin.ticket)exit=b;
+                if(seated&&(enter.z-exit.z)*dir<=0)
+                    exit=offset<Tramway::dwell-.57?enter:Tramway::after(enter);
+                StreetRide ride{enter,exit,in,out};
+                if(ride.count()<=0&&(!seated||enter!=exit))continue;
+                float approach=hypotf(x+3.02f*in-from.x,float(here-enter.z)*span.z);
+                float leave=hypotf(x+3.02f*out-pin.p.x,float(there-exit.z)*span.z);
+                float wait=0,walk=0;
+                if(!seated){
+                    walk=approach/10.2f;
+                    float age=Tramway::age(line,atlas.clock+walk,seed);
+                    wait=age<Tramway::dwell-.95f?-age:float(Tramway::leg)-age;
+                }else wait=-float(offset);
+                float cost=walk+leave/10.2f+wait+float(Tramway::leg)*ride.count()+.92f;
+                if(cost>=best)continue;
+                best=cost;
+                service=ride;
+            }
+        }
+        if(!service||atlas.stopped())return {};
+        auto platform=[&](Cell c,int side){
+            auto frame=Fold::frame(origin,c);
+            V kerb=frame.point(Tramway::doorstep(c,seed,side));
+            return Pin{kerb,frame.b.y,c,true,kerb,{},true};
+        };
+        Pin start=platform(service.enter,service.from);
+        Pin exit=platform(service.exit,service.to);
+        course={origin,pin,{},atlas.generation};
+        auto section=[&](V a,Pin b){
+            if(len2(a-b.p)<sq(.437f)){append({b.p,b.up});return true;}
+            Plot street(atlas);
+            auto part=street.walk(a,b,std::min(23500,budget));
+            visited+=street.visited;
+            if(!part.arrived||part.steps.empty())return false;
+            for(auto step:part.steps)append(step);
+            return true;
+        };
+        if(seated)append({from,seated->frame.b.y});
+        else if(!section(from,start)||len2(course.steps.back().p-start.p)>sq(.63f))return {};
+        course.tram=service;
+        course.transfer=int(course.steps.size());
+        course.steps.push_back({exit.p,exit.up,Move::Ride,start.p,X,float(service.to),Kind::Carrier});
+        course.length+=service.span();
+        if(!section(exit.p,pin))return {};
+        course.arrived=true;
+        course.pin.p=course.steps.back().p;
+        course.pin.up=course.steps.back().up;
+        return std::move(course);
+    }
     Path find(V from,Pin pin,int budget=42500){
         if(!pin.valid)return {};
         if(!pin.fixed){Search(atlas).address(pin);pin.fixed=true;}
+        auto train=express(from,pin,budget);
+        if(train.arrived||atlas.stopped())return train;
+        return connect(from,pin,budget);
+    }
+    Path connect(V from,Pin pin,int budget){
         Cell a=Weir::read(atlas.origin,from,atlas.seed).cell;
         Cell b=Weir::read(atlas.origin,pin.p,atlas.seed).cell;
         int end=0;

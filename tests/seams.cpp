@@ -184,6 +184,8 @@ int moving(){
         Tramway::Car car{};
         car.first=i%3==0;car.last=i%3==2;car.stopped=i%2;car.line=i;
         art.coach(car,3);check("tram",i);
+        car.n=Tramway::van;car.first=car.last=false;
+        art.coach(car,3);check("mail van",i);
     }
     printf("%d moving meshes, %d conflicts covering %.5f m2\n",models,errors,total);
     return errors;

@@ -294,7 +294,7 @@ struct App {
                 r.forward=norm(reject(gaze,Y));r.pitch=asinf(gaze.y);
                 pose=previous=r;
                 Lens camera=eyes(r,opts.fov,opts.motion);
-                routes::Request req{game.city.origin,game.city.seed,r.p,camera.p,camera.dir};
+                routes::Request req{game.city.origin,game.city.seed,r.p,camera.p,camera.dir,{},1,cap.elapsed,r.carrier};
                 routes::Atlas map(req);
                 auto goal=cap.take=="navigate"||cap.take=="pin"||cap.take=="ticket"?map.pick(req.eye,req.aim):
                     routes::Pin{target,map.vertical(target),{},true,target};

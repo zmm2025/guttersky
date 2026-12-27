@@ -122,6 +122,78 @@ bool controls(Game& g,Guide& guide){
     guide.clear();
     return !guide.reached&&!guide.path.pin.valid;
 }
+bool nightPost(){
+    int rides=0,arrivals=0,retries=0;
+    for(int line:{-10,0,5})for(int side:{-1,1})for(double phase:{1.37,4.87,13.23}){
+        Cell from{line,0,-4},middle=Tramway::after(from),to=Tramway::after(middle);
+        Game game;
+        V wait=Tramway::doorstep(from,homeSeed,side);
+        game.haulTime=Tramway::period*4-Tramway::offset(line,homeSeed)+phase;
+        game.restart(homeSeed,{from,wait+Y*.018f,-X*side});
+        Guide guide;
+        V target=Tramway::doorstep(to,homeSeed,-side);
+        guide.destination(game,{to,target});
+        if(!settle(guide,game)||!guide.path.arrived||!guide.path.tram||
+           guide.path.tram.exit!=to||guide.path.tram.enter!=from)return false;
+        if(fabsf(guide.distance(game.r.p)-2*Tramway::spacing)>.14)return false;
+        auto entry=guide.lift(game);
+        if(!entry.tram||entry.aboard||entry.ready!=(phase<Tramway::dwell))return false;
+        if(phase<Tramway::dwell){
+            // Let one go. An archived door position must not tell us
+            // to walk out onto an empty track after departure.
+            for(int i=0;i<742;i++)game.step({});
+            guide.update(game,tick);
+            auto missed=guide.lift(game);
+            if(!missed.tram||missed.ready||missed.seconds<8) return false;
+            retries++;
+        }
+        SurveyRun trial;
+        bool onboard=false,passing=false,exit=false;
+        for(int i=0;i<9777&&!guide.reached&&!guide.busy;i++){
+            auto msg=guide.lift(game);
+            if(msg.aboard){
+                if(!msg.tram)return false;
+                onboard=true;
+                if(game.city.origin.z==middle.z&&!msg.ready)passing=true;
+                if(msg.ready){
+                    if(game.city.origin.z!=to.z)return false;
+                    exit=true;
+                }
+            }
+            game.step(trial.input(game,guide.path));
+            game.events.sounds.clear();
+            guide.update(game,tick);
+            if(game.resetFlash>0)return false;
+        }
+        rides+=onboard&&passing&&exit;
+        if(guide.reached&&!guide.lift(game)&&!game.r.carrier&&
+           len(Fold::frame(to,game.city.origin).point(game.r.p)-target)<2.07f)arrivals++;
+    }
+    printf("Mail tram %d rides, %d exits, %d missed departures\n",rides,arrivals,retries);
+    return rides==18&&arrivals==18&&retries==6;
+}
+bool markTram(){
+    Game g;
+    V point=Tramway::doorstep({},homeSeed,-1);
+    g.haulTime=1.41;
+    g.restart(homeSeed,{{},point+Y*.01f,X});
+    Atlas map(Request{{},homeSeed,g.r.p,{},{},{},1,g.haulTime});
+    V eye=g.r.p+Y*1.64f;
+    auto pin=map.pick(eye,norm(X-Y*.442f));
+    auto trip=Plot(map).find(g.r.p,pin);
+    if(!pin.ticket||!trip.tram||trip.tram.exit!=Tramway::after({}))return false;
+    auto begin=Tramway::pose({},0,-.5*Tramway::pitch,homeSeed);
+    g.restart(homeSeed,{{},begin.point({0,Tramway::threshold+.01f,0}),-Z});
+    for(int k=0;k<937;k++)g.step({});
+    if(!g.r.carrier)return false;
+    // Mark while moving. Stay on this car until the chosen exit.
+    Guide guide;
+    Cell dest{0,0,-8};
+    guide.destination(g,{dest,Tramway::doorstep(dest,homeSeed,-1)});
+    if(!settle(guide,g))return false;
+    auto ride=guide.lift(g);
+    return ride.tram&&ride.aboard&&!ride.ready&&ride.seconds>22.f&&guide.path.tram.exit==dest;
+}
 bool signalTiming(){
     for(float start:{0.f,4.f,7.f,10.f,20.f,45.f,51.f}){
         Game g;
@@ -240,6 +312,8 @@ int main(){
     check(directory(g,guide),"Choose a destination without moving the runner");
     check(controls(g,guide),"Hold to cancel an active request, tap for arrival");
     check(schedule(),"Board, wait and step out follow the car's clock");
+    check(nightPost(),"Follow the open van on both line directions, including a missed departure");
+    check(markTram(),"Mark a passing carriage and replan from its moving floor");
     check(signalTiming(),"The rail crossing follows the timetable, including a train at rest");
     check(chandlery(),"Both directions at the cloth roof, dock and canal");
     check(replaced(),"A shorter replacement route starts at the current feet");

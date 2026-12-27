@@ -98,7 +98,7 @@ public:
         cars.clear();
         Tramway::traffic(origin,pos,clock,last,seed,84.f,[&](Tramway::Car car){
             cars.push_back(car);
-            add({},car.hull());
+            car.parts([&](const Solid& item){add({},item);});
         });
         Siphon::traffic(origin,pos,clock,last,36.f,[&](const Siphon::Coach& c){
             add({},c.hull());

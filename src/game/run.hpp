@@ -519,7 +519,7 @@ struct Game {
             bool was=Tramway::trip(last,car.line,city.seed).stopped;
             if(was!=car.stopped&&gain>.02f&&car.n==1)
                 events.emit(car.stopped?Cue::Brake:Cue::Depart,gain,pan);
-            float motion=std::min(1.f,car.velocity*.063f);
+            float motion=std::min(1.f,car.velocity/float(Tramway::cruise));
             float level=gain*(.051f+.949f*motion);
             if(level>transit.train){
                 float approach=dot(car.delta-r.supportVelocity,norm(source));
