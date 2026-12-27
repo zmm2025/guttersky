@@ -1,6 +1,24 @@
-#include "game/run.hpp"
+#include "game/practice.hpp"
 #include <cstdio>
 using namespace gs;
+bool washline(){
+    Game g;
+    g.restart(homeSeed,WashlineRun::start());
+    WashlineRun crossing;
+    bool over=false,under=false,linked=false;
+    float low=40;
+    for(int i=0;i<998;i++){
+        g.step(crossing.input(g));
+        if(g.resetFlash>0)return false;
+        auto here=Fold::frame(Siphon::aqueduct,g.city.origin).point(g.r.p);
+        if(here.x>-15&&here.x<18)low=std::min(low,g.r.speed());
+        if(g.r.action==Action::Vault&&here.x<0)over=true;
+        if(over&&g.r.slide&&g.r.h<1.18f&&fabsf(here.x-10.67f)<.6f)under=true;
+        linked|=under&&g.r.link==Runner::Link::Slide;
+        if(here.x>40.5f)return linked&&g.r.grounded&&low>8.5f;
+    }
+    return false;
+}
 int main(){
     int success=0,vaults=0,times=0,push=0;
     bool clear=true;
@@ -28,5 +46,7 @@ int main(){
         if(!land||i%5==0)printf("%.2f %d %d  %.2f %.2f  %.2f %.2f\n",11.49f-in,(int)land,(int)vault,min,peak,g.r.p.y,g.r.p.z);
     }
     printf("Trials %d clear %d vault %d reward %d steady %d\n",times,success,vaults,push,clear);
-    return !(times==success&&vaults>=25&&push>=7&&clear);
+    bool through=washline();
+    printf("Pipe bridge vault and slide %d\n",through);
+    return !(times==success&&vaults>=25&&push>=7&&clear&&through);
 }

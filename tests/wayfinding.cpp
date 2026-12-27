@@ -258,6 +258,56 @@ bool chandlery(){
            trip(furnace,street,"Along the folded substation apron")&&
            trip(street,furnace,"Return to the Furnaces");
 }
+bool worksAccess(){
+    // Enter and leave from the tram street with ordinary runner input.
+    // The lower quay shares an entrance with the elevated depot, but
+    // the final flights lead to opposite sides of the street datum.
+    Cell works{-2,0,-9},lane{0,0,-9};
+    auto yard=City::build(works,homeSeed);
+    const auto& gate=yard.entrance;
+    if(!gate||gate.down.empty()||len2(gate.up.front()-gate.down.front())>.0001f)return false;
+    if(gate.up.back().y<8.f||gate.down.back().y>-42.f)return false;
+    auto trip=[](Cell id,V p,Cell other,V q,bool wash,float cap){
+        Atlas atlas(Request{id,homeSeed});
+        auto f=Fold::frame(id,other);
+        V to=f.point(q);
+        Path path=Plot(atlas).find(p,{to,f.b.y,other,true,to},16000);
+        if(!path.arrived||len(path.pin.p-to)>.79f||path.length>cap)return false;
+        if(wash){
+            V mid=Fold::frame(id,Siphon::aqueduct).point({0,Borough::street,Siphon::wash});
+            bool across=false;
+            for(auto& s:path.steps)if(len2(s.p-mid)<sq(Siphon::promenade))across=true;
+            if(!across)return false;
+        }
+        return follow(path,homeSeed,wash?"The Washline":"Cold Springs");
+    };
+    V tram{37,Borough::street,0};
+    for(V dest:{yard.hub,gate.down.back()}){
+        if(!trip(lane,tram,works,dest,true,571.f)||!trip(works,dest,lane,tram,true,571.f))return false;
+    }
+    Cell cold{1,0,-16};
+    V depot=City::build(cold+CX,homeSeed).hub;
+    tram.x=-37.f;
+    return trip(cold,tram,cold+CX,depot,false,254.f)&&trip(cold+CX,depot,cold,tram,false,254.f);
+}
+bool roofPitch(){
+    // Two faces of the same steep fabric. A runner can descend through
+    // their shared edge without being told to jump off the roof.
+    Atlas atlas(Request{{10,0,-9},homeSeed});
+    Search scan(atlas);
+    auto a=scan.drop({-31.51f,37.86f,-18.05f},Y,.3f,.3f);
+    auto b=scan.drop({-32.90f,36.59f,-18.05f},Y,.3f,.3f);
+    return a&&b&&a.hit!=b.hit&&scan.walk(a.point,b.point,Y)&&scan.walk(b.point,a.point,Y);
+}
+bool quayLanding(){
+    // At full speed the inside turn from the ramp can cut across
+    // the gap between the market balcony and its approach.
+    auto a=stops[3].anchor(homeSeed),b=stops[7].anchor(homeSeed);
+    Atlas atlas(Request{a.cell,homeSeed,a.at,{},{},{},1,0});
+    V to=Fold::frame(a.cell,b.cell).point(b.at);
+    auto path=Plot(atlas).find(a.at,{to,atlas.vertical(to,b.cell),b.cell,true,to});
+    return len(path.pin.p-to)<.8f&&follow(path,homeSeed,"Selvedge to the spice quay");
+}
 bool upperPorches(){
     int visited=0;
     for(Cell id: {Cell{-2,0,-10},Cell{-6,0,-13},Cell{8,0,-1}}){
@@ -394,6 +444,9 @@ int main(){
     check(upperPorches(),"Climb to both upper galleries and descend to the courtyard");
     check(oppositeBanks(),"Cross the folded city both ways and enter the marked chimney gallery");
     check(wallMark(),"Offer a nearby approach only for a wall hit");
+    check(worksAccess(),"Run both ways across the pipe bridge, to the lower quay and through Cold Springs");
+    check(roofPitch(),"Walk down the sloped canopy across the panel seam");
+    check(quayLanding(),"Hold the turn from the market ramp onto the quay");
     check(neighborhoods(),"Run into and out of four trades from every side");
     Atlas atlas(Request{});
     auto run=[&](const char* name,V from,V to,float lead=2.f){

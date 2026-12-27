@@ -111,6 +111,12 @@ struct Fabric : Borough {
     Land land;
     Weir::Landing wharf;
     V at,axis,along;
+    V door{},outward{};
+    int frontage()const{return at.z>.133f?-1:1;}
+    void faceStreet(float depth){
+        outward=along*float(frontage());
+        door=at+outward*depth;
+    }
     Rng rng2;
     Basis faces;
     Fabric(Cell id,u64 seed,int level=0):Borough(id,seed,level),land(Land::at(id,seed)),wharf(Weir::landing(id,seed)),at(land.front),
@@ -320,7 +326,7 @@ struct Fabric : Borough {
             V p=at+along*((length*.5f+.734f)*k);
             // On the rim of a light well this walk is a lookout. The
             // central gate is only useful with a neighbour to serve.
-            if(Land::at(ch.id+(k>0?CZ:-CZ),seed).empty)
+            if(k!=frontage()&&Land::at(ch.id+(k>0?CZ:-CZ),seed).empty)
                 rail(p-axis*(breadth+.44f),p+axis*(breadth+.44f));
             else for(float side:{-1.f,1.f})
                 rail(p+axis*(side*3.6f),p+axis*(side*(breadth+.44f)));
@@ -340,6 +346,7 @@ struct Fabric : Borough {
         block(center,{width-5,at.y-foot-9,length-6},Kind::Housing,Spine,faces);
         block(at-Y*9.f,{width,8.32f,length},Kind::Store,Station,faces);
         ledge(at,width+1.42f,length+2,.68f,Bay);
+        faceStreet(length*.5f+1.f);
         bool skinny=land.model%5==1;
         float left=-3.14f,right=3.14f;
         int levels=0;
@@ -445,6 +452,11 @@ struct Fabric : Borough {
         tube(at,at+Y*h,r-1.65f,Kind::Tank,Intake);
         float path=r+1.38f;
         arc(at,path,-.89f,tau-.89f,10.24f,5.84f,.82f,Side|Bay,44);
+        // The outer guard leaves a four-section gap for the shift change.
+        float phi=(frontage()>0?18.f:38.f)/44;
+        float a=phi*tau-.89f;
+        outward=axis*cosf(a)+along*sinf(a);
+        door=at+outward*(path+2.89f)+Y*(10.24f*phi+.018f);
         // Address the walkable gallery between the inlet and the exhaust.
         ch.hub=at+(axis*cosf(.225f)+along*sinf(.225f))*path+Y*(10.24f*1.115f/tau);
         if(!far()){
@@ -499,6 +511,7 @@ struct Fabric : Borough {
         float span=std::min(22.7f,h*.63f);
         block(at-Y*depth,{26.21f,depth-1.2f,30.75f},Kind::Workshop,Spine,faces);
         ledge(at,35.6f,32.98f,1.2f,Steam);
+        faceStreet(16.49f);
         if(furnace){
             for(int j=-1;j<=1;j++){
                 V root=feet+along*(8.73f*j);
@@ -559,6 +572,7 @@ struct Fabric : Borough {
         V p=at-Y*12;
         block(p,{width-1.1f,11.42f,depth-2},depot?Kind::Store:Kind::Workshop,Intake,faces);
         ledge(at,width,depth,.58f,Bay);
+        faceStreet(depth*.5f);
         for(float side:{-1.f,1.f}){
             V root=at+axis*(side*(.5f*width-2.84f));
             for(float k:{-1.f,1.f}){
@@ -703,6 +717,14 @@ struct Fabric : Borough {
         return land.place==Place::Habitats&&!stackService(ch.id,land)&&
             (ch.key%5<3||ch.id==Cell{2,0,-4});
     }
+    // Market loading alleys also serve the workshops behind them.
+    // A river cut or a cable span has no matching street on its side.
+    bool streetFront()const{
+        if(neighborhood())return true;
+        if(land.empty||Drydock::inside(ch.id)||Siphon::crossing(ch.id)||Siphon::terminal(ch.id-CX)||
+           wharf||Concourse::plan(ch.id,seed)||SaltCut::measure(ch.id,seed)||Loom::ward(ch.id))return false;
+        return ch.id!=CX&&ch.id!=CX-CZ&&ch.id!=-CX;
+    }
     void waterTower();
     void undercity();
     void bank();
@@ -714,6 +736,8 @@ struct Fabric : Borough {
         }
         if(Siphon::crossing(ch.id)){
             Ropeway{{*this}}.make();
+            if(ch.id==Siphon::aqueduct&&!Land::at(ch.id-CX,seed).empty)
+                Ropeway{{*this}}.washline();
             CableWorks shops{*this};
             if(ch.id==Siphon::head){shops.salt();shops.crossing();}
             if(ch.id==Siphon::tail)shops.springs();
@@ -746,11 +770,11 @@ struct Fabric : Borough {
             Bazaar market(*this,concourse);
             market.district(*this);
             Cell other=ch.id+Cell{concourse.bank,0,0};
-            bool through=Fabric(other,seed).neighborhood();
+            bool through=Fabric(other,seed).streetFront();
             for(int k:{-1,1}){
                 bool lane=(through&&(!concourse.bay||k==concourse.sign))||(ferry&&k==1);
                 if(lane)market.deliveryLane(float(k),true);
-                if(!market.goes(k)&&Fabric(ch.id+Cell{0,0,k},seed).neighborhood())market.curb(k,lane);
+                if(!market.goes(k)&&Fabric(ch.id+Cell{0,0,k},seed).streetFront())market.curb(k,lane);
             }
         }else if(mill){
             serviceStreet();
@@ -799,14 +823,10 @@ struct Fabric : Borough {
             }
             if(!broad())access();
         }else{
-            // Carry the apron across the folded street at the canal.
-            // The edge of the substation is otherwise an open corner
-            // between two streets that meet at a single point.
-            if(ch.id==Cell{-1,0,2}||Drydock::inside(ch.id-CZ)||(land.place==Place::Habitats&&
-               !Land::thoroughfare(ch.id.x)&&!Land::thoroughfare(ch.id.x-1)&&
-               (Catchment::activity(ch.id,seed)>.468f||std::abs(ch.id.z)<=4)))
-                carriageway(true);
-            else serviceStreet();
+            // A factory's street frontage is a pedestrian quay. Keep
+            // the through tram lane, and turn the narrower lanes into
+            // covered walks that meet the next block at its kerb.
+            carriageway(true,true);
             ch.hub=at;
             switch(land.place){
                 case Place::Habitats:stacks();break;
@@ -821,10 +841,11 @@ struct Fabric : Borough {
         if(!wharf&&!seam&&!mill&&!concourse&&!shaft&&ch.id!=CX){
             tramStop();
             if(!settled){
+                if(len2(outward)>.8f)undercity();
                 if(ch.id!=CX-CZ)bank();
                 if(ch.id==Cell{0,0,-9})waterTower();
                 if(!broad())facades();
-                undercity();
+                if(len2(outward)<.8f)undercity();
             }
         }
         if(!connect||far())return std::move(ch);
@@ -852,6 +873,7 @@ struct Fabric : Borough {
 };
 } // namespace gs
 
+#include "exchangestair.hpp"
 #include "basins.hpp"
 #include "loading.hpp"
 #include "connections.hpp"

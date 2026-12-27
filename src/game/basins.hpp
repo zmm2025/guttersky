@@ -25,6 +25,7 @@ struct BankLots {
             V mid=lift.foot+lift.face.z*.86f+Y*(lift.rise*.5f+2.f);
             if(touches(mid,{2.32f,lift.rise*.5f+7.12f,3.18f},lift.face))return false;
         }
+        if(auto& stair=ch.entrance;stair&&touches(stair.xz,stair.radius,{}))return false;
         if(shaftsOnly)return true;
         for(auto& s:ch.shapes){
             if(s.form!=Solid::Form::Box)continue;
@@ -49,6 +50,7 @@ inline void Fabric::undercity(){
     float bottom=land.footing;
     float apron=std::min(at.y-11.f,Catchment::datum(id,seed));
     if(gap&&coast){
+        if(len2(outward)>.8f)ExchangeStair{*this,nullptr,ch.entrance}.make();
         // The main leaves the cliff on pylons. Cross-bracing happens over
         // several stories, with no false ground visible through the cut.
         for(int sign:{-1,1}){
@@ -80,6 +82,7 @@ inline void Fabric::undercity(){
         plinth.points.push_back({anchor.p+X*drift,anchor.b});
     }
     plinth.finish();
+    if(len2(outward)>.8f)ExchangeStair{*this,&plinth,ch.entrance}.make();
     ch.roads.push_back(std::move(plinth));
 
     if(ch.id==CX-CZ)return;

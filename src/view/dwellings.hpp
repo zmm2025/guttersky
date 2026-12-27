@@ -256,11 +256,31 @@ struct Dwelling:Interior {
                 tile(k*(span*.5f+h*.544f),h*(.15f-j*.13f),.085f,h*(.67f-j*.161f),h*.077f,Suncloth);
         }
     }
+    void passage(){
+        int kind=std::clamp(int(site.dims.y),0,6),serial=int(site.dims.z);
+        constexpr const char* board[][3]={
+            {"STREET","ARCADE","ROW"},
+            {"ROOMS","WALK UPS","TENEMENTS"},
+            {"WATER HALL","INTAKE","FILTERS"},
+            {"SUBSTATION","DYNAMOS","POWER HOUSE"},
+            {"BOAT SHED","MOORINGS","FERRY"},
+            {"DEPOT","SWITCHES","DISPATCH"},
+            {"GLASS WORKS","FOUNDRY","KILNS"}
+        };
+        Ink ink[]={Carbon,Peacock,Ultramarine,Evergreen,Madder,Enamel,Oxide};
+        tile(0,h*.5f,0,w,h,ink[kind]);
+        for(float k:{-1.f,1.f})tile(0,h*(.5f+k*.423f),.006f,w*.973f,.017f,Opal);
+        const char* label=board[kind][serial%3];
+        lettering(m,at(.118f,h*.494f,.013f),x,y,std::min(.392f,3.186f/(.78f*std::strlen(label))),label,Opal);
+        m.band(at(-1.814f,h*.50f,.011f),x,y,.157f,.031f,Suncloth,14);
+        for(int i=0;i<3;i++)tile(-1.859f+i*.052f,h*.407f+.028f*i,.024f,.047f,.053f,Chalk);
+    }
     void decorate(){
         switch(site.type){
             case Monument::Kite:kite();break;
             case Monument::Tenement:rooms();break;
             case Monument::Chase:sign();break;
+            case Monument::Passage:passage();break;
             case Monument::Counter:workshop();break;
             case Monument::Registry:registry();break;
             case Monument::Loft:loft();break;

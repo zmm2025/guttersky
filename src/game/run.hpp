@@ -295,7 +295,7 @@ struct Game {
         }
         float canopy=0;
         for(const Solid& s:city.targets){
-            bool stream=s.kind==Kind::Channel;
+            bool stream=s.kind==Kind::Channel||(s.kind==Kind::Pipe&&(s.key&Laundry));
             if(!stream&&s.kind!=Kind::Trunk&&s.kind!=Kind::Garden)continue;
             V d=s.c-r.p-r.up*1.42f;
             if(stream&&s.form!=Solid::Form::Face){

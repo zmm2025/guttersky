@@ -31,6 +31,20 @@ struct Crossing {
         auto &seats=edge.seats;
         auto &pieces=edge.obstacles;
         V crossway=cross(toward,Y);
+        // A high crossing needs room for its lower chords too. Protect
+        // the passage underneath, including the approach to each flight.
+        if(auto& well=parcel.entrance;well){
+            V allowance={.641f,3.72f,.826f};
+            V half=well.radius+allowance;
+            pieces.emplace_back(at.point(well.xz+Y*2.319f),half*2,at.b,Kind::Support);
+            for(auto& path:{&well.up,&well.down}){
+                if(path->size()<2)continue;
+                V end=path->back(),start=(*path)[path->size()-2];
+                V beam=end-start;
+                pieces.emplace_back(at.point((end+start)*.5f+Y*2.116f),
+                    V{4.097f,6.633f,len(beam)+.62f},at.b*Basis::along(beam),Kind::Support);
+            }
+        }
         for(auto &s:parcel.shapes){
             float extent=dot(toward,s.c)+dot(abs3(toward),s.bound);
             if(extent<-7.f||s.c.y+s.bound.y< -34.f||s.c.y-s.bound.y>48.f)continue;

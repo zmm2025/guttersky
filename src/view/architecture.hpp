@@ -345,7 +345,9 @@ struct Architecture {
     }
     void road(const Road& path){
         bool highway=path.marks&Viaduct;
-        Ink surface=(path.marks&Block)?DarkPlate:(highway||(path.marks&Avenue))?Tarmac:(path.marks&Side)?Grating:Stone;
+        bool pavement=(path.marks&(Avenue|Under))==(Avenue|Under);
+        Ink surface=(path.marks&Block)?DarkPlate:pavement?Stone:
+            (highway||(path.marks&Avenue))?Tarmac:(path.marks&Side)?Grating:Stone;
         for(size_t i=0;i+1<path.points.size();i++){
             auto &a=path.points[i],&b=path.points[i+1];
             float h=path.half;
@@ -462,6 +464,7 @@ struct Architecture {
                 continue;
             }
             if(path.marks&Avenue){
+                if(pavement)continue;
                 if(i==0||i+2==path.points.size()){
                     float offset=i==0?.24f:.78f;
                     V p=lerp(a.p,b.p,offset)+a.b.y*.023f;

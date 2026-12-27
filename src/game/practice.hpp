@@ -206,6 +206,25 @@ struct RailRun {
 
 // From the train canopy over the falling span, then right at the
 // fourth-floor landing and down through the apartment stairwell.
+struct WashlineRun {
+    static Anchor start(){return {Siphon::aqueduct,{-39.27f,Borough::street+.02f,Siphon::wash-2.311f},X,Y};}
+    Input input(const Game& game)const{
+        auto& r=game.r;
+        auto f=Fold::frame(Siphon::aqueduct,game.city.origin);
+        V p=f.point(r.p);
+        float line=Siphon::wash-2.311f+4.875f*ease(-8.75f,7.651f,p.x);
+        float arc=ease(-10.12f,-3.87f,p.x)*ease(7.43f,1.87f,p.x);
+        V dir=norm(X+Z*std::clamp((line-p.z)*.429f+.361f*arc,-.502f,.583f));
+        float valve=ease(-25.f,-15.39f,p.x)*ease(-7.f,-11.f,p.x);
+        float slide=ease(-3.2f,6.67f,p.x)*ease(14.f,9.75f,p.x);
+        float turn=ease(22.f,39.f,p.x);
+        V gaze=norm(X+Z*(arc*.48f-turn*.756f)-Y*(.093f+valve*.386f+slide*.23f-turn*.306f));
+        auto in=steer(r,f.b.local(dir),f.b.local(gaze),ease(43.f,38.f,p.x));
+        in.duck=p.x>6.421f&&p.x<12.8f;
+        return in;
+    }
+};
+
 struct TideRun {
     static constexpr int stop=19;
     bool off=false;

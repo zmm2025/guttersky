@@ -316,6 +316,10 @@ int entrances(){
             std::vector<Solid> scene{{start+pitch.z*7.f-pitch.y*.054f,
                 {.104f,.108f,14.f},pitch,Kind::Rail,n==2?Under:n==3?Pylon:0u}};
             if(n==4)scene.emplace_back(city.y*2.116f,V{3,.178f,3},city);
+            // A continuous guard returns along the landing at Tideglass.
+            // The runner must lift clear of it before taking the corner.
+            if(n==6)scene.emplace_back(start-city.z*3.f-city.y*.054f,
+                V{.104f,.108f,6.f},city,Kind::Rail);
             Runner r;Events ev;
             r.p=city.z*-1.93f+city.x*(n==5?.92f:.431f);
             r.up=city.y;r.v=city.z*(n==1?-10.f:10.f);r.forward=city.z;
