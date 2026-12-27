@@ -309,6 +309,57 @@ bool quayLanding(){
     auto path=Plot(atlas).find(a.at,{to,atlas.vertical(to,b.cell),b.cell,true,to});
     return len(path.pin.p-to)<.8f&&follow(path,homeSeed,"Selvedge to the spice quay");
 }
+bool roofCourts(){
+    auto deck=[](V end,Cell id,float limit,Move move){
+        Atlas map(Request{id,homeSeed});
+        V stop=map.page(id).entrance.upperStop;
+        bool climbed=false;
+        for(int direction:{-1,1}){
+            V start=direction<0?end:stop,to=direction<0?stop:end;
+            auto path=Plot(map).find(start,{to,Y,id,true,to});
+            if(!path.arrived||path.length>limit||len(path.pin.p-to)>.12f)return false;
+            for(auto& step:path.steps){
+                if(step.p.y<stop.y-.32f)return false;
+                if(step.move==move)climbed=true;
+            }
+            if(!follow(path,homeSeed,"Upper court"))return false;
+        }
+        return climbed;
+    };
+    Cell tea{2,0,-2};
+    if(!deck({10.232f,96.449f,-22.258f},tea,79.f,Move::Vault))return false;
+    if(!deck({-9.864f,153.909f,8.089f},tea,246.f,Move::Walk))return false;
+    // Every branch, including the early landing below a low skyline,
+    // should have a tread beneath it and space for a standing runner.
+    for(auto [id,seed]:{std::pair{tea,homeSeed},std::pair{Cell{0,0,-15},u64(912702)},
+                        std::pair{Cell{-5,0,1},homeSeed},std::pair{Cell{4,0,-13},homeSeed}}){
+        Atlas map(Request{id,seed});
+        auto& stair=map.page(id).entrance;
+        if(stair.branches.size()<3)return false;
+        Gallery floors(stair);
+        for(auto [from,to]:floors.edges){
+            V a=floors.points[from],b=floors.points[to];
+            int n=std::max(1,int(ceilf(len(b-a)/.34f)));
+            for(int i=0;i<n;i++){
+                V p=lerp(a,b,(i+.5f)/n);
+                auto floor=map.segment(p+Y*.237f,-Y,.48f);
+                if(!floor||fabsf(floor.point.y-p.y)>.112f||
+                   !map.free(p+Y*.086f,Y,height-.078f,radius))return false;
+            }
+        }
+    }
+    // At the same doors the faster way changes with the cage's position.
+    for(bool ready:{false,true}){
+        Atlas map(Request{tea,homeSeed,{},{},{},{},1,ready?25.1:0.});
+        auto& stair=map.page(tea).entrance;
+        V a=stair.lowerStop,b=stair.upperStop;
+        auto path=Plot(map).find(a,{b,Y,tea,true,b});
+        bool ride=false;
+        for(auto& step:path.steps)ride|=step.move==Move::Lift;
+        if(!path.arrived||ride!=ready)return false;
+    }
+    return true;
+}
 bool upperPorches(){
     int visited=0;
     for(Cell id: {Cell{-2,0,-10},Cell{-6,0,-13},Cell{8,0,-1}}){
@@ -584,6 +635,7 @@ int main(){
     check(signalTiming(),"The rail crossing follows the timetable, including a train at rest");
     check(chandlery(),"Both directions at the cloth roof, dock and canal");
     check(replaced(),"A shorter replacement route starts at the current feet");
+    check(roofCourts(),"Reach both apartment roofs and time the outside service lift");
     check(upperPorches(),"Climb to both upper galleries and descend to the courtyard");
     check(oppositeBanks(),"Cross the folded city both ways and enter the marked chimney gallery");
     check(wallMark(),"Offer a nearby approach only for a wall hit");

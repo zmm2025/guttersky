@@ -37,6 +37,14 @@ struct Crossing {
             V allowance={.641f,3.72f,.826f};
             V half=well.radius+allowance;
             pieces.emplace_back(at.point(well.xz+Y*2.319f),half*2,at.b,Kind::Support);
+            // A receiving girder can clear the roof and still pass
+            // through a runner walking around its parapet.
+            for(auto& route:well.branches)for(size_t i=1;i<route.size();i++){
+                V a=route[i-1],d=route[i]-a;
+                if(a.y>48.f||d.y!=0||len2(d)<sq(.5f))continue;
+                pieces.emplace_back(at.point(a+d*.5f+Y*2.87f),
+                    V{1.88f,5.73f,len(d)+1.17f},at.b*Basis::along(d),Kind::Support);
+            }
             for(auto& path:{&well.up,&well.down}){
                 if(path->size()<2)continue;
                 V end=path->back(),start=(*path)[path->size()-2];

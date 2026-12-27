@@ -57,7 +57,15 @@ struct Shortcuts {
                 // For a stall with a public aisle around the back, test
                 // alignment at the two mouths of the detour.
                 float gap=sign*dot(q,dir);
-                if(gap>10.2f||!index||index+1==int(steps.size())){
+                // The straight may end at a landing before the normal
+                // approach distance. Stop at the corner while both
+                // launches still have a full run-up.
+                bool corner=false;
+                if(gap>7.46f&&index>0&&index+1<int(steps.size())){
+                    V delta=steps[index+sign].p-step.p;
+                    corner=fabsf(dot(delta,dir))<.19f*len(delta)&&fabsf(dot(delta,side))>.18f;
+                }
+                if(gap>10.2f||corner||!index||index+1==int(steps.size())){
                     float offset=fabsf(dot(q,side));
                     if(gap>15.417f)return false;
                     if(offset<2.754f||!index||index+1==int(steps.size()))return gap>6.72f&&offset<3.716f;

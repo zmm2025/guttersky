@@ -23,6 +23,7 @@ struct Gallery {
     }
     explicit Gallery(const PublicStair& stair){
         add(stair.up);
+        add(stair.down);
         for(auto& branch:stair.branches)add(branch);
     }
     // Split the edge at the projected footfall. A second mark on the

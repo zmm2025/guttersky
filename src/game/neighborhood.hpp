@@ -137,34 +137,13 @@ struct Fabric : Borough {
         }
         return std::max(at.y+7.46f,y);
     }
-    void serviceTower(V center,float w,float d,float h,Basis b,int scheme){
-        // Vertical circulation, storage reservoirs and relay aerials occupy
-        // the solid core of each tower, above the last inhabited floor.
-        V foot=center+Y*h;
-        float r=std::min(w,d);
-        if(r<3)return;
-        if(scheme%3==1){
-            tube(foot,foot+Y*(r*.64f),r*.39f,Kind::Tank,Intake);
-        }else{
-            block(foot,{w*.62f,r*.33f,d*.57f},Kind::Cabin,Steam,b);
-        }
-        if(scheme%4==1)return;
-        float extra=scheme%3==1?r*.64f:r*.33f;
-        V p=foot+Y*extra;
-        float tall=std::max(5.f,std::min(18.f,h*.136f));
-        tube(p,p+Y*tall,.254f,Kind::Pipe);
-        if(!far()){
-            tube(p+Y*tall,p+Y*(tall+4.82f),.089f,Kind::Pipe,Steam);
-            for(int s:{-1,1})brace(p+b.z*(s*d*.21f),p+Y*(tall*.48f),.137f);
-        }
-    }
     void ledge(V q,float w,float d,float depth,unsigned tag=0){
         block(q-Y*depth,{w,depth,d},Kind::Cornice,tag,faces);
     }
     void stores(V q,float w,float d,int rows,bool panes,Basis b,float crown){
         if(rows<1)return;
         float h=rows*3.38f-crown;
-        block(q,{w,h,d},panes?Kind::Store:Kind::Housing,panes?Main:Spine,b);
+        block(q,{w,h,d},panes?Kind::Store:Kind::Housing,Courtyard|(panes?Main:Spine),b);
         if(!far()&&rows>1){
             for(int side:{-1,1}){
                 V p=q+b.x*((.5f*w-.61f)*side);
@@ -192,35 +171,6 @@ struct Fabric : Borough {
         V p=cage(l);
         return l.place==Place::Habitats&&!Fold::turn(id,1)&&!Fold::turn(id,-1)&&
             l.skyline-l.front.y>=27.f&&std::abs(p.x)<=27.6f&&std::abs(p.z)<=26.f;
-    }
-    void stackLift(float breadth,float length,int floor){
-        V car=cage(land);
-        float up=floor*13.52f;
-        V upper=car+Y*up;
-        elevator(car,up,faces,float(ch.key%134)*.251f,-34.f);
-        V center=car+axis*1.97f;
-        V corner=at+along*4.43f-axis*(breadth-.23f);
-        plank(center,corner,7.22f,.42f,Kind::Grate,Side);
-        V end=at+Y*up+along*4.43f-axis*13.962f;
-        plank(center+Y*up,end,7.64f,.48f,Kind::Grate,Side);
-        for(float side:{-1.f,1.f}){
-            V a=upper+along*(3.29f*side)+axis*2.07f;
-            brace(a-Y*.28f,end+along*(3.29f*side)-Y*4.42f,.37f);
-        }
-        // The outside balcony connects the unloading level to the open
-        // stairwell around the shorter end of the building.
-        V start=at-axis*16.25f+Y*up+along*7.34f;
-        V far=start+along*(length*.49f-4.899f);
-        plank(start+along*.91f,far-along*2.46f,4.12f,.37f,Kind::Grate,Side);
-        plank(far-axis*2.06f,far+axis*29.f,4.92f,.37f,Kind::Grate,Side);
-        for(int j=0;j<5;j++){
-            V post=far+axis*(5.91f*j);
-            brace(post-Y*.25f,post-along*8.f-Y*5.12f,.482f,Kind::Girder,Steam);
-        }
-        if(!broad()){
-            railing(far+along*2.26f,far+axis*23.6f+along*2.26f,.91f);
-            railing(start-axis*1.81f,far-axis*1.81f,.93f);
-        }
     }
     void highStreet(){
         Land east=Land::at(CX,seed);
@@ -255,174 +205,7 @@ struct Fabric : Borough {
     // A shared outside stair climbs four storeys between public galleries.
     // Each flight lands on the next one, alternating sides at the wash
     // floors. The fourth-floor gallery takes the bridges from other lots.
-    void galleries(float breadth,float length,float left,float right,int levels,int liftFloor){
-        float front=length*.72f*.51f-.196f,rear=-length*.5f+2.17f;
-        float landing=1.398f;
-        float run=(front-rear-3.f*landing)*.25f;
-        float sign=(land.model&2)?-1.f:1.f;
-        float width=2.226f;
-        auto point=[&](float x,float y,float z){return at+axis*x+along*z+Y*y;};
-        auto rail=[&](V a,V b){
-            if(!broad()&&len2(b-a)>sq(.18f))railing(a,b,.951f);
-        };
-        for(int floor=1;floor<=levels;++floor){
-            bool out=floor%2==1;
-            float rise=floor*13.52f;
-            float end=out?front:rear;
-            float start=out?rear:front;
-            float lane=sign*(out?1.244f:-1.244f);
-            V dir=out?along:-along;
-            float lo=floor==1?left:-3.14f,hi=floor==1?right:3.14f;
-            float deep=liftFloor==floor?length*.49f-.019f-front:out?3.126f:2.783f;
-            // Only the floor seen from the outside is surveyed as a bridge
-            // seat. The other two sides are an open stairwell.
-            V center=point((lo+hi)*.5f,rise,end)+dir*(deep*.5f);
-            block(center-Y*.478f,{hi-lo,.478f,deep},Kind::Grate,Side|Courtyard,faces);
-            if(!broad()){
-                if(liftFloor!=floor)
-                    rail(point(lo+.279f,rise,end)+dir*(deep-.133f),point(hi-.279f,rise,end)+dir*(deep-.133f));
-                // Keep the mouths of the two flights open, but close
-                // the drop between each stringer and the neighbouring flat.
-                rail(point(lo,rise,end),point(-2.317f,rise,end));
-                rail(point(2.317f,rise,end),point(hi,rise,end));
-                if(floor==levels){
-                    float spare=-lane;
-                    rail(point(spare-1.08f,rise,end),point(spare+1.08f,rise,end));
-                }
-                if(floor!=1)for(float side:{lo+.16f,hi-.16f})
-                    rail(point(side,rise,end),point(side,rise,end)+dir*(deep-.16f));
-            }
-            if(far())continue;
-            for(int i=0;i<4;++i){
-                V a=point(lane,rise+(i-4)*3.38f,start)+dir*((run+landing)*i);
-                V b=a+dir*run+Y*3.38f;
-                if(broad())plank(a,b,width,.55f,Kind::Plate);
-                else steps(a,b,width,18);
-                if(i!=3){
-                    plank(b,b+dir*landing,width,.36f,Kind::Grate,Side);
-                    V joist=b+dir*(landing*.5f)-Y*.493f;
-                    brace(joist-axis*(6.81f+lane),joist+axis*(6.81f-lane),.284f);
-                }
-                for(float side:{-1.f,1.f}){
-                    V edge=axis*(side*(.5f*width-.117f));
-                    rail(a+edge,b+edge);
-                    if(i!=3&&!broad()){
-                        // The landing and its stair share the two newels.
-                        V r=b+edge;
-                        for(float y:{.399f,.951f})
-                            bar(r+Y*y,r+Y*y+dir*landing,.082f,.09f,Kind::Rail,Under);
-                    }
-                }
-            }
-            for(float side:{-1.f,1.f}){
-                V toe=point(side*2.77f,rise,end)+dir*(deep-.31f)-Y*.49f;
-                V heel=point(side*6.337f,rise-3.18f,end)-dir*3.116f;
-                brace(heel,toe,.342f,Kind::Girder,Steam);
-            }
-        }
-        ch.hub=point(sign*1.244f,0,rear-1.513f);
-        if(broad())return;
-        for(float k:{-1.f,1.f}){
-            V p=at+along*((length*.5f+.734f)*k);
-            // On the rim of a light well this walk is a lookout. The
-            // central gate is only useful with a neighbour to serve.
-            if(k!=frontage()&&Land::at(ch.id+(k>0?CZ:-CZ),seed).empty)
-                rail(p-axis*(breadth+.44f),p+axis*(breadth+.44f));
-            else for(float side:{-1.f,1.f})
-                rail(p+axis*(side*3.6f),p+axis*(side*(breadth+.44f)));
-        }
-        // The ground entrance beside the first rising flight also serves
-        // as a passage into the courtyard under the stairs.
-        V stand=at-axis*(sign*2.226f)+along*(rear+1.758f);
-        block(stand,{1.52f,.927f,1.16f},Kind::Counter,Shop,faces);
-    }
-    void stacks(){
-        float breadth=rng2.range(13.4f,17.7f);
-        float width=breadth*2;
-        float length=rng2.range(27.64f,34.83f);
-        bool glazing=land.model%4==3;
-        float foot=std::max(land.footing,-170.f);
-        V center=at+Y*(foot-at.y);
-        block(center,{width-5,at.y-foot-9,length-6},Kind::Housing,Spine,faces);
-        block(at-Y*9.f,{width,8.32f,length},Kind::Store,Station,faces);
-        ledge(at,width+1.42f,length+2,.68f,Bay);
-        faceStreet(length*.5f+1.f);
-        bool skinny=land.model%5==1;
-        float left=-3.14f,right=3.14f;
-        int levels=0;
-        for(int side:{-1,1}){
-            auto k=hash64(ch.key+905+side);
-            V foot=at+axis*(side*(breadth-.42f*breadth));
-            float w=breadth*(skinny?.49f:.702f);
-            // Set the west wing back far enough for the cornice AND the
-            // clear width of the lift landing, even on the widest lots.
-            if(side<0&&stackService(ch.id,land)){
-                float notch=std::max(0.f,breadth*.58f+w*.5f-13.061f);
-                foot+=axis*(notch*.5f);
-                w-=notch;
-            }
-            float centerX=dot(foot-at,axis);
-            float inside=fabsf(centerX)-w*.5f;
-            if(inside<3.678f){
-                float inset=3.678f-inside;
-                foot+=axis*(side*inset*.5f);
-                w-=inset;centerX+=side*inset*.5f;
-            }
-            float d=length*.72f;
-            float cap=heightCap(foot,.52f*sqrtf(w*w+d*d));
-            int total=std::max(2,int((cap-foot.y)/3.38f*(side>0?.61f:1.f)));
-            if(total>=4){
-                (side<0?left:right)=centerX-side*(w*.5f+.68f);
-                levels=std::max(levels,std::min(3,total/4));
-            }
-            int segment=std::max(6,4+int(k%5));
-            int remaining=total;
-            int storey=0;
-            float shift=0;
-            while(remaining){
-                int rows=std::min(segment,remaining);
-                V p=foot+Y*(storey*3.38f)+along*shift;
-                float depth=d-(storey>0?float(k%4):.16f);
-                stores(p,w,depth,rows,glazing,faces,remaining>rows?.61f:0.f);
-                storey+=rows;remaining-=rows;
-                V top=p+Y*(rows*3.38f);
-                if(remaining>0){
-                    ledge(top,w+2.13f,depth+2.86f,.61f,Steam);
-                    shift=shift<0.f?1.67f:-2.2f;
-                }else serviceTower(p,w,depth,rows*3.38f,faces,int(k%6));
-            }
-            if(!far()){
-                V root=foot+axis*(.34f*w*side)-along*(d*.56f);
-                block(root,{2.4f,total*3.38f+2.63f,4.4f},Kind::Masonry,side>0?Spine:Relief,faces);
-                if(total>=4){
-                    // Stop the balcony at the front wall of the flats.
-                    float deck=d*.51f+2.93f;
-                    float sill=d*.5f-.073f;
-                    V mouth=foot+Y*13.52f;
-                    V balcony=mouth+along*((deck+sill)*.5f);
-                    block(balcony-Y*.48f,{w+1.36f,.48f,deck-sill},Kind::Cornice,Main,faces);
-                    if(!broad()){
-                        V corner=mouth+axis*(side*(w*.5f+.543f));
-                        railing(corner+along*(sill+.07f),corner+along*(deck-.12f),.943f);
-                        int trade=land.model%3==0?7:land.model%3==1?10:6;
-                        if(w>4.59f){
-                            V face=mouth+along*(sill+.128f);
-                            unit(face,{w-2.58f,3.715f,.217f},Kind::Shopfront,trade,along);
-                            block(face+along*.74f+Y*2.831f,{w-.86f,.187f,1.42f},Kind::Awning,
-                                Shelter|(side>0?Shop:Steam),faces);
-                        }
-                        for(float k:{-.33f,.33f}){
-                            V low=mouth+along*(sill-.27f)+axis*(k*w);
-                            brace(low-Y*2.32f,low+along*2.95f-Y*.47f,.235f,Kind::Girder,Bay);
-                        }
-                    }
-                }
-            }
-        }
-        int lift=stackService(ch.id,land)?(levels>=3?3:1):0;
-        if(lift)stackLift(breadth,length,lift);
-        galleries(breadth,length,left,right,std::max(lift,levels),lift);
-    }
+    void stacks();
     void arc(V center,float r,float a,float b,float climb,float w,float depth,unsigned flags,int count){
         Road road;
         road.half=w*.5f;road.thick=depth;
@@ -891,5 +674,6 @@ struct Fabric : Borough {
 #include "exchangestair.hpp"
 #include "basins.hpp"
 #include "loading.hpp"
+#include "court.hpp"
 #include "connections.hpp"
 #include "streetworks.hpp"
