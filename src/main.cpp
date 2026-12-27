@@ -1,4 +1,5 @@
 #include "game/practice.hpp"
+#include "game/survey_run.hpp"
 #include "platform/files.hpp"
 #include "platform/settings.hpp"
 #include "platform/mix.hpp"
@@ -16,6 +17,15 @@ struct Capture {
     V camera{},target{},track{};
     int interval=0,replayFrom=-1;
     float elapsed=0;
+    int destination()const{
+        if(!take.starts_with("route-"))return -1;
+        int which=std::atoi(take.c_str()+6);
+        return which>=1&&which<=stopCount?which-1:-1;
+    }
+    bool wayfinding()const{
+        return take=="navigate"||take=="pin"||take=="ticket"||take=="kite"||take=="loftline"||take=="galley"||destination()>=0;
+    }
+
     bool photo=false;
     std::ofstream rgba,audio;
     struct Still {std::string name;V from,to;Cell lot;float time;};
@@ -91,6 +101,8 @@ struct Capture {
 
 struct App {
     Game game;
+    routes::Guide guide;
+    SurveyRun itinerary;
     Options opts;
     Renderer draw;
     Ui ui;
@@ -193,6 +205,22 @@ struct App {
             p=a.at+a.up*3.55f-a.dir*2.81f;
             target=a.at+a.dir*20.f+cross(a.dir,a.up)*5.f+a.up*6.f;
         }
+        if(place.quarter!=Quarter::Other){
+            V eye=a.at+Y*2.063f;
+            V side=cross(a.dir,Y);
+            p=eye-a.dir*1.49f;
+            target=a.at+a.dir*9.84f-Y*.792f;
+            if(place.quarter==Quarter::Planting){
+                p=eye+Y*1.353f-a.dir*1.572f;
+                target=eye+a.dir*8.33f+side*3.614f+Y*2.811f;
+            }else if(place.quarter==Quarter::Water){
+                p=eye+Y*2.112f-a.dir*1.83f;
+                target=a.at+a.dir*15.18f+Y*10.67f;
+            }else if(place.quarter==Quarter::News){
+                p=eye+a.dir*4.74f+side*1.21f;
+                target=a.at+a.dir*9.163f-side*13.717f-Y*2.281f;
+            }
+        }
         lookout={p,norm(target-p),a.up,66};
         prospect.refresh(p,true);
         int ward=place.orchard?2:district(a.cell,prospect.seed);
@@ -220,7 +248,9 @@ struct App {
         mixer.init(files,!cap.test);
         if(cap.test){
             if(cap.take!="title")screen=Screen::Play;
-            if(cap.take=="starts")screen=Screen::Starts;
+            if(cap.take=="starts"||cap.take=="directory"){
+                screen=Screen::Starts;active=cap.take=="directory";
+            }
             if(cap.take=="help")screen=Screen::Help;
             if(cap.take=="settings")screen=Screen::Settings;
             if(cap.take=="pause"){screen=Screen::Pause;active=true;cursorTest=true;}
@@ -228,6 +258,29 @@ struct App {
                 game.r.forward=RoofRun::approach(cap.take=="crossarm");
                 game.r.pitch=.118f;
                 pose=previous=game.r;
+            }
+            if(cap.wayfinding()){
+                auto w=Weir::plan(0,0,game.city.seed);
+                auto target=Wetland(w,game.city.seed).place(584,-55.f).p;
+                if(cap.take=="ticket")target={.1f,-1.1f,-30.58f};
+                if(cap.take=="kite")target={234.71f,KiteCourt::roof,15.341f};
+                if(cap.take=="loftline")target=Loom::atPlate+Z*80.f;
+                if(cap.take=="galley")target={-9.5f,4.33f,.2f};
+                if(int door=cap.destination();door>=0){
+                    auto a=stops[door].anchor(game.city.seed);
+                    target=Fold::frame(game.city.origin,a.cell).point(a.at);
+                }
+                auto& r=game.r;
+                auto gaze=norm(target-(r.p+Y*1.665f));
+                if(cap.destination()>=0)gaze=r.forward;
+                r.forward=norm(reject(gaze,Y));r.pitch=asinf(gaze.y);
+                pose=previous=r;
+                Lens camera=eyes(r,opts.fov,opts.motion);
+                routes::Request req{game.city.origin,game.city.seed,r.p,camera.p,camera.dir};
+                routes::Atlas map(req);
+                auto goal=cap.take=="navigate"||cap.take=="pin"||cap.take=="ticket"?map.pick(req.eye,req.aim):
+                    routes::Pin{target,map.vertical(target),{},true,target};
+                guide.path=routes::Plot(map).find(req.from,goal);
             }
             if(cap.take=="swift"){
                 game.haulTime=SilkRun::begin;
@@ -369,7 +422,7 @@ struct App {
             if(IsKeyPressed(KEY_F2)){
                 game.restart(10000+hash64(game.city.seed)%90000);
                 draw.prime=true;game.events.emit(Cue::Reset);
-                reel.clear();rig.live=false;selected=0;
+                guide.clear();reel.clear();rig.live=false;selected=0;
                 previous=pose=game.r;
                 return;
             }
@@ -389,11 +442,18 @@ struct App {
                 selected=(selected+stopCount-1)%stopCount;
             if(IsKeyPressed(KEY_DOWN)||IsKeyPressedRepeat(KEY_DOWN)||IsKeyPressed(KEY_S)||wheel<0)
                 selected=(selected+1)%stopCount;
-            if(click)for(int i=0;i<stopCount;i++)
-                if(ui.stopRow(i)){selected=i;break;}
+            bool middle=active&&IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE);
+            bool mark=active&&(IsKeyPressed(KEY_M)||(click&&ui.routeButton()));
+            if(click||middle)for(int i=0;i<stopCount;i++)
+                if(ui.stopRow(i)){selected=i;mark|=middle;break;}
+            if(mark){
+                guide.destination(game,stops[selected].anchor(game.city.seed));
+                change(Screen::Play);
+                return;
+            }
             if(last!=selected)selectionTime=time+(click?0.f:.059f);
             if(!enter&&!(click&&ui.startButton()))return;
-            game.depart(selected);reel.clear();rig.live=false;
+            game.depart(selected);guide.clear();reel.clear();rig.live=false;
             change(Screen::Play);
         }else{
             if(esc||(click&&ui.hovered(45,626+off,205,78))||((click||enter)&&screen!=Screen::Settings)){
@@ -427,6 +487,7 @@ struct App {
         if(IsKeyPressed(KEY_F4)||IsKeyPressed(KEY_T)||IsKeyPressed(KEY_F2)||IsKeyPressed(KEY_R)){
             reel.clear();rig.live=false;queued={};accumulator=0;
         }
+        if(IsKeyPressed(KEY_F2)||IsKeyPressed(KEY_F4)||IsKeyPressed(KEY_T))guide.clear();
         if(IsKeyPressed(KEY_F4))game.race();
         if(IsKeyPressed(KEY_T))game.reset(true);
         if(IsKeyPressed(KEY_R))game.reset();
@@ -438,6 +499,11 @@ struct App {
             game.r.look(dx,dy);
         }
         skipMouse=false;
+        if(IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)){
+            auto camera=eyes(game.r,opts.fov,opts.motion);
+            guide.mark(game,camera.p,camera.dir);
+        }
+        guide.button(IsMouseButtonDown(MOUSE_BUTTON_MIDDLE),GetFrameTime());
         queued.sideways=float(IsKeyDown(KEY_D))-float(IsKeyDown(KEY_A));
         queued.advance=float(IsKeyDown(KEY_W))-float(IsKeyDown(KEY_S));
         queued.jump|=IsKeyPressed(KEY_SPACE)||GetMouseWheelMove()!=0;
@@ -467,7 +533,11 @@ struct App {
             while(accumulator+1e-8>=tick){
                 Input in=queued;
                 if(cap.test){
-                    if(cap.take=="avenue"||cap.take=="overpass"){
+                    if(cap.wayfinding()){
+                        if(game.clock>.91f)in=itinerary.input(game,guide.path);
+                        if(game.clock<1.55f||cap.take=="pin"){in.advance=in.sideways=0;in.jump=false;}
+                    }
+                    else if(cap.take=="avenue"||cap.take=="overpass"){
                         in.advance=1;
                         in.lookY=(game.r.pitch-(.31f+.235f*sinf(float(game.time)*.278f)))*.027f;
                     }
@@ -535,6 +605,7 @@ struct App {
             }
         }
         if(!photo&&!active&&screen!=Screen::Play)game.haulTime+=dt;
+        if(screen==Screen::Play)guide.update(game,dt);
         pose=tween(previous,game.r,sat(float(accumulator/tick)));
         mixer.update(game.events,game.r,game.ward,screen!=Screen::Play,opts.volume,opts.music,opts.effects,game.chamber,game.machinery,game.enginePan,game.ventilation,game.fanPan,game.transit,game.garden);
     }
@@ -585,6 +656,7 @@ struct App {
                 draw.imprint(i,l.end,l.along,l.normal,a.end+a.along*.067f);
             }
         }
+        if(live&&opts.hud)draw.ribbon.build(draw.dynamic,guide,game,camera.p);
         if(preview){
             draw.travel+=previewTime;
             draw.render(prospect,camera,time,0,0,0);
@@ -593,7 +665,10 @@ struct App {
             sat(r.boost*2+r.gravity.mix*.48f+(r.floating?.28f:0.f)),(live||watching)?0:screen==Screen::Title?.1f:.4f);
         if(photo||len2(track)>1.e-4f)return;
         switch(screen){
-            case Screen::Play:if(opts.hud||opts.debug)ui.hud(game,opts,camera,dt);break;
+            case Screen::Play:
+                if(opts.hud||opts.debug)ui.hud(game,opts,camera,dt);
+                if(opts.hud)ui.pin(guide,game,camera);
+                break;
             case Screen::Replay:ui.timeline(reel,firstPerson,follow.orbit);break;
             case Screen::Pause:case Screen::Title:ui.menu(screen,selected,active,game.city.seed,reel.available());break;
             case Screen::Starts:ui.starts(selected,shown,active,game.city.seed);break;

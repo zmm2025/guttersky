@@ -193,6 +193,10 @@ int main(){
         errors+=inspect({CZ,{},CZ+CZ,CZ-CX,CZ+CX},level,level+1);
         errors+=inspect({CZ+CZ,CZ,CZ+CZ+CZ,CZ+CZ-CX,CZ+CZ+CX},level,level+1);
     }
+    for(int i:{0,1,2,3}){
+        errors+=inspect({{-1,0,3},{0,0,3},{-1,0,4},{0,0,4}},i,(i+1)%4);
+        errors+=inspect({{-4,0,3},{-3,0,3},{-4,0,4},{-3,0,4}},i,(i+1)%4);
+    }
     errors+=inspect({Cell{},-CX},0,1);
     errors+=inspect({-CX,-CX-CX},1,2);
     errors+=inspect({{0,0,-2},{1,0,-2},-CZ,CX-CZ},0,1);

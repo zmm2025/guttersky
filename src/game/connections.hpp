@@ -157,7 +157,7 @@ inline void Fabric::link(Cell target){
     if((id==-CZ||id==CX-CZ)&&target==id-CZ)return; // Upper and lower salt galleries.
     if(target==id+CX&&Land::thoroughfare(id.x)&&SaltCut::measure(id,seed))return;
     Land next=Land::at(target,seed);
-    if(next.empty||(land.place==Place::Street&&next.place==Place::Street&&!yard(id,seed)&&!yard(target,seed)))return;
+    if(next.empty)return;
     // Thin galleries disappear at the last detail level. The foundations
     // and the main street keep an independent, continuous silhouette.
     if(far())return;
@@ -171,16 +171,22 @@ inline void Fabric::link(Cell target){
     bool occupied=land.place==Place::Habitats||next.place==Place::Habitats;
     bool station=land.place==Place::Switchworks||next.place==Place::Switchworks;
     float clearWidth=station?plan.range(4.8f,8.01f):plan.range(2.86f,6.15f);
-    auto parcel=Fabric(target,seed,level).make(false);
+    Fabric there(target,seed,level);
+    auto parcel=there.make(false);
     using C=Crossing;
-    auto a=C::measure(ch,{},toward,land.front.y,side,occupied);
-    auto b=C::measure(parcel,other,-toward,next.front.y,-side,occupied);
+    auto a=C::measure(ch,{},toward,neighborhood()?ch.hub.y:land.front.y,side,occupied);
+    auto b=C::measure(parcel,other,-toward,there.neighborhood()?parcel.hub.y:next.front.y,-side,occupied);
+    bool sharedLane=neighborhood()&&there.neighborhood();
     auto filter=[](C::Edge& list,V up){
         std::erase_if(list.seats,[&](auto& seat){return !C::admits(list,up,seat);});
     };
     filter(a,Y);filter(b,other.b.y);
     std::vector<C::Span> spans;
     for(auto &left:a.seats)for(auto &right:b.seats){
+        // The kerbs on adjacent lots are already joined by a street.
+        // Choose the next storey for a bridge so its handrails don't
+        // fence off the crossroads or run through the paving.
+        if(sharedLane&&(left.p.y<street+3.41f||other.local(right.p).y<street+3.41f))continue;
         V offset=right.p-left.p;float length=len(offset);
         V dir=norm(offset);
         float x=dot(offset,toward);

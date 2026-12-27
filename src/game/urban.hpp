@@ -77,7 +77,7 @@ struct Borough : Planner {
         if(grade.theta>=0)return minimum;
         return std::max(minimum,(distance+.19f)/grade.ratio-grade.radius);
     }
-    void carriageway(){
+    void carriageway(bool perimeter=false){
         // The deep footings and service passages continue beneath the bridge.
         float w=avenueWidth(ch.id);
         float front=streetEdge(ch.id,-1);
@@ -109,6 +109,7 @@ struct Borough : Planner {
                 }
             }
         }
+        if(perimeter)return;
         float left=-40+avenueWidth(ch.id-CX);
         float right=40-w;
         // The sidewalk at the foot of the shopfronts wraps the entire lot.
@@ -155,125 +156,6 @@ struct Borough : Planner {
             cornice(x,z,top,w,d,v&2?Steam:0u);
             if(level<2&&top>baseHeight+.6f)cornice(x,z,baseHeight,w,d);
         }
-    }
-    void tower(Parcel lot,Rng& r){
-        float w=std::min(lot.w-1.7f,r.range(10.6f,20.1f));
-        float d=std::min(lot.d-1.7f,r.range(11.4f,19.6f));
-        V root={lot.x+r.range(-.25f,.25f)*(lot.w-w),lot.y,lot.z+r.range(-.25f,.25f)*(lot.d-d)};
-        float limit=std::clamp((40.f-fabsf(root.z)-.5f*d-2.f)*6.1f,11.f,124.f);
-        float high=std::min(r.range(24.3f,117.f),limit);
-        int style=r.pick(5);
-        bool plant=lot.kind==Kind::Workshop;
-        int tiers=style==4?4:r.integer(1,3);
-        for(int i=0;i<tiers;i++){
-            float h=(high-lot.y)/tiers;
-            if(h<2.f)break;
-            Kind kind=plant?Kind::Workshop:style==3?Kind::Store:Kind::Housing;
-            if(style==1){
-                float rad=.487f*std::min(w,d);
-                tube(root,root+Y*h,rad,Kind::Tank,plant?Intake:Plain);
-                if(!broad())tube(root+Y*(h-.53f),root+Y*(h-.13f),rad+.17f,Kind::Pipe,Steam);
-            }else{
-                unit(root,{w,h,d},kind,plant?Steam|Spine:Spine);
-                if(level<3){
-                    float shift=.5f*w-.87f;
-                    for(float side:{-1.f,1.f})
-                        unit(root+X*(shift*side)+Z*(d*.5f),{.87f,h,.95f},Kind::Support,style==3?Bay:Spine);
-                    cornice(root.x,root.z,root.y+h,w,d);
-                }
-            }
-            root+=Y*h;
-            w*=.842f;d*=.879f;
-        }
-        if(plant){
-            int count=style?2:1;
-            for(int i=0;i<count;i++){
-                V p=root+X*((i-.5f*(count-1))*w*.32f);
-                float h=r.range(6,31);
-                tube(p,p+Y*h,1.03f,Kind::Pipe,Steam);
-                if(level<2)tube(p+Y*(h-.64f),p+Y*h,1.14f,Kind::Pipe,Bay);
-            }
-        }else{
-            unit(root,{.59f*w,2.8f,.56f*d},Kind::Cabin);
-            if(r.chance(.54f))tube(root+Y*2.8f,root+Y*r.range(7,21),.169f,Kind::Pipe);
-        }
-    }
-
-    void blocks(){
-        // The housing strip and the heavy works share a market street and a
-        // different number of party walls in every block.
-        Rng plan{ch.key+302};
-        const float left=-40+avenueWidth(ch.id-CX)+1.94f;
-        const float right=40-avenueWidth(ch.id)-1.94f;
-        float front=-eave(ch.id,seed,-1),back=eave(ch.id,seed,1);
-        float centre=plan.range(-3.55f,4.43f);
-        float alley=plan.range(1.56f,3.41f);
-        float y=high(ch.id,seed);
-        bool lower=ch.id.x==0&&ch.id.z<=0&&ch.id.z>=-4;
-        int index=0;
-        for(int side:{-1,1}){
-            float l=side<0?left:centre+alley;
-            float r=side<0?centre-alley:right;
-            int n=plan.integer(2,4);
-            if(use==0)n=2;
-            if(use==3)n=3;
-            float gap=(use==6||use==1)?plan.range(2.57f,4.56f):.18f;
-            float last=front;
-            for(int j=0;j<n;j++){
-                ++index;
-                float edge=j==n-1?back:lerp(front,back,(j+1.f)/n)+plan.range(-2.f,2.f);
-                float a=last,b=edge;
-                last=edge+gap;
-                if(b-a<5.5f)continue;
-                float x0=l+plan.range(.12f,2.f),x1=r-plan.range(.12f,1.75f);
-                float h=y+plan.range(-3.37f,2.36f);
-                int pattern=plan.pick(16);
-                bool industrial=use==0||use==5||(side>0&&use==3);
-                bool tall=!lower&&plan.chance(industrial?.21f:.28f);
-                if(lower&&side<0&&ch.id.z==-3&&j==0)tall=true;
-                Kind style=industrial?Kind::Workshop:use==6?Kind::Store:Kind::Housing;
-                Parcel lot={(x0+x1)*.5f,(a+b)*.5f,x1-x0,b-a,h,style,pattern,X*(-side)};
-                mass(lot);
-                Rng trim{hash64(ch.key+index+707)};
-                if(tall)tower(lot,trim);
-                else roof(lot,trim);
-            }
-        }
-        ch.hub={centre,street+.14f,0};
-        ch.hasScout=inspected(ch.id,seed);
-    }
-    void roof(Parcel lot,Rng& detail){
-        auto [x,z,w,d,h,style,code,face]=lot;
-        float side=x<0?-1.f:1.f;
-        V q={x+side*(w*.28f),h,z};
-        bool vents=style==Kind::Workshop;
-        int type=detail.pick(6);
-        if(type==3||vents){
-            int n=std::max(1,int(d/6.58f));
-            for(int j=0;j<n;j++){
-                V center=q+Z*((j-.5f*(n-1))*5.62f);
-                float height=detail.range(2.11f,8.6f);
-                tube(center,center+Y*height,detail.range(1.38f,2.41f),Kind::Tank,vents?Intake:Plain);
-            }
-        }else{
-            unit(q,{std::min(w*.34f,6.32f),detail.range(2.91f,4.13f),std::min(6.82f,d*.66f)},Kind::Cabin,
-                type&1?Steam:Plain,face);
-        }
-        if(broad())return;
-        if(type==0||type==1){
-            unit({x,h,z-.25f*d},{w*.35f,1.04f,1.31f},Kind::Vent);
-            unit({x,h,z+.25f*d},{w*.35f,.84f,1.31f},Kind::Vent);
-        }else if(type==4){
-            V v={x,h,z};
-            unit(v,{3.1f,.66f,3.1f},Kind::Vent,Steam);
-            blower(v+Y*.66f,1.57f,13.3f);
-        }else{
-            unit({x+side*.7f,h,z+.16f*d},{1.43f,.81f,2.71f},Kind::Vent);
-            unit({x+side*.7f,h,z-.18f*d},{1.43f,.81f,2.71f},Kind::Vent);
-        }
-        V end={x-side*(w*.5f-.12f),h,z};
-        if(code&1)railing(end-Z*(d*.46f),end+Z*(d*.46f),.862f);
-        else unit(end,{.217f,.44f,d},Kind::Parapet);
     }
     void centre(){
         // The north post office, public baths and water plant surround a

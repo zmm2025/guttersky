@@ -466,16 +466,26 @@ struct Posture {
         l.root=chest+shoulders*(side*.193f)+y*(breath+run*.018f*lead);
         // Elbows lead. The hand peaks a fraction later near the cheek,
         // then opens its arc as the shoulder turns into the backswing.
-        float angle=-.253f+pump*(1.039f+.159f*r.pushOff);
+        const float breathCycle=sinf(2.633f*clock+side*.239f);
+        const float drive=r.pushOff;
+        const float sweep=1.015f+.183f*drive+.026f*breathCycle+.013f*side;
+        float angle=-.253f+pump*sweep;
         V upper=norm(f*sinf(angle)-y*cosf(angle)+x*side*(.107f+.102f*std::max(-pump,0.f)))*humerus;
         float lag=-cosf(r.stride+1.013f)*side;
-        float fold=angle+1.561f+lag*.345f+lead*.124f;
-        V lower=norm(f*sinf(fold)-y*cosf(fold)-x*side*(.092f+.281f*lead));
+        float fold=angle+1.523f+lag*.336f+lead*(.101f+.054f*drive);
+        float reversal=side*sinf(r.stride+1.013f);
+        float inward=.102f+lead*(.178f+.052f*drive+.043f*breathCycle)+.043f*reversal;
+        V lower=norm(f*sinf(fold)-y*cosf(fold)-x*side*inward);
         V hang=l.root+f*(.048f+.016f*side+breath)+x*side*(.062f+breath)-y*(.615f-.002f*side);
         l.end=lerp(hang,l.root+upper+lower*forearm,run);
-        l.aim(lerp(-y+f*.093f-x*side*.016f,lower+f*.072f-y*.063f,run),
-              x*side+f*(.21f-.268f*run)+y*(.146f*run));
-        l.open=lerp(.782f+breath*2.1f,.481f-.067f*lag,run);
+        // Relax the hand coming forward. The fingers trail the wrist as
+        // the elbow reverses, then tighten a little on the drive back.
+        V wrist=lower+f*(.061f+.062f*reversal)+x*side*(.164f+.041f*reversal);
+        V back=x*side+f*(.21f-.694f*run)+y*run*(.313f+.086f*reversal);
+        l.aim(lerp(-y+f*.093f-x*side*.016f,wrist,run),back);
+        float release=ease(1.28f,8.7f,r.speed())*(.5f+.5f*lag);
+        float loose=.728f+.161f*release+.031f*breathCycle-.177f*drive;
+        l.open=lerp(.814f+breath*2.1f,loose,run);
         V pole=-f*.91f+x*side*.32f-y*.45f;
         float press=0;
         float freeRun=ease(0,.963f,run)*(1-air);

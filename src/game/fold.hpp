@@ -85,7 +85,9 @@ struct Fold {
         Cell id=origin;
         id.x+=i64(floorf(p.x/span.x+.5f));
         // Tangent parcels meet on the bisector of adjacent foundation decks.
-        for(int i=0;i<8;i++){
+        // A sightline can cross more blocks than a physics step.
+        // Retain the early exit at the first containing survey plane.
+        for(int i=0;i<32;i++){
             V q=frame(origin,id).local(p);
             if(q.z>side(id,1,q.y)+.0002f){id.z++;continue;}
             if(q.z< -side(id,-1,q.y)-.0002f){id.z--;continue;}
