@@ -334,13 +334,13 @@ struct Interior {
                 tile(a,y+.016f,.114f,1.161f,.011f,SeaGlass);
             }
             for(float h:{.33f,2.883f})cut(a,h,.074f,1.281f,.032f,.044f,Cinder);
-            cut(a+.441f,1.42f,.139f,.121f,.39f,.064f,Suncloth);
+            cut(a+.441f,1.42f,.111f,.121f,.39f,.023f,Suncloth);
         }
         cut(0,3.43f,.058f,4.51f,.78f,.071f,Hibiscus);
         tile(0,3.414f,.098f,4.41f,.679f,Cinder);
         lettering(m,at(-1.383f,3.402f,.106f),x,y,.479f,"AIR",Lime);
         for(float d:{1.07f,1.51f,1.95f}){
-            V q=at(d,3.431f,.126f);
+            V q=at(d,3.431f,.111f);
             m.bar(q-x*.107f-y*.21f,q+x*.107f+y*.21f,.102f,.021f,Suncloth,1,z);
         }
     }

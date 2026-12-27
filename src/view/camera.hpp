@@ -61,8 +61,9 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
 inline Lens eyes(const Runner& r,float fov,float motion){
     float sway=sinf(r.stride)*r.runTime*.019f;
     float turn=sinf(pi*sat(r.roll/Runner::rollTime));
-    float bank=(-r.twist*.041f-r.lean*.151f-r.swing*r.grip.hand*.11f+r.compression*.052f+sway*.62f+(r.reach.high?0.f:r.vaultPose*r.reach.lead*.184f)+turn*r.kickOff*.356f)*motion;
-    V p=r.p+r.up*std::min(r.clearance-.075f,r.eye+(r.bob+r.recoil)*motion)+r.right()*(sway*motion-.052f*r.lean);
+    float brace=r.reach.high?r.reachArm*r.reach.lead*ease(.217f,.513f,r.reach.phase())*ease(.912f,.577f,r.reach.phase()):0;
+    float bank=(brace*.053f-r.twist*.041f-r.lean*.151f-r.swing*r.grip.hand*.11f+r.compression*.052f+sway*.62f+(r.reach.high?0.f:r.vaultPose*r.reach.lead*.184f)+turn*r.kickOff*.356f)*motion;
+    V p=r.p+r.up*std::min(r.clearance-.075f,r.eye+(r.bob+r.recoil)*motion)+r.right()*((sway-.016f*brace)*motion-.052f*r.lean);
     // Roll the eye forward about the base of the skull as the gaze lowers.
     // Keep it inside the horizontal radius used by the collision capsule.
     float down=ease(.35f,1.38f,-r.pitch);
@@ -71,10 +72,19 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     // The eye passes over the edge as the elbows straighten, ahead
     // of the belt. Keep free look independent of that forward weight.
     float set=r.reach.high?r.reachArm:0.f;
-    float press=r.reach.high?ease(.351f,.806f,r.reach.phase()):0.f;
-    if(set>0)p+=r.reach.dir*(set*lerp(-.148f,.136f,press)*(1.f-down));
+    float press=r.reach.high?ease(.348f,.681f,r.reach.phase()):0.f;
+    if(set>0){
+        // The brow crosses the sill ahead of the shoulders. Carrying the
+        // view back with the hips can put the sleeve inside the lens.
+        V out=norm(cross(r.reach.edge,r.up),-r.reach.dir);
+        float turn=ease(.967f,.718f,r.reach.phase());
+        p+=r.reach.dir*(set*lerp(-.104f,.391f,press)*(1.f-down)*turn);
+        V delta=p-r.reach.lip();
+        float keep=ease(.173f,.044f,dot(delta,r.up))*set*turn;
+        p+=out*std::max(0.f,.113f-dot(delta,out))*keep;
+    }
     p-=r.forward*(r.ascent*.107f*(1.f-down));
-    float tilt=(r.ascent*.341f+set*lerp(.381f,-.168f,ease(.139f,.494f,r.reach.phase())))*
+    float tilt=(r.ascent*.253f*(1-set)+set*lerp(.349f,-.252f,ease(.121f,.567f,r.reach.phase())))*
                ease(1.12f,.29f,fabsf(r.pitch));
     p+=r.right()*(turn*r.kickOff*.089f*motion);
     V dir=rotate(r.facing(),r.right(),(-turn*.183f+r.recoil*.135f-r.landing*.063f-r.pushOff*.041f-(r.reach.high?.019f:.063f)*r.vaultPose+tilt+(r.grip.overhead?.119f:0.f)*r.swing)*motion);
