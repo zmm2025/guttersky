@@ -171,6 +171,50 @@ int actual(Route route,bool flying=false){
     return c.result(names[route]);
 }
 
+// A sustained run can cross a second hand plant on a different part
+// of the stride. Include fast upward entries and both sides of a bank.
+int wallHands(){
+    int failed=0,checks=0,plants=0;
+    float snap=0,drift=0,tilt=0,clearance=1;
+    for(int side:{-1,1})for(float bank:{-.24f,0.f,.24f})for(float speed:{7.45f,9.9f,11.89f})
+    for(float rise:{-1.55f,0.f,4.07f})for(float distance:{.33f,.414f}){
+        Solid wall({side*(distance+.5f),1,0},{1,11,126},Basis{}.turn(Z,bank),Kind::Wall);
+        Scene lane(&wall,1);
+        Runner r;Events ev;PoseTrack track;
+        r.p={0,.2f,4};r.v=-Z*speed+Y*rise;r.grounded=false;r.coyote=0;
+        r.forward=r.torso=norm(-Z+X*(side*.25f));
+        r.jumpAge=r.airTime=.13f;
+        int hits=0;
+        for(int i=0;i<132;i++){
+            r.tick(lane,{},Input{.advance=1},ev,tick,Y);
+            track.advance(r,lane,tick*i);
+            if(!r.wall)continue;
+            auto& arm=track.now.arms[side>0];
+            auto& old=track.last.arms[side>0];
+            auto& pad=r.palms[side>0];
+            V forearm=norm(arm.end-arm.joint);
+            float angle=acosf(std::clamp(dot(arm.along,forearm),-1.f,1.f))/rad;
+            float step=acosf(std::clamp(dot(arm.along,old.along),-1.f,1.f))/rad;
+            V tip=arm.end+arm.along*.197f;
+            clearance=std::min(clearance,dot(tip-r.wallPoint,r.wallN));
+            if(i>1)snap=std::max(snap,step);
+            tilt=std::max(tilt,angle);
+            if(!std::isfinite(angle+step+len(tip)))failed++;
+            if(!pad.fixed||pad.weight<.999f)continue;
+            V palm=arm.end-arm.normal*Posture::palm+arm.along*.061f;
+            drift=std::max(drift,len(palm-pad.at));
+            if(dot(arm.normal,pad.normal)<.992f)failed++;
+            hits++;
+        }
+        if(hits<3)failed++;
+        plants+=hits;checks++;
+    }
+    if(snap>19.f||drift>.004f||tilt>81.f||clearance<.022f)failed++;
+    printf("Wall hands %d entries, %d loaded, hand %.1f wrist %.1f drift %.4f tip %.3f, %d invalid\n",
+           checks,plants,snap,tilt,drift,clearance,failed);
+    return failed!=0;
+}
+
 int inclined(int side,float angle,Basis b){
     Solid face({side*1.f,1,0},{1,8,120},Basis{}.turn(Z,angle),Kind::Wall);
     std::vector<Solid> lane{face.placed({{},b})};
@@ -524,7 +568,8 @@ int pillars(){
 // Sample both an oblique crossing and a straight one on each bank.
 // Start on different strides and continue through the first running step.
 int slideBanks(){
-    int cases=0,invalid=0;
+    int cases=0,invalid=0,left=0,right=0;
+    float flex=0,lateral=0;
     float glove=0,heel=0,knee=0;
     for(float slope:{0.f,.274f,-.236f,.466f})for(float turn:{0.f,.67f})for(int phase=0;phase<40;phase++){
         auto b=Basis{}.turn(X,-slope);
@@ -533,7 +578,8 @@ int slideBanks(){
         Runner r;Events e;PoseTrack track;
         r.p=Y*.003f;r.forward=rotate(-Z,Y,turn);
         r.v=norm(reject(r.forward,b.y))*11.9f;
-        for(int j=-31-phase;j<=106;j++){
+        bool push=false;
+        for(int j=-31-phase;j<=121;j++){
             V before=r.p;
             r.tick(scene,{},Input{.advance=1,.duck=j>=0&&j<73},e);
             track.advance(r,scene,j*tick);
@@ -544,24 +590,35 @@ int slideBanks(){
                 const auto& leg=pose.legs[i];
                 V d=leg.joint-track.last.legs[i].joint-(r.p-before);
                 knee=std::max(knee,len(d));
+                if(j>=73&&r.soles[i].fixed&&!push){
+                    if(i==(r.slideLead>0))invalid++;
+                    push=true;
+                }
                 if(j<26||j>=73)continue;
                 V sole=leg.end-leg.normal*Posture::sole;
                 float contact=dot(sole,b.y)+std::min(-.068f*dot(leg.along,b.y),.187f*dot(leg.along,b.y))
                               -.043f*fabsf(dot(cross(leg.along,leg.normal),b.y));
                 heel=std::max(heel,fabsf(contact));
-                if(i&&len(leg.end-leg.root)<.848f)invalid++;
+                if(i==(r.slideLead>0)&&len(leg.end-leg.root)<.848f)invalid++;
             }
             if(j>=26&&j<73){
-                const auto& arm=pose.arms[0];
+                const auto& arm=pose.arms[r.slideLead<0];
+                V forearm=norm(arm.end-arm.joint);
+                flex=std::max(flex,acosf(std::clamp(dot(forearm,arm.along),-1.f,1.f))/rad);
+                lateral=std::max(lateral,fabsf(dot(forearm,cross(arm.along,arm.normal))));
                 V pad=arm.end+arm.along*.061f-arm.normal*Posture::palm;
+                if(dot(pad+arm.along*.134f,b.y)<-.005f)invalid++;
                 glove=std::max(glove,fabsf(dot(pad,b.y)));
                 if(!r.slide||!r.grounded||fabsf(dot(pose.pelvis,b.y)-.18f)>.035f)invalid++;
             }
         }
+        if(!push||r.skid>.001f||!r.grounded)invalid++;
+        if(r.slideLead<0)left++;else right++;
         cases++;
     }
-    printf("Slide %d starts, glove %.3f heel %.3f knee %.3f, %d invalid\n",cases,glove,heel,knee,invalid);
-    return invalid||glove>.016f||heel>.015f||knee>.18f;
+    printf("Slide %d starts (%d left, %d right), glove %.3f heel %.3f knee %.3f wrist %.1f, %d invalid\n",
+           cases,left,right,glove,heel,knee,flex,invalid);
+    return invalid||!left||!right||glove>.016f||heel>.015f||knee>.18f||flex>71.f||lateral>.4f;
 }
 
 int counters(){
@@ -625,6 +682,65 @@ int counters(){
     return total<32||passed!=total;
 }
 
+// Vary the jump phase as well as the angle. A good pose on either
+// side of a catch can hide a hinge flipping in a single tick.
+int transfers(){
+    int caught=0,errors=0;
+    float turn=0,glove=0,gap=0,head=0;
+    auto angle=[](V a,V b){return acosf(std::clamp(dot(norm(a),norm(b)),-1.f,1.f))/rad;};
+    for(float height:{1.61f,2.2f,2.82f,3.2f,3.44f,4.1f,4.8f}){
+        Solid scene[]={{{0,-1,0},{30,2,60}},{{0,height*.5f,-6},{24,height,12},Basis{},Kind::Wall}};
+        for(int jump=23;jump<=59;jump+=2)for(int bank:{-3,-1,0,1,3}){
+            Runner r;Events ev;PoseTrack track;
+            r.p={0,.001f,7.5f};r.forward=norm(V{.094f*bank,0,-1});r.v=r.forward*11.9f;
+            auto prior=eyes(r,74,1);
+            int exit=-1;
+            bool climbing=false;
+            for(int j=0;j<225;j++){
+                r.tick(scene,{},Input{.advance=1,.jump=j==jump,.jumpDown=j>=jump},ev);
+                track.advance(r,scene,j*tick);
+                auto lens=eyes(r,74,1);
+                if(!climbing&&r.reach.high&&r.reach.left>0){caught++;climbing=true;}
+                if(!climbing){prior=lens;continue;}
+                auto& edge=r.reach;
+                if(edge.left<=0&&exit<0){
+                    exit=j;
+                    if(!r.grounded||fabsf(r.p.y-height)>.012f)errors++;
+                }
+                if(exit>=0&&j-exit>=20)break;
+                head=std::max(head,angle(prior.dir,lens.dir));
+                prior=lens;
+                for(int i=0;i<2;i++){
+                    auto& pose=track.now;auto& before=track.last;
+                    auto check=[&](const auto& limb,const auto& last){
+                        turn=std::max({turn,angle(limb.joint-limb.root,last.joint-last.root),
+                                           angle(limb.end-limb.joint,last.end-last.joint)});
+                    };
+                    const auto& arm=pose.arms[i];
+                    const auto& leg=pose.legs[i];
+                    check(arm,before.arms[i]);check(leg,before.legs[i]);
+                    if(exit>=0)continue;
+                    glove=std::max(glove,angle(arm.along,before.arms[i].along));
+                    auto space=[&](V p){
+                        return std::max(dot(p-edge.lip(),edge.out()),dot(p-edge.lip(),edge.normal));
+                    };
+                    if(space(leg.joint)<.085f||space(arm.joint)<.064f||
+                       space(leg.end-leg.normal*Posture::sole+leg.along*.184f)<.003f)errors++;
+                    if(edge.phase()>.25f&&edge.phase()<.45f){
+                        auto palm=arm.end-arm.normal*Posture::palm+arm.along*.061f;
+                        if(!r.palms[i].fixed)errors++;
+                        gap=std::max(gap,len(palm-r.palms[i].at));
+                    }
+                }
+            }
+            if(climbing&&exit<0)errors++;
+        }
+    }
+    printf("Wall transfers %d, bone %.1f glove %.1f head %.1f deg/tick, slip %.4f, %d invalid\n",
+           caught,turn,glove,head,gap,errors);
+    return caught<500||turn>27.f||glove>21.f||head>3.3f||gap>.018f||errors;
+}
+
 int movingLip(){
     Runner r;Events e;Check c;
     r.p={0,0,.45f};r.v=-Z*9.f;
@@ -656,7 +772,7 @@ int movingLip(){
 }
 }
 int main(){
-    int failed=slideBanks()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
+    int failed=wallHands()+transfers()+slideBanks()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
         failed+=inclined(s,angle,Basis{}.turn(Y,s*.3f).turn(X,1.237f*s));

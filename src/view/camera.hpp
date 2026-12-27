@@ -49,7 +49,7 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
     for(auto member:{&Runner::eye,&Runner::h,&Runner::bob,&Runner::twist,&Runner::turnLean,
             &Runner::lean,&Runner::recoil,&Runner::landing,&Runner::reachArm,&Runner::compression,
             &Runner::airPose,&Runner::vaultPose,&Runner::fovSpeed,&Runner::runTime,&Runner::swing,&Runner::ascent,&Runner::clearance,
-            &Runner::skid,&Runner::seated,&Runner::stepping,&Runner::pushOff,&Runner::landingSoon})
+            &Runner::skid,&Runner::slideDepth,&Runner::seated,&Runner::stepping,&Runner::pushOff,&Runner::landingSoon,&Runner::wallSoon})
         r.*member=lerp(prev.*member,next.*member,f);
     if(len2(prev.up-next.up)>1.e-12f){
         r.up=norm(lerp(prev.up,next.up,f),next.up);
@@ -72,8 +72,11 @@ inline Lens eyes(const Runner& r,float fov,float motion){
         float seat=smooth(r.skid);
         V along=norm(reject(r.v,r.up),r.forward);
         p-=along*(.129f*seat*(1.f-down));
-        p-=r.right()*(.052f*seat);
-        bank+=r.skid*.053f*motion;
+        p-=r.right()*(.052f*seat*r.slideLead);
+        float drive=r.slideDrive();
+        p+=along*(drive*(.291f-.072f*down));
+        p-=r.up*(drive*.102f);
+        bank+=(r.skid*.053f-drive*.035f)*motion*r.slideLead;
     }
     float vault=0;
     if(!r.reach.high&&r.reachArm>.001f){
@@ -97,15 +100,19 @@ inline Lens eyes(const Runner& r,float fov,float motion){
         p+=r.right()*(-.066f*r.reach.lead*vault);
         p+=r.reach.dir*((.111f-.082f*down)*vault*ease(.395f,-.287f,gap));
     }
-    float set=r.reach.high?r.reachArm:0.f;
-    float press=r.reach.high?ease(.348f,.681f,r.reach.phase()):0.f;
+    float set=r.reach.high?r.reachArm*ease(.0f,.163f,r.reach.phase()):0.f;
+    float press=r.reach.high?ease(.363f,.715f,r.reach.phase()):0.f;
     if(set>0){
         // The brow crosses the sill ahead of the shoulders. Carrying the
         // view back with the hips can put the sleeve inside the lens.
         V out=norm(cross(r.reach.edge,r.up),-r.reach.dir);
+        p+=r.reach.transfer(r.p,r.up)-r.p;
         float turn=ease(.967f,.718f,r.reach.phase());
-        p+=r.reach.dir*(set*lerp(-.092f,.358f,press)*(1.f-down)*turn);
-        p+=out*(.108f*set*ease(.603f,.354f,r.reach.phase()));
+        p+=r.reach.dir*(set*lerp(-.039f,.357f,press)*(1.f-down)*turn);
+        p+=out*(.086f*set*ease(.592f,.354f,r.reach.phase()));
+        float lead=ease(.294f,.531f,r.reach.phase())*ease(.897f,.756f,r.reach.phase())*set;
+        float offset=r.reach.chestGap()-.137f-dot(p-r.reach.lip(),r.reach.out());
+        p+=out*(offset*lead*ease(.605f,.164f,down));
         V delta=p-r.reach.lip();
         float keep=ease(.173f,.044f,dot(delta,r.up))*set*turn;
         p+=out*std::max(0.f,.113f-dot(delta,out))*keep;
@@ -114,7 +121,7 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     // With the eyes already level with the lip a second upward nod
     // loses both gloves. A high catch still leads with the eyes.
     float catchAngle=lerp(.034f,.421f,ease(1.48f,2.066f,r.reach.rise));
-    float tilt=(r.ascent*.194f*(1-set)+set*lerp(catchAngle,-.428f,ease(.217f,.582f,r.reach.phase()))*ease(1.111f,.704f,r.reach.phase()))*
+    float tilt=(r.ascent*.329f*(1-set)+set*lerp(catchAngle,-.428f,ease(.217f,.582f,r.reach.phase()))*ease(1.111f,.704f,r.reach.phase()))*
                ease(1.12f,.29f,fabsf(r.pitch));
     if(vault>0){
         float gap=dot(r.reach.hand-r.p,r.reach.dir);
@@ -125,7 +132,7 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     // Nod about the player's right axis, even at the pitch limits. Projecting
     // gravity into the image flips both axes as a nod passes through vertical.
     V right=r.right();
-    float nod=-turn*.183f+r.recoil*.135f-r.landing*.063f-r.pushOff*.066f
+    float nod=-r.slideDrive()*.068f-turn*.183f+r.recoil*.135f-r.landing*.063f-r.pushOff*.066f
               -(r.reach.high?.019f:.063f)*r.vaultPose+tilt+(r.grip.overhead?.119f:0.f)*r.swing;
     float angle=nod*motion*ease(1.546f,1.149f,nod<0?-r.pitch:r.pitch);
     V dir=rotate(r.facing(),right,angle);

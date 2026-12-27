@@ -45,6 +45,20 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
     float goal=std::clamp(signedYaw(gait),-.76f,.76f)*ease(-.64f,.12f,dot(forward,gait))*ease(1,6,pace);
     float old=len2(torso)>.9f?signedYaw(torso):0.f;
     torso=rotate(forward,up,std::clamp(damp(old,goal,15.f,dt),-.86f,.86f));
+    // Let a runner gather both arms while still a step away. A tall
+    // wall needs a higher catch than a rail or a door frame.
+    float reachFor=0;
+    if(pushing&&pace>3.26f&&!wall&&!slide&&!grip.active&&!scramble.active&&reach.left<=0&&
+       (!grounded||held>0||buffer>0)&&dot(direction,forward)>.79f){
+        float ahead=.77f+.247f*pace;
+        auto high=ray(p+up*1.027f,direction,ahead,scene);
+        if(high&&dot(high.normal,direction)<-.757f&&fabsf(dot(high.normal,up))<.29f&&
+           high.hit->kind!=Kind::Gate&&high.hit->kind!=Kind::Rail)
+            reachFor=ease(.248f,.086f,(high.t-.778f)/pace);
+    }
+    if(scramble.active)reachFor=1;
+    if(reach.left>0&&reach.high)reachFor=ease(.223f,.04f,reach.phase());
+    wallSoon=damp(wallSoon,reachFor,reachFor>wallSoon?32.f:18.f,dt);
     float contact=0;
     if(!grounded&&!wall&&!scramble.active&&!grip.active&&reach.left<=0){
         float drop=std::max(0.f,-dot(v,up));
@@ -98,7 +112,7 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
                 pad.weight=0;
             }
         };
-        bool landed=grounded&&!slide&&skid<.466f&&roll<=0&&pace>.85f&&phase<stridePath.stance;
+        bool landed=grounded&&!slide&&skid<=heelCatch&&roll<=0&&pace>.85f&&phase<stridePath.stance;
         if(wall){
             V upWall=norm(reject(up,wallN),up);
             V along=norm(cross(upWall,wallN))*sign(dot(cross(upWall,wallN),v));
@@ -110,9 +124,8 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
             V stance=mid+upWall*(side==wallSide?.404f:.297f)+speed*(.46f*duration-seconds);
             brace(foot,stance,wallN,along+upWall*.19f,Support::Wall,seconds<duration,1.12f);
             if(side==wallSide){
-                float time=fmodf(wallTime,.268f);
-                V touch=mid+upWall*1.334f+along*.406f-speed*time;
-                brace(hand,touch,wallN,along+upWall*.57f,Support::Wall,time<.553f/distance,.88f);
+                WallStroke stroke(*this);
+                brace(hand,stroke.reach(*this),wallN,stroke.fingers(),Support::Wall,stroke.time<stroke.span,.88f);
             }else hand.fixed=false;
         }else if(scramble.active){
             V n=scramble.out;
