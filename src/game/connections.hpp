@@ -143,6 +143,7 @@ struct Crossing {
 
 inline void Fabric::link(Cell target){
     Cell id=ch.id;
+    if(Drydock::inside(target))return;
     if(home&&target==-CZ)return;
     auto cradle=Cradle::foundation(id,seed);
     auto nextCradle=Cradle::foundation(target,seed);

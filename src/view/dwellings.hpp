@@ -67,7 +67,7 @@ struct Dwelling:Interior {
     void sign(){
         constexpr const char* trade[]={"KITES","SILK","TAILORS","FRAMES","BAMBOO","CHAI",
             "PAPER","STRING","PIGMENT","TOOLS","BREAD","MELONS","SALT","FINCH","LIMES","PRINTS",
-            "SIPHON","WEIGH HOUSE","COLD BATHS"};
+            "SIPHON","WEIGH HOUSE","COLD BATHS","CASKS","OILSKINS","BARGES","TALLOW","SAILS","COPPER","ANCHORS","TEA"};
         auto title=trade[imod(int(site.dims.y),int(std::size(trade)))];
         auto ink=dye(int(site.dims.z));
         cut(0,h*.5f,.086f,w,h,.172f,ink);
@@ -180,12 +180,90 @@ struct Dwelling:Interior {
             m.band(at(w*k,.535f,1.397f),x,y,.133f,.067f,Suncloth,8);
         }
     }
+    void loft(){
+        int rows=int(site.dims.y),hue=int(site.dims.z);
+        float span=w*.721f;
+        float bay=h/float(rows);
+        for(int j=0;j<rows;j++){
+            float step=j*bay,base=step+bay*.197f;
+            float top=step+bay*.902f;
+            float radius=span*.5f,centre=top-.556f*radius;
+            bool work=imod(j+hue,5)==0;
+            bool lit=imod(j*11+hue,7)==1||imod(j+hue*5,5)==1;
+            float glow=rng.range(.57f,1.08f);
+            Ink pane=lit?(j%3?Sandstone:Opal):Mullion;
+            tile(0,(base+centre)*.5f,.033f,span,centre-base,pane,glow);
+            if(work){
+                cut(0,(base+centre)*.5f,.09f,span*.961f,centre-base,.122f,Plank);
+                if(!lod)for(float t:{1.f,-1.f}){
+                    V a=at(t*span*.423f,base+.096f,.178f);
+                    V q=at(t*span*.018f,centre-.174f,.178f);
+                    m.bar(a,q,.105f,.146f,Bronze);
+                }
+            }
+            for(float k:{1.f,-1.f}){
+                cut(k*radius,(base+centre)*.5f,.193f,.253f,centre-base,.393f,Plaster);
+                if(!lod)cut(k*radius*.472f,(base+centre)*.5f,.112f,.068f,centre-base,.058f,work?Bronze:Fir);
+            }
+            cut(0,(base+centre)*.5f,.162f,.114f,centre-base,.094f,Cinder);
+            cut(0,base-.072f,.263f,span+.367f,.204f,.542f,Zinc);
+            cut(0,centre-.071f,.164f,span,.154f,.279f,Fir);
+            auto point=[&](int i,float side,float depth){
+                float a=i*pi/10.f;
+                return at(side*radius*cosf(a),centre+radius*.556f*side*sinf(a),depth);
+            };
+            for(int i=0;i<10;i++){
+                V u=point(i,1,.042f),v=point(i+1,1,.042f);
+                m.tri(at(0,centre,.042f),u,v,Batch::mat(pane));
+                m.quad(point(i,1,.292f),point(i,1.141f,.292f),point(i+1,1.141f,.292f),
+                       point(i+1,1,.292f),i%2?Plaster:Zinc);
+                if(lod)continue;
+                m.quad(u,point(i,1,.292f),point(i+1,1,.292f),v,Plaster);
+                if(i&&i%2==1)m.bar(at(0,centre,.077f),point(i,1,.077f),.083f,.078f,Fir);
+            }
+        }
+    }
+    void registry(){
+        int i=int(site.dims.y);
+        if(i>=8){
+            // Brass rim, wooden grips, hub and dial markings.
+            bool helm=i==9;
+            if(!helm){
+                m.pipe(p-z*.02f,p+z*.035f,h,h,Plaster,24);
+                m.band(p+z*.04f,x,y,h*.911f,h*.209f,Vermilion,20,.54f,1.79f);
+                m.bar(p+z*.073f,p+(x*.501f+y*.56f)*h+z*.073f,h*.065f,h*.057f,Carbon);
+            }
+            int count=helm?10:20;
+            for(int j=0;j<count;++j){
+                V n=x*cosf(j*tau/count)+y*sinf(j*tau/count);
+                if(helm){
+                    m.pipe(p+n*.086f,p+n*h*.8f,.034f,.044f,Plank,6);
+                    m.pipe(p+n*h*.79f,p+n*h*.988f,.041f,.046f,Bronze,6);
+                    m.pipe(p+n*h*.98f,p+n*h*1.078f,.057f,.043f,Plank,6);
+                }else m.bar(p+n*h*.749f+z*.066f,p+n*h*.89f+z*.066f,.018f,.016f,Cinder);
+            }
+            m.band(p+z*.085f,x,y,h*(helm?.867f:.999f),h*.068f,Bronze,32);
+            m.band(p+z*.086f,x,y,h*(helm?.792f:.694f),h*.031f,Cinder,32);
+            m.pipe(p-z*.022f,p+z*.125f,h*.175f,h*.114f,Bronze,12);
+            return;
+        }
+        const char* labels[]={"EIDER","DOCK  03","SALT  LINE","CHANDLERS","NORTH  BATHS","ROPE  WALK","FERRY","SCALES"};
+        const char* name=labels[i];
+        float span=.842f*h*std::strlen(name);
+        lettering(m,p+z*.077f,x,y,h,name,i==1?Opal:Lime);
+        if(i==0){
+            for(float k:{-1.f,1.f})for(int j=0;j<3;j++)
+                tile(k*(span*.5f+h*.544f),h*(.15f-j*.13f),.085f,h*(.67f-j*.161f),h*.077f,Suncloth);
+        }
+    }
     void decorate(){
         switch(site.type){
             case Monument::Kite:kite();break;
             case Monument::Tenement:rooms();break;
             case Monument::Chase:sign();break;
             case Monument::Counter:workshop();break;
+            case Monument::Registry:registry();break;
+            case Monument::Loft:loft();break;
             default:break;
         }
     }

@@ -13,6 +13,8 @@
 #include "lantern.hpp"
 #include "kitecourt.hpp"
 #include "quarters.hpp"
+#include "chandlers.hpp"
+#include "coopers.hpp"
 #include "cableworks.hpp"
 namespace gs {
 
@@ -71,7 +73,7 @@ struct Land {
             }
         };
         Land out;
-        out.empty=Catchment::cut(c,seed);
+        out.empty=!Drydock::inside(c)&&Catchment::cut(c,seed);
         out.place=pick();out.model=r.pick(13);
         float x=r.range(-9.3f,9.3f);
         float z=r.range(-8.7f,7.2f);
@@ -600,7 +602,7 @@ struct Fabric : Borough {
     }
 
     bool neighborhood()const{
-        if(land.empty||Siphon::terminal(ch.id-CX)||home||yard(ch.id,seed)||wharf||ch.id==CX||ch.id==CX-CZ)return false;
+        if(land.empty||Drydock::inside(ch.id)||Siphon::terminal(ch.id-CX)||home||yard(ch.id,seed)||wharf||ch.id==CX||ch.id==CX-CZ)return false;
         if(land.place==Place::Street)return true;
         return land.place==Place::Habitats&&!stackService(ch.id,land)&&
             (ch.key%5<3||ch.id==Cell{2,0,-4});
@@ -609,6 +611,11 @@ struct Fabric : Borough {
     void undercity();
     void bank();
     Chunk make(bool connect=true){
+        if(Drydock::inside(ch.id)){
+            if(ch.id.x==1)Coopers{*this}.build();
+            else Chandlers{*this}.build();
+            return std::move(ch);
+        }
         if(Siphon::crossing(ch.id)){
             Ropeway{{*this}}.make();
             CableWorks shops{*this};
@@ -689,7 +696,10 @@ struct Fabric : Borough {
             }
             if(!broad())access();
         }else{
-            if(ch.id==Cell{-1,0,2}||(land.place==Place::Habitats&&
+            // Carry the apron across the folded street at the canal.
+            // The edge of the substation is otherwise an open corner
+            // between two streets that meet at a single point.
+            if(ch.id==Cell{-1,0,2}||Drydock::inside(ch.id-CZ)||(land.place==Place::Habitats&&
                !Land::thoroughfare(ch.id.x)&&!Land::thoroughfare(ch.id.x-1)&&
                (Catchment::activity(ch.id,seed)>.468f||std::abs(ch.id.z)<=4)))
                 carriageway(true);

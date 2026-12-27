@@ -456,7 +456,43 @@ struct Architecture {
             }
         }
     }
+    // A cooper's cask is solid right out to its binding hoops. Taper
+    // the ends of the staves and keep the head at the exact contact height.
+    void cask(const Solid& s){
+        auto [x,y,f]=s.b;
+        float r=s.r.x,h=s.r.z;
+        int n=lod>1?8:lod?12:18;
+        V head=s.c+f*h,heel=s.c-f*h;
+        V d=x;
+        for(int i=1;i<=n;i++){
+            V a=d;
+            d=rotate(x,f,tau*i/n);
+            float tone=.92f+.056f*((i*3+s.key)%4);
+            Ink tint=i%5==0?Fir:Plank;
+            V l=s.c-f*h*.614f,u=s.c+f*h*.614f;
+            m.quad(heel+a*r*.902f,heel+d*r*.902f,l+d*r*.973f,l+a*r*.973f,tint,tone);
+            m.quad(l+a*r*.973f,l+d*r*.973f,u+d*r*.973f,u+a*r*.973f,tint,tone);
+            m.quad(u+a*r*.973f,u+d*r*.973f,head+d*r*.902f,head+a*r*.902f,tint,tone);
+            m.tri(head,head+a*r*.902f,head+d*r*.902f,Batch::mat(Plank));
+            m.tri(heel,heel+d*r*.902f,heel+a*r*.902f,Batch::mat(Fir));
+        }
+        if(lod>=2)return;
+        for(float k:{-1.f,1.f}){
+            V cap=s.c+f*(k*h);
+            V hoop=s.c+f*(h*k*.538f);
+            m.pipe(hoop-f*(h*.084f),hoop+f*(h*.084f),r,r,s.key?Bronze:Deep,n);
+            m.pipe(cap-f*(h*k*.119f),cap-f*(h*k*.019f),r*.96f,r*.926f,Steel,n);
+            if(!lod){
+                V plane=cap+f*(k*.009f);
+                m.band(plane,x*k,y,r*.794f,r*.031f,Carbon,n);
+                m.band(plane,x*k,y,r*.387f,r*.093f,s.key?Chalk:Vermilion,n);
+                V plug=plane+y*r*.591f;
+                m.pipe(plug,plug+f*(k*.031f),r*.102f,r*.102f,Fir,8);
+            }
+        }
+    }
     void round(const Solid& s){
+        if(s.kind==Kind::Cask){cask(s);return;}
         if((s.key&Intake)&&s.kind==Kind::Power)return;
         float r=s.r.x,b=s.r.z;
         bool tank=s.kind==Kind::Tank,fan=s.key&Lift;

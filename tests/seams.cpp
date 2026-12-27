@@ -200,6 +200,14 @@ int main(){
     for(int i:{0,1,2,3}){
         errors+=inspect({{-1,0,3},{0,0,3},{-1,0,4},{0,0,4}},i,(i+1)%4);
         errors+=inspect({{-4,0,3},{-3,0,3},{-4,0,4},{-3,0,4}},i,(i+1)%4);
+        // Deck and roof continue into the lock, cooperage and chandlery.
+        int next=(i+1)%4;
+        errors+=inspect({{3,0,2},{2,0,2},{4,0,2},{3,0,1}},i,next);
+        errors+=inspect({{1,0,2},{0,0,2},{1,0,3},{2,0,2}},i,next);
+        errors+=inspect({{3,0,3},{2,0,3},{4,0,3},{3,0,2}},i,next);
+        errors+=inspect({{2,0,3},{1,0,3},{2,0,2},{2,0,4}},i,next);
+        errors+=inspect({{4,0,3},{4,0,2},{5,0,3},{4,0,4}},i,next);
+        errors+=inspect({{4,0,4},{3,0,4},{4,0,3},{4,0,5}},i,next);
     }
     errors+=inspect({Cell{},-CX},0,1);
     errors+=inspect({-CX,-CX-CX},1,2);
