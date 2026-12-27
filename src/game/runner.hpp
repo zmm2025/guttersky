@@ -82,7 +82,7 @@ struct Reach {
         return press[handIndex]*f+up*(.042f*4.f*f*(1.f-f));
     }
     float phase()const{return sat(1.f-left/duration);}
-    V lip()const{return hand-dir*inset;}
+    V lip()const{return hand+(high?out():-dir)*inset;}
     // Height of the hips relative to the sill. The incoming rise dies in
     // the catch, then the planted shoe and the arms take over together.
     float hips(float t)const{
@@ -297,11 +297,22 @@ struct Runner {
         float maxRise=(request?2.45f:1.31f);
         bool bar=face.hit->kind==Kind::Rail;
         V nose=p+dir*(face.t+(bar?.046f:.12f));
-        auto top=ray(nose+up*(maxRise+.12f),-up,maxRise+.05f,scene);
+        // On a bank the gravity line through the shin can miss a narrow
+        // coping or pass far behind it. Follow the plane of the wall up
+        // from the actual point of contact to find the lip.
+        V climb=up;
+        if(scramble.active&&!bar){
+            climb=norm(reject(up,face.normal),up);
+            nose=face.point-climb*dot(face.point-p,climb)-face.normal*.12f;
+        }
+        auto top=ray(nose+climb*(maxRise+.12f),-climb,maxRise+.05f,scene);
         if(bar&&(!top||top.hit->kind!=Kind::Rail))return false;
         if(!top||dot(top.normal,up)<.77f)return false;
         float rise=dot(top.point-p,up);
         if(rise<.298f||rise>maxRise)return false;
+        // Meet a low edge as it comes to shoulder height. At speed the
+        // legs can otherwise pass the lip before the hands even engage.
+        if(scramble.active&&dot(v,climb)>6.28f&&rise>1.688f)return false;
         // An automatic plant should carry a stride across an obstacle,
         // never send a runner over a guard rail into a shaft. Check the
         // far step and the run-out in the direction of the approach.
@@ -318,6 +329,14 @@ struct Runner {
            dot(top.point-p,floorN)<.236f*dot(floorN,up))return false;
         bool high=rise>1.29f||scramble.active||(!grounded&&rise>.59f&&face.t<1.17f);
         if(high&&face.t>1.38f)return false;
+        // A tilted downward probe can hit anywhere on the cap. The
+        // actual crease is the intersection of the two measured planes.
+        if(high&&!bar&&face.hit==top.hit&&face.hit->form==Solid::Form::Box){
+            V out=norm(reject(face.normal,top.normal),-dir);
+            float inset=std::min(.12f,dot(abs3(face.hit->b.local(out)),face.hit->r));
+            top.point+=out*(dot(face.point-top.point,out)-inset);
+            rise=dot(top.point-p,up);
+        }
         float pace=speed();
         // A close catch trades speed for height. A running step over a low
         // obstacle carries the approach right through the hand plant.
@@ -336,19 +355,24 @@ struct Runner {
         timeUp+=ease(1.29f,2.42f,rise)*(.151f+.089f*ease(5.4f,-.5f,dot(v,up)));
         float seconds=high?timeUp:std::clamp((face.t+.80f)/carry,.141f,.44f);
         float over=high?std::clamp(carry*seconds*.181f-.014f,.4f,1.215f):.68f;
-        V target=top.point+up*.055f+dir*over;
+        // Carry the shoe along the actual support plane. At a fold,
+        // moving in the gravity horizon can bury the toe in the roof.
+        V across=dir-up*(dot(dir,top.normal)/dot(up,top.normal));
+        V target=top.point+up*.055f+across*over;
         if(!clear(target,up,crouched+.12f,radius,scene)){
             if(!high)return false;
-            target=top.point+up*.055f+dir*.38f;
+            target=top.point+up*.055f+across*.38f;
             if(!clear(target,up,crouched+.12f,radius,scene))return false;
         }
-        if(!clear(p+up*(rise+.055f),up,crouched+.12f,radius,scene))return false;
+        if(!clear(p+climb*(dot(top.point-p,climb)+.055f),up,crouched+.12f,radius,scene))return false;
         reach={seconds,seconds,rise,carry,p,target,top.point,dir,high};
         reach.coping=top.hit->kind;reach.topTread=footing(*top.hit);
         reach.inset=bar?.046f:.12f;
         reach.lead=dot(right(),dir)<-.043f?1.f:-1.f;
         reach.edge=norm(cross(top.normal,face.normal),right());
         reach.normal=top.normal;
+        if(high&&!bar&&face.hit==top.hit&&face.hit->form==Solid::Form::Box)
+            reach.inset=dot(face.point-top.point,reach.out());
         if(!high){
             // The normal points out of the near face. Measure to the
             // far face in that direction, even on a skew approach.
@@ -361,7 +385,7 @@ struct Runner {
             // On a wall the heel of the palm belongs at the coping.
             // Farther in, a low elbow would pass through the parapet.
             V at=reach.hand+reach.edge*(i?.22f:-.22f);
-            if(high&&!bar)at-=dir*.099f;
+            if(high&&!bar)at+=reach.out()*std::max(0.f,reach.inset-.021f);
             auto hold=ray(at+reach.normal*.136f,-reach.normal,.244f,scene);
             // Close the grip on a post narrower than the shoulders.
             // Keep the near edge available to the fingertips on tall sills.
@@ -534,9 +558,17 @@ struct Runner {
             if(scramble.used||wall||wallGrace>0||input.advance<.48f||input.duck||
                jumpAge>.465f||boost>0||speed()<5.6f||dot(v,up)<-1.4f)return false;
             V run=norm(reject(v,up));
-            auto face=ray(p+up*.83f,run,radius+.22f,scene);
+            // When gravity leans into a wall the shoulder can touch
+            // before the waist. Test the incoming stride before impact
+            // removes its normal velocity.
+            float sweep=std::min(.139f,dt*speed());
+            auto face=ray(p+up*.83f,run,radius+.22f+sweep,scene);
             if(!face||face.hit->kind==Kind::Carrier||face.hit->kind==Kind::Rail||
                dot(face.normal,run)>-.833f||dot(face.normal,forward)>-.789f||fabsf(dot(face.normal,up))>.21f)return false;
+            if(face.t>radius+.22f){
+                float lean=std::max(0.f,-dot(face.normal,up))*(height-radius-.83f);
+                if(face.t*(-dot(face.normal,run))>radius+lean+sweep+.028f)return false;
+            }
             // A shoulder-high lip should be vaulted from this jump. Only
             // place the second foot on a wall that continues overhead.
             auto high=ray(p+up*1.97f,run,radius+.47f,scene);
@@ -562,7 +594,7 @@ struct Runner {
             launch(8.81f,ev,Cue::Kick);
             return false;
         }
-        if(rate<5.65f&&input.advance>.1f&&startReach(-out,scene,true,ev)){
+        if((s.age>.073f||rate<6.28f)&&input.advance>.1f&&startReach(-out,scene,true,ev)){
             doReach(scene,dt,ev,input);
             return true;
         }
@@ -760,7 +792,13 @@ struct Runner {
                 passedGate=false;underFor=0;
                 ev.emit(Cue::Skid,1,0,groundKind,tread);recoilV=-.55f;
             }
-            if(!input.duck||pace<3.f)slide=false;
+            if(slide&&(!input.duck||pace<3.f)){
+                // Start the first running stride on the folded leg.
+                // The old phase can put the long leg behind the hip
+                // before either shoe has come back under the body.
+                if(skid>.46f)stride=pi*(1.f-cadence()*(skid-.44f)/5.27f);
+                slide=false;
+            }
             if(roll>0){
                 V heading=norm(horiz,forward);
                 horiz=norm(heading+reject(wish,heading)*(3.25f*dt),heading)*std::max(0.f,pace-1.2f*dt);
@@ -1050,7 +1088,9 @@ struct Runner {
         // yields, then decays through the supporting step.
         landing=damp(landing,strike>.118f?impact:0.f,strike>.118f?30.f:12.f,dt);
         bool low=slide&&!seat.active;
-        skid=damp(skid,low?1.f:0.f,low?22.f:16.f,dt);
+        // The collision height responds immediately to a lintel. The
+        // seat takes a stride to descend and the hips lead the recovery.
+        skid=approach(skid,low?1.f:0.f,dt*(low?5.87f:grounded?5.27f:9.26f));
         float target=seat.active?ease(0,seat.duration*.87f,seat.age):0;
         seated=damp(seated,target,seat.active?36.f:15.f,dt);
         compression=damp(compression,sat((height-h)/(height-crouched)),18,dt);

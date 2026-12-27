@@ -26,7 +26,7 @@ struct Request {
     double clock=-1;
     u32 aboard=0;
 };
-enum class Move:u8 { Walk,Jump,Vault,Mantle,Drop,Lift,Wind,Ride,Slide };
+enum class Move:u8 { Walk,Jump,Vault,Mantle,Drop,Lift,Wind,Ride,Slide,Ascent };
 struct Step {
     V p{},up{};
     Move move=Move::Walk; // action on the way to this point

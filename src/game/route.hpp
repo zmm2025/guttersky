@@ -311,6 +311,57 @@ struct Plot {
         for(auto& s:road.course.steps)append(s);
         return true;
     }
+    // A wall step needs a run perpendicular to the face. A shortest
+    // path on the pavement tends to meet the last foothold sideways.
+    bool wallStep(V start,Pin pin,int budget){
+        if(pin.ticket||pin.owner.y||budget<560||atlas.stopped())return false;
+        auto frame=Fold::frame(atlas.origin,pin.owner);
+        V goal=frame.local(pin.p);
+        if(fabsf(goal.y-(Borough::street+PublicStair::rise))>.212f)return false;
+        auto& shelter=atlas.page(pin.owner).entrance.cover;
+        V n=shelter.out,side=cross(Y,n),d=goal-shelter.center;
+        if(!shelter.half.x||fabsf(d.x)>shelter.half.x||fabsf(d.z)>shelter.half.z)return false;
+        auto local=frame.local(start);
+        if(fabsf(local.y-goal.y)<.56f&&fabsf(local.x-shelter.center.x)<=shelter.half.x&&
+           fabsf(local.z-shelter.center.z)<=shelter.half.z)return false;
+        V edge=shelter.edge;
+        float line=std::clamp(dot(goal-edge,side),-.808f,.808f);
+        edge+=side*line;
+        V up=frame.b.y;
+        auto at=[&](float gap){
+            V base=frame.point(edge+n*gap-Y*PublicStair::rise);
+            return atlas.segment(base+up*1.34f,-up,2.55f);
+        };
+        Plot link(atlas);
+        // At a waterside stop the last metre of the normal approach
+        // can lie past the outside guard. End the run-up at the rail.
+        for(float gap:{5.344f,4.36f,3.727f,2.759f,1.806f,1.408f}){
+            auto floor=at(gap);
+            if(!floor||dot(floor.normal,up)<.821f||!atlas.free(floor.point+up*.094f,up,height-.06f)){
+                if(gap>3.74f&&link.course.steps.empty())continue;
+                return false;
+            }
+            link.append({floor.point,up,Move::Walk,{},{},0,floor.hit->kind});
+        }
+        auto& approach=link.course.steps;
+        V lip=frame.point(edge),out=frame.b*n;
+        V push=lip+out*.469f;
+        for(int i=0;i<10;i++)if(!atlas.free(push-up*(.344f*i),up,height))return false;
+        V top=lip-out*1.236f;
+        if(!atlas.free(top+up*.11f,up))return false;
+        link.append({top,up,Move::Ascent,lip,frame.b*side,1.052f,Kind::Cladding});
+        Search remaining(atlas);
+        if(!remaining.walk(top,pin.p,up))return false;
+        int count=int(ceilf(len(top-pin.p)/.991f));
+        for(int j=1;j<=count;j++)link.append({lerp(top,pin.p,float(j)/count),up,Move::Walk,{},{},0,Kind::Cladding});
+        Plot road(atlas);
+        bool ok=road.arrive(start,approach.front().p,budget);
+        visited+=road.visited;
+        if(!ok)return false;
+        for(auto& s:road.course.steps)append(s);
+        for(auto& s:approach)append(s);
+        return true;
+    }
     bool reach(V start,Pin pin,int budget,bool depart=true){
         if(len2(start)>sq(362.f)){
             // A local chart keeps both the metre bins and the vertical
@@ -331,6 +382,7 @@ struct Plot {
                 return good;
             }
         }
+        if(wallStep(start,pin,budget))return true;
         // The Lantern's upper gallery continues into adjoining blocks.
         // Probe that short, level connection before going down to the
         // receiving street and climbing the next building.

@@ -130,7 +130,8 @@ struct Ui {
             case routes::Move::Slide:label="SHIFT  SLIDE";break;
             case routes::Move::Vault:label="VAULT";break;
             case routes::Move::Jump:label="SPACE  JUMP";break;
-            case routes::Move::Mantle:label="SPACE  CLIMB";break;
+            case routes::Move::Mantle:label="HOLD SPACE  CLIMB";break;
+            case routes::Move::Ascent:label="HOLD SPACE  WALL STEP";break;
             default:break;
         }
         if(traffic&&!won)label="TRAM";

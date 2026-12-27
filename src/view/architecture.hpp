@@ -227,7 +227,49 @@ struct Architecture {
             }
         }
     }
+    void tramMap(const Solid& s){
+        const auto& [u,v,n]=s.b;
+        Ink glaze=ward%3==1?Peacock:ward%3==0?Madder:Ultramarine;
+        m.box(s.c,s.r*2,glaze,s.b);
+        if(lod>=2)return;
+        V plate=s.c+n*(s.r.z+.011f);
+        auto q=[&](float x,float y,float z=0){return plate+u*x+v*y+n*z;};
+        m.rect(q(0,.035f),u*1.964f,v*1.228f,China);
+        V bar=q(0,1.461f,.012f);
+        lettering(m,bar,u,v,.238f,"TRANSIT   AND   QUAYS",Light);
+        if(lod)return;
+        // The station number is the same from the apron and the quay.
+        for(float k:{-1.f,1.f}){
+            m.rect(q(k*2.139f,.039f),u*.021f,v*1.589f,Bronze);
+            m.rect(q(k*1.792f,1.469f),u*.131f,v*.147f,DarkPlate);
+            numeral(m,q(k*1.792f,1.469f,.011f),u,v,.185f,ward%10,Yellow);
+        }
+        auto trace=[&](std::initializer_list<V> chain,Ink ink){
+            auto last=*chain.begin();
+            for(V next:chain){
+                if(len2(next-last)<.001f)continue;
+                V d=norm(next-last);
+                m.rect((last+next)*.5f,(next-last)*.5f+d*.007f,cross(n,d)*.036f,ink);
+                last=next;
+            }
+        };
+        float sign=ward%2?1.f:-1.f;
+        trace({q(-1.813f,.326f*sign,.012f),q(-.672f,.326f*sign,.012f),
+               q(.112f,-.458f*sign,.012f),q(1.796f,-.458f*sign,.012f)},Peacock);
+        trace({q(-1.448f,-.921f,.016f),q(-.289f,.221f,.016f),
+               q(.763f,.221f,.016f),q(1.511f,.963f,.016f)},Vermilion);
+        trace({q(.068f,.968f,.022f),q(.068f,-.497f,.022f),q(.514f,-.956f,.022f)},Marigold);
+        for(auto p:{q(-1.429f,.326f*sign),q(-.874f,.326f*sign),q(.519f,-.458f*sign),
+                    q(1.391f,-.458f*sign),q(-1.156f,-.633f),q(.068f,.221f),q(.691f,.221f)}){
+            m.rect(p+n*.028f,u*.074f,v*.077f,Carbon);
+            m.rect(p+n*.037f,u*.044f,v*.044f,Light);
+        }
+        lettering(m,q(-1.247f,.921f,.013f),u,v,.141f,"STREET",Deep);
+        lettering(m,q(1.298f,-.847f,.013f),u,v,.141f,"QUAY",Deep);
+        m.rect(q(0,-1.371f),u*1.743f,v*.026f,Bronze);
+    }
     void equipment(const Solid& s){
+        if(s.kind==Kind::Wall&&s.key==(Climb|Station)){tramMap(s);return;}
         const auto &[u,v,w]=s.b;
         float a=s.r.x,b=s.r.y,c=s.r.z;
         bool wall=s.kind==Kind::Wall;

@@ -70,6 +70,8 @@ struct PublicStair {
     std::vector<std::vector<V>> branches;
     int cage=-1;
     V lowerStop{},upperStop{};
+    static constexpr float rise=3.44f;
+    struct Canopy {V center{},half{},edge{},out{};} cover;
     explicit operator bool()const{return !up.empty();}
 };
 // The level approach to a real work surface, measured from the floor.

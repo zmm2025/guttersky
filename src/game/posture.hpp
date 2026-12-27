@@ -183,25 +183,39 @@ struct Posture {
             step=r.spring>0?1.f:(r.reach.spring?ease(.035f,.076f,r.held):0.f);
         }
     };
+    // The foot of the capsule is above the actual point of contact on
+    // a slope. Use one support plane for the hip, glove and both heels.
+    struct Skid {
+        V at,n,along,across;
+        Skid(const Runner& r,V forward){
+            n=r.grounded?r.floorN:r.up;
+            along=norm(reject(forward,n),forward);
+            across=norm(cross(along,n),r.right());
+            at=r.p+(r.up-n)*radius;
+        }
+        V point(float d,float h,float w)const{return at+along*d+n*h+across*w;}
+    };
     void spine(const Runner& r,const Footfall& path,const Transfer& a,float run,float air,float crouch,float clock){
         const float idle=ease(.41f,1.5f,-r.pitch),breath=.005f*sinf(2.26f*clock);
         float effort=.63f*r.stepping+.37f*run;
         const float pump=cosf(r.stride+1.265f)*effort,side=cosf(r.stride-.55f)*effort;
         const float slope=path.rise*run;
         const float bank=std::clamp(r.turnLean*.58f,-.18f,.18f);
-        float h=.994f-.419f*crouch-.191f*r.skid-.173f*r.landing-.102f*r.pushOff
+        float h=.994f-.419f*crouch-.173f*r.landing-.102f*r.pushOff
             -.054f*run-.031f*effort*cosf(2.f*r.stride-1.016f)-.056f*air-.053f*ease(.014f,.43f,slope);
         float shift=.013f*(1.f-run)*sinf(.88f*clock+.75f)+.014f*side;
         pelvis=r.p+y*h-f*(.029f+.025f*idle+.046f*run+.156f*crouch)+x*shift;
-        V spine=y+f*(.048f+.183f*run+.409f*r.pushOff+.267f*slope+.507f*crouch-.89f*r.skid+.019f*idle+.116f*air)+x*(bank-.66f*shift);
+        V spine=y+f*(.048f+.183f*run+.409f*r.pushOff+.267f*slope+.507f*crouch+.019f*idle+.116f*air)+x*(bank-.66f*shift);
         float launch=r.kickOff*air*(1.f-r.swing)*ease(.834f,.075f,r.airTime);
         spine-=f*(.197f*r.landingSoon-.274f*r.landing);
         spine+=r.wallN*(.585f*fabsf(r.lean));
         pelvis+=r.wallN*(.091f*fabsf(r.lean));
         if(r.skid>.001f){
-            V seat=r.p+y*.229f-f*.167f+x*.04f;
-            pelvis=lerp(pelvis,seat,r.skid);
-            spine=lerp(spine,y-f*.571f-x*.147f,r.skid);
+            Skid ramp(r,f);
+            float sit=smooth(r.skid);
+            V seat=ramp.point(.037f,.178f,-.029f);
+            pelvis=lerp(pelvis,seat,sit);
+            spine=lerp(spine,y-ramp.along*.506f-ramp.across*.119f,sit);
         }
         if(r.ascent>.002f){
             pelvis+=r.scramble.out*(.1f*r.ascent);
@@ -437,10 +451,16 @@ struct Posture {
             l.toward(pivot+n*sole-toe*.148f,toe,n,pressure);
         }
         if(r.skid>.001f){
-            V skid=r.p+y*(side>0?.127f:.115f)+f*(side>0?.683f:.252f)+x*side*(side>0?.152f:.278f);
-            float heel=side>0?1.078f:.566f;
-            l.toward(skid,rotate(f,x,heel),rotate(y,x,heel),r.skid);
-            legPole+=x*side*(side>0?.126f:.773f)*r.skid;
+            Skid ramp(r,f);
+            bool lead=side>0;
+            // Extend the lead shoe heel first. Draw the opposite foot
+            // underneath the knee before driving back up to a run.
+            float extend=ease(lead?.025f:.211f,lead?.747f:.946f,r.skid);
+            float heel=lead?1.166f:.354f;
+            float length=lead?.915f:.494f;
+            V shoe=ramp.point(length,sole*cosf(heel)+.068f*sinf(heel)+.006f,lead?.124f:-.291f);
+            l.toward(shoe,rotate(ramp.along,ramp.across,heel),rotate(ramp.n,ramp.across,heel),extend);
+            legPole=ramp.n+ramp.across*side*(lead?.139f:.362f);
         }
         if(r.seated>.001f){
             V across=norm(cross(r.seat.axis,y),x);
@@ -506,7 +526,7 @@ struct Posture {
             l.toward(point,pad.along,pad.normal,pad.weight);
         }
         V sagittal=norm(cross(x,l.end-l.root),f);
-        float lateral=sat(a.load+r.ascent+fabsf(r.lean));
+        float lateral=sat(a.load+r.ascent+fabsf(r.lean)+r.skid);
         V hingePole=norm(lerp(sagittal+x*(side*.084f),legPole,lateral),f);
         if(dot(l.end-l.root,y)>-.14f)
             hingePole+=x*(side*ease(-.14f,.18f,dot(l.end-l.root,y))*(r.reach.high?.24f:.596f));
@@ -592,13 +612,14 @@ struct Posture {
         }
         if(crouch>.001f){
             V low=l.root+f*(.337f+side*.061f)+x*side*.236f-y*.26f;
-            V brace=r.p-f*.516f+x*side*.443f+y*.052f;
+            Skid ramp(r,f);
+            V brace=ramp.point(-.366f,.052f,-.448f);
             if(side<0)low=lerp(low,brace,r.skid);
-            else low+=f*(.11f*r.skid)+y*(.163f*r.skid);
+            else low+=f*(.137f*r.skid)+y*(.161f*r.skid)-x*(.098f*r.skid);
             l.toward(low,f-x*side*.21f-y*.28f,y+x*side*.31f,crouch);
             l.open=lerp(l.open,.73f,crouch);
             if(side<0){
-                l.aim(lerp(l.along,f-x*.334f,r.skid),lerp(l.normal,y,r.skid));
+                l.aim(lerp(l.along,ramp.along-ramp.across*.337f,r.skid),lerp(l.normal,ramp.n,r.skid));
                 pole=lerp(pole,-f*.267f-x*.531f,r.skid);
                 press=r.skid;
                 l.open=lerp(l.open,1,r.skid);
@@ -873,6 +894,10 @@ struct Posture {
     Posture(const Runner& r,Scene scene,float clock){
         y=balance=r.up;
         f=norm(reject(r.torso,y),r.forward);
+        if(r.skid>.001f){
+            V travel=norm(reject(r.v,y),f);
+            f=rotate(f,y,Limb::yaw(f,travel,y)*smooth(r.skid));
+        }
         if(r.seated>.001f){
             V along=norm(reject(r.seat.axis,y),f);
             float turn=Limb::yaw(along,f,y);
@@ -990,6 +1015,25 @@ struct PoseTrack {
         V n=norm(out*dot(d,up)-up*dot(d,out),up);
         float gap=dot(arm.end-edge,n);
         if(gap>=.048f)return;
+        // With the heel planted, move the elbow around the edge
+        // before letting the wrist slip. The two tangent planes meet
+        // along the crease and both ends of the cuff must clear it.
+        float x=dot(arm.end-edge,out),y=dot(arm.end-edge,up);
+        V radial=out*x+up*y;
+        float length=len(radial);
+        if(length>.032f&&y>0&&x>-.01f){
+            if(length<.051f)placeHand(arm,arm.end+radial*((.051f-length)/length));
+            float angle=atan2f(y,x);
+            float arc=acosf(std::clamp(.048f/std::max(.051f,length),0.f,1.f));
+            float a=std::clamp(angle-arc,0.f,pi*.5f);
+            V plane=out*cosf(a)+up*sinf(a);
+            clearJoint(arm,edge,plane,.059f);
+            d=arm.end-arm.joint;
+            if(dot(d,out)>=0.f||dot(d,up)<=0.f)return;
+            n=norm(out*dot(d,up)-up*dot(d,out),up);
+            gap=dot(arm.end-edge,n);
+            if(gap>=.047f)return;
+        }
         float shoulder=dot(arm.joint-edge,n);
         float need=std::max(0.f,(.053f-.19f*shoulder)/.81f-gap);
         placeHand(arm,arm.end+n*std::min(need,.091f));
@@ -1132,7 +1176,22 @@ struct PoseTrack {
                 float off=i==(r.reach.lead>0)?.428f:.374f;
                 if(len2(r.reach.foothold[i])>.001f)support=std::max(support,ease(.116f,.207f,t)*ease(off,.309f,t));
             }
-            ankle(l,support);
+            ankle(l,std::max(support,r.skid));
+            // Once a shoe plants it has its own measured ground point.
+            // This can differ from the pelvis plane on a curved canopy.
+            bool rising=r.compression>.027f&&r.h>1.53f&&r.groundKind!=Kind::Stair;
+            if((r.skid>0||rising)&&r.grounded&&!r.seat.active&&support<.98f){
+                Posture::Skid plane(r,now.f);
+                V n=plane.n;
+                V heel=l.end-l.normal*Posture::sole;
+                float gap=dot(heel-plane.at,n)+std::min(-.068f*dot(l.along,n),.187f*dot(l.along,n))
+                    -.043f*fabsf(dot(cross(l.along,l.normal),n));
+                if(gap<.004f){
+                    l.end+=n*(.004f-gap);
+                    l.bend(l.joint-l.root,Posture::thigh,Posture::shin);
+                }
+                clearJoint(l,plane.at,n,.103f);
+            }
             if(r.wall)braceLeg(l,r.wallPoint,r.wallN);
         }
         if(!r.grounded&&!r.wall&&!r.grip.active&&!r.scramble.active&&r.reach.left<=0&&
@@ -1297,6 +1356,13 @@ struct PoseTrack {
             if(r.scramble.active)press=std::max(press,r.ascent);
             turnPalm(a,last.arms[i],press,hook);
             wrist(a,press,hook);
+            if(i==0&&r.skid>.56f&&r.grounded){
+                Posture::Skid plane(r,now.f);
+                V base=plane.point(-.31f,0,-.45f);
+                V glove=base+plane.n*.046f-a.along*.061f;
+                placeHand(a,lerp(a.end,glove,ease(.56f,.962f,r.skid)));
+                clearJoint(a,base,plane.n,.079f);
+            }
             if(i==0&&r.seat.active&&r.seated>.48f){
                 V n=r.seat.normal;
                 V rest=r.p-r.up*r.seat.clearance(r.up)-r.seat.axis*.354f;
@@ -1315,8 +1381,20 @@ struct PoseTrack {
             if(pad.fixed&&pad.surface==Support::Climb&&pad.weight>.81f){
                 // Keep the palm heel on the measured face while the
                 // wrist rolls open and the shoulder settles.
+                if(r.reach.high&&r.reach.left>0){
+                    // Only one glove fits on a thin cap. Roll the bracing
+                    // palm in the face, or the fingertips push the heel
+                    // away from the column as the other hand catches.
+                    V forearm=reject(a.end-a.joint,pad.normal);
+                    V tangent=norm(reject(a.along,pad.normal),pad.along);
+                    float turn=Limb::yaw(tangent,norm(forearm,tangent),pad.normal);
+                    tangent=rotate(tangent,pad.normal,turn-std::clamp(turn,-.422f,.422f));
+                    float pressure=ease(.81f,.98f,pad.weight);
+                    a.aim(lerp(a.along,tangent,pressure),lerp(a.normal,pad.normal,pressure));
+                }
                 V target=pad.at+a.normal*Posture::palm-a.along*.061f;
                 placeHand(a,lerp(a.end,target,ease(.81f,1.f,pad.weight)));
+                if(r.scramble.active||(r.reach.high&&r.reach.left>0))clearJoint(a,a.end,-a.along,.062f);
                 clearJoint(a,pad.at,pad.normal,.072f);
             }
             if(!r.reach.high&&r.reachArm>.04f&&i==(r.reach.lead>0)&&pad.surface==Support::Ledge){
@@ -1330,6 +1408,13 @@ struct PoseTrack {
             if(r.wall)sleeve(a,r.wallPoint,r.wallN);
             if(r.reach.high&&r.reach.left>0){
                 V edge=r.reach.lip(),up=r.reach.normal,out=r.reach.out();
+                if(pad.fixed&&pad.surface==Support::Ledge){
+                    // Keep the heel seated as the wrist turns under load.
+                    float t=r.reach.phase();
+                    float load=ease(.182f,.243f,t)*ease(.57f,.477f,t);
+                    V target=pad.at+r.reach.rollPalm(i,up)+a.normal*Posture::palm-a.along*.061f;
+                    if(load>0)placeHand(a,a.end+limit(target-a.end,.055f)*load);
+                }
                 // On release a finger can trail behind a free wrist.
                 float lift=0,back=0;
                 for(float distance:{.014f,.109f,.197f}){

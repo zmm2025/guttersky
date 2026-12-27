@@ -117,13 +117,25 @@ struct Ribbon {
                 V center=local.point(b.edge),side=local.b*b.side;
                 if(move==Move::Vault||move==Move::Mantle)center-=y*.246f;
                 if(move==Move::Slide)center+=y*.148f;
+                if(move==Move::Ascent){
+                    // Pick out the shoe plant and the handhold separately.
+                    // Keep the directory between them readable.
+                    if(count<3){
+                        V foot=center-y*2.548f;
+                        contact[3*count]={foot.x,foot.y,foot.z,.59f};
+                        contact[3*count+1]={side.x,side.y,side.z,.288f};
+                        contact[3*count+2]={y.x,y.y,y.z,.288f};
+                        count++;
+                    }
+                    center-=y*.17f;
+                }
                 if(move==Move::Lift){
                     if(auto wait=guide.lift(g))center=wait.deck;
                     side=norm(cross(side,y),Z);
                 }
                 contact[3*count]={center.x,center.y,center.z,b.width};
                 contact[3*count+1]={side.x,side.y,side.z,move==Move::Jump||move==Move::Drop?.346f:move==Move::Lift?1.662f:move==Move::Slide||move==Move::Vault?.756f:.524f};
-                contact[3*count+2]={y.x,y.y,y.z,move==Move::Lift?.674f:move==Move::Vault?.592f:.364f};
+                contact[3*count+2]={y.x,y.y,y.z,move==Move::Lift?.674f:move==Move::Vault?.592f:move==Move::Ascent?.291f:.364f};
                 count++;
             }
             if(len2(p-eye)>sq(71.f)||move==Move::Lift||move==Move::Wind){
@@ -147,6 +159,17 @@ struct Ribbon {
                         point+=(next-(q-p))*(.104f*sq((t-.54f)/.46f));
                 }else if(move==Move::Slide){
                     point+=up*(.188f*sq(sinf(pi*t)));
+                }else if(move==Move::Ascent){
+                    V lip=local.point(b.edge);
+                    float climb=dot(lip-p,y);
+                    V toe=lip-y*climb;
+                    V wall=norm(toe-p,forward);
+                    float run=len(toe-p),across=len(q-lip);
+                    float along=t*(run+climb+across);
+                    if(along<run)point=lerp(p,toe-wall*.052f,along/run);
+                    else if(along<run+climb)point=toe-wall*.052f+y*(along-run);
+                    else point=lerp(lip-wall*.052f,q,(along-run-climb)/across);
+                    direction=wall;
                 }else if(move==Move::Vault||move==Move::Mantle){
                     // A highlight can extend toward the centre of the
                     // whole rail. The line crosses it where the runner

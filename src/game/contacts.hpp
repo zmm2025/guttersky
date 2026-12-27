@@ -98,7 +98,7 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
                 pad.weight=0;
             }
         };
-        bool landed=grounded&&!slide&&roll<=0&&pace>.85f&&phase<stridePath.stance;
+        bool landed=grounded&&!slide&&skid<.466f&&roll<=0&&pace>.85f&&phase<stridePath.stance;
         if(wall){
             V upWall=norm(reject(up,wallN),up);
             V along=norm(cross(upWall,wallN))*sign(dot(cross(upWall,wallN),v));
