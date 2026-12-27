@@ -124,10 +124,47 @@ struct Plot {
         }
         return dt;
     }
+    // The lift of a residential court is on an outside balcony. Compare
+    // both walks, including the approach at either end of the ride. No
+    // car is summoned by a marker and either wing can be reached on foot.
+    bool across(Atlas& chart,Frame3 f,const PublicStair& stair,const std::vector<V>& line,
+                int first,int last){
+        auto stairs=[&](){return follow(chart,f,line,first,last);};
+        if(stair.upperStop.y<=stair.lowerStop.y||fabsf(line[first].y-line[last].y)<9.f)return stairs();
+        bool down=line[first].y>line[last].y;
+        auto enter=down?stair.upperStop:stair.lowerStop;
+        auto exit=down?stair.lowerStop:stair.upperStop;
+        auto near=Gallery(stair).between(line[first],enter);
+        auto far=Gallery(stair).between(exit,line[last]);
+        if(near.empty()||far.empty()||len2(near.back()-enter)>.01f||len2(far.front()-exit)>.01f)return stairs();
+        double now=atlas.clock+duration(course,atlas.clock);
+        float approach=climb(near,int(near.size())-1,down);
+        float tail=climb(far,int(far.size())-1,down);
+        float walk=climb(line,std::max(first,last),down);
+        auto& page=atlas.page(chart.origin);
+        for(auto& car:page.lifts){
+            V low=car.pose.point(car.foot);
+            V high=car.pose.point(car.foot+car.face.y*car.rise);
+            Service lift{low,high,car.pose.b*car.face.x,&car};
+            if(len2(lift.landing(false)-f.point(stair.lowerStop))>.01f||
+               len2(lift.landing(true)-f.point(stair.upperStop))>.01f)continue;
+            float ride=approach+car.passage(now+approach,down)+tail;
+            if(ride+.625f>=walk)return stairs();
+            Plot passage(atlas);
+            if(!passage.follow(chart,f,near,0,int(near.size())-1))return stairs();
+            passage.append(lift.ride(down));
+            if(!passage.follow(chart,f,far,0,int(far.size())-1))return stairs();
+            for(auto& s:passage.course.steps)append(s);
+            return true;
+        }
+        return stairs();
+    }
     // Route from a work floor back to the street. The rest of the
     // journey can use a different stair, possibly in a different chart.
     bool fromStairs(V from,Pin pin,int budget){
-        if(budget<1200||len2(from-pin.p)<sq(63.f)||atlas.stopped())return false;
+        if(budget<1200||atlas.stopped())return false;
+        bool close=len2(from-pin.p)<sq(63.f);
+        if(close&&fabsf(dot(from-pin.p,pin.up))<8.f)return false;
         auto id=Weir::read(atlas.origin,from,atlas.seed).cell;
         if(id.y)return false;
         id=landing(id,pin.p);
@@ -141,7 +178,7 @@ struct Plot {
             if(q.y>Cradle::terrace-2.f&&fabsf(q.x)<222.f&&fabsf(q.z)<222.f)return false;
         }
         auto& stair=atlas.page(id).entrance;
-        if(!stair)return false;
+        if(!stair||(close&&stair.branches.empty()))return false;
         if(!stair.branches.empty()&&fabsf(f.local(pin.p).y-Borough::street)>2.4f){
             auto near=stairsTo(stair,f.local(pin.p));
             if(!near.empty()&&len2(near.back()-f.local(pin.p))<sq(12.f))return false;
@@ -177,7 +214,7 @@ struct Plot {
                 visited+=car.visited;
             }
         }
-        if(!trip.follow(chart,f,line,first,0))return false;
+        if(!trip.across(chart,f,stair,line,first,0))return false;
         bool ok=trip.reach(f.point(line.front()),pin,budget,false);
         visited+=trip.visited;
         if(!ok)return false;
@@ -198,7 +235,7 @@ struct Plot {
             visited+=search.visited;
             if(!segment.extend(enter,f))return false;
         }else segment.append({from,atlas.vertical(from)});
-        if(!segment.follow(chart,f,link,0,int(link.size())-1))return false;
+        if(!segment.across(chart,f,stair,link,0,int(link.size())-1))return false;
         if(finish.arrived&&!segment.extend(finish,f))return false;
         for(auto& s:segment.course.steps)append(s);
         return true;
@@ -225,7 +262,14 @@ struct Plot {
         V start=line.front(),end=line[last];
         // The mill's interior has a separate system of stairs. Do not
         // send an indoor journey out to a distant fire escape.
-        if(!stair.branches.empty()&&len2(end-goal)>sq(10.f))return false;
+        if(!stair.branches.empty()&&len2(end-goal)>sq(10.f)){
+            if(stair.cage>=0||!pin.facade())return false;
+            // The blank end wall may be closer to the public door or
+            // the basement quay than to a landing in the stairwell.
+            line=flight(stair,goal);
+            last=int(line.size())-1;
+            start=line.front();end=line.back();
+        }
         if(stair.branches.empty()&&len2(end-f.local(from))<sq(30.f)&&len2(start-f.local(from))>sq(20.f))return false;
         Atlas chart({id,atlas.seed,{},{},{},{},atlas.generation},atlas.serial);
         Path finish;
@@ -262,7 +306,7 @@ struct Plot {
             }
             visited+=car.visited;
         }
-        if(!ok||!road.follow(chart,f,line,first,last))return false;
+        if(!ok||!road.across(chart,f,stair,line,first,last))return false;
         if(finish.arrived&&!road.extend(finish,f))return false;
         for(auto& s:road.course.steps)append(s);
         return true;

@@ -117,6 +117,11 @@ struct ExchangeStair {
             V stop=Y*street+Z*(a+k*.188f);
             V from=stop+X*(l+.12f),until=stop+X*(r-.12f);
             if(k==end){
+                // The street lights are spaced before the sloping lots
+                // have chosen an entrance. Keep the whole gate clear.
+                for(auto& post:b.ch.shapes)if(post.kind==Kind::Lamp&&
+                        fabsf(post.c.z-a-k*.43f)<.021f&&fabsf(post.c.x-x)<2.51f)
+                    post.c.x=x+(x<0?2.63f:-2.63f);
                 parapet(from,stop+X*(x-2.138f));
                 parapet(stop+X*(x+2.138f),until);
             }else parapet(from,until);
@@ -269,7 +274,9 @@ struct ExchangeStair {
         auto& upper=stair.up;
         auto& lower=stair.down;
         upper.push_back(p(0,street,half+1.869f));
-        upper.push_back(p(0,street));
+        // Turn at the stringer on the near side. Walking through the
+        // centre first would immediately double back across this landing.
+        upper.push_back(p(0,street,store>street?lane:0.f));
         deck(0,street,true,store==street);
         if(store!=street){
             flights(street,store,upper);

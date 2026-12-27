@@ -275,12 +275,53 @@ struct Dwelling:Interior {
         m.band(at(-1.814f,h*.50f,.011f),x,y,.157f,.031f,Suncloth,14);
         for(int i=0;i<3;i++)tile(-1.859f+i*.052f,h*.407f+.028f*i,.024f,.047f,.053f,Chalk);
     }
+    void roofSign(){
+        static constexpr const char* names[]={"CITRUS","WASH HOUSE","RELAY","TEA ROOM","RAIN TANKS","ROOF LIFT","ROOF STAIR"};
+        static constexpr Ink enamel[]={Evergreen,Ultramarine,Madder,Peacock,Enamel,Carbon,Carbon};
+        int i=std::clamp(int(site.dims.y),0,6);
+        tile(0,h*.5f,0,w,h,enamel[i]);
+        for(float s:{-1.f,1.f}){
+            tile(0,h*(.5f+s*.419f),.009f,w-.086f,.027f,Opal);
+            tile((w*.5f-.073f)*s,h*.5f,.011f,.025f,h*.82f,Opal);
+        }
+        if(lod>1)return;
+        auto name=names[i];
+        float em=std::min(h*.578f,w*.856f/(.78f*std::strlen(name)));
+        lettering(m,at(0,h*.49f,.022f),x,y,em,name,Opal);
+    }
+    void stoop(){
+        Ink ink=dye(int(site.dims.z));
+        tile(0,h*.5f,0,w,h,Cinder);
+        cut(0,h*.468f,.034f,w-.216f,h*.909f,.063f,ink);
+        float sash=w*.371f;
+        for(float s:{-1.f,1.f}){
+            float u=s*w*.208f;
+            tile(u,h*.602f,.071f,sash,h*.443f,SlateGlass);
+            cut(u,h*.236f,.069f,sash,h*.197f,.039f,Plank);
+            if(!lod){
+                tile(u,h*.729f,.081f,sash,.063f,Mullion);
+                cut(s*.108f,h*.415f,.114f,.037f,.391f,.084f,Bronze);
+                for(int i=0;i<4;i++)tile(u,h*(.175f+i*.041f),.093f,sash*.89f,.024f,Fir);
+            }
+        }
+        tile(0,h*.864f,.076f,w*.843f,.095f,Bronze);
+        cut(0,h-.102f,.148f,w+.136f,.168f,.34f,Cinder);
+        tile(0,h-.101f,.321f,w*.914f,.079f,Opal);
+        if(lod)return;
+        char number[12];
+        std::snprintf(number,sizeof(number),"%02d",int(site.dims.y));
+        cut(w*.307f,h*.525f,.106f,.391f,.317f,.052f,Cinder);
+        lettering(m,at(w*.307f,h*.527f,.143f),x,y,.163f,number,Chalk);
+        tile(-w*.209f,h*.368f,.094f,.373f,.066f,Bronze);
+    }
     void decorate(){
         switch(site.type){
             case Monument::Kite:kite();break;
             case Monument::Tenement:rooms();break;
             case Monument::Chase:sign();break;
             case Monument::Passage:passage();break;
+            case Monument::CourtSign:roofSign();break;
+            case Monument::CourtDoor:stoop();break;
             case Monument::Counter:workshop();break;
             case Monument::Registry:registry();break;
             case Monument::Loft:loft();break;

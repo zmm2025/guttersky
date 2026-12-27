@@ -322,6 +322,10 @@ struct Architecture {
             V x=cross(v,n);
             float half=(k&1)?c:a;
             V p=s.c+n*((k&1)?a:c);
+            if((s.key&Courtyard)&&(flats||shop)&&!(k&1)){
+                m.rect(p,x*half,v*b,shop?Peacock:ward%2?Fired:Plaster,tone);
+                continue;
+            }
             m.rect(p,x*half,v*b,climb&&!k?Stone:coat,tone);
             if(lod>1||b<.6f||half<.49f)continue;
             V q=p+v*b+n*.018f;
