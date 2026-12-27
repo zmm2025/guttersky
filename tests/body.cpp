@@ -340,6 +340,60 @@ int entrances(){
     return errors>0;
 }
 
+// The sliding capsule goes beneath the line. At a run, the visible hand
+// must lead the shoulder, the pegs stay put and the hem swings after us.
+int laundry(){
+    int faults=0,brushes=0,raised=0,clearance=0;
+    Game g;WashRun trip;
+    g.restart(homeSeed,trip.start(homeSeed));
+    Linen cloth{};float closest=1.e6f;
+    for(auto s:g.city.linen){
+        float d=len2(s.pin.p-V{8.322f,8.684f,-7.511f});
+        if(d<closest){closest=d;cloth=s;}
+    }
+    if(closest>.05f)return 1;
+    float worst=0,after=0,ended=0,lens=100;
+    for(int rate:{30,60,120}){
+        g.restart(homeSeed,trip.start(homeSeed));g.haulTime=0;
+        Drape sheet;PoseTrack pose;
+        int hits=0;
+        for(int i=0;i<354;i++){
+            auto& r=g.r;
+            g.step(trip.input(g));
+            pose.advance(r,g.city.near,g.clock);
+            for(auto e:g.events.sounds)hits+=e.type==Cue::Brush;
+            g.events.sounds.clear();
+            if(r.brush>.81f&&r.sweep==-1.f&&pose.now.arms[0].end.y>r.p.y+1.23f)raised++;
+            if(i%(120/rate))continue;
+            const auto& p=pose.now;
+            Drape::Body body{r.p+r.up*(r.h-.168f),p.pelvis-r.up*.269f,p.arms[0].end,p.arms[1].end};
+            sheet.advance(cloth,body.local(cloth.pin),g.haulTime);
+            for(int k=0;k<sheet.points;k++){
+                float motion=len(sheet.now[k]-sheet.crease[k]);
+                if(!std::isfinite(motion)||(k<sheet.stride&&motion>.0001f))faults++;
+                if(i>128&&i<160)after=std::max(after,motion);
+                if(i>312)ended=std::max(ended,motion);
+                lens=std::min(lens,len(body.head-cloth.pin.point(sheet.now[k])));
+                worst=std::max(worst,motion);
+            }
+        }
+        if(hits!=1)faults++;
+        brushes+=hits;
+    }
+    g.restart(homeSeed,trip.start(homeSeed));
+    for(int i=0;i<134;i++){
+        Input in=trip.input(g);in.duck=true;
+        g.step(in);
+        for(auto e:g.events.sounds)if(e.type==Cue::Brush)faults++;
+        if(g.r.brush>.1f)faults++;
+        g.events.sounds.clear();
+        clearance+=g.r.p.z< -7.68f;
+    }
+    printf("Drying line %d contacts, %d raised, displacement %.3f then %.3f, rest %.3f clearance %.3f, %d errors\n",
+        brushes,raised,worst,after,ended,lens,faults);
+    return faults||raised<24||worst<.53f||after<.178f||ended>.191f||lens<.188f||!clearance;
+}
+
 int corner(){
     Game g;CornerRun run;Check c;
     g.restart(homeSeed,run.start());
@@ -484,7 +538,7 @@ int movingLip(){
 }
 }
 int main(){
-    int failed=entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
+    int failed=laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
         failed+=inclined(s,angle,Basis{}.turn(Y,s*.3f).turn(X,1.237f*s));

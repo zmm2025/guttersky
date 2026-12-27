@@ -1,5 +1,6 @@
 #pragma once
 #include "works.hpp"
+#include "clothesline.hpp"
 #include "lamps.hpp"
 #include "transit.hpp"
 #include "air.hpp"
@@ -146,6 +147,7 @@ struct Stream {
     std::vector<Visible> draws;
     struct Dial {Site site;Frame3 pose;double offset;};
     std::vector<Dial> clocks;
+    std::vector<Placed<Site>> washing;
     std::vector<Placed<Site>> fans;
     std::vector<Placed<Hauler>> freight;
     std::vector<Placed<Scout>> scouts;
@@ -167,7 +169,7 @@ struct Stream {
     float nearestGap=0;
     Cell atGap{};
     void update(City &city,Lens cam,float aspect,float range,bool prime){
-        draws.clear();clocks.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();order.clear();
+        draws.clear();clocks.clear();washing.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();order.clear();
         if(city.seed!=seed){seed=city.seed;stage.cancel();tiles.clear();}
         Cell mid=Fold::nearest(city.origin,cam.p);
         V x=cam.right(),y=norm(cross(x,cam.dir));
@@ -290,6 +292,8 @@ struct Stream {
                 if(ch.hasScout)scouts.emplace_back(makeScout(ch.hub,n.id,city.seed),n.pose);
                 if(ch.activeFreight)freight.emplace_back(ch.route,n.pose);
                 for(Site site:ch.sites){
+                    if(site.type==Monument::Drying)
+                        washing.emplace_back(site,n.pose);
                     if(site.type==Monument::Roundel)
                         clocks.push_back({site,n.pose,Tramway::clockOffset(n.id,seed)});
                 }
@@ -335,6 +339,7 @@ struct Renderer {
     Batch dynamic;
     int shadowOnly=0,runnerEnd=0,runnerCount=0;
     V runnerCenter{};
+    Clothesline lines;
     Ribbon ribbon;
     Vector4 contact[6]{};
     void imprint(int i,V ankle,V toe,V sole,V hand){
@@ -483,6 +488,7 @@ struct Renderer {
                 auto &v=dynamic.data[i];v.pos=pose.point(v.pos);v.normal=pose.b*v.normal;
             }
         };
+        lines.draw(dynamic,stream.washing,camera.p,travel,runnerCount!=0);
         for(auto &s:stream.clocks)place(s.pose,[&]{
             MarketArt(dynamic,s.site,0).hands(Tramway::phase(travel,s.offset));
         });

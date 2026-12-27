@@ -1,5 +1,6 @@
 #pragma once
 #include "transit.hpp"
+#include "drying.hpp"
 #include "sluice.hpp"
 #include "lamplighter.hpp"
 #include <unordered_map>
@@ -27,6 +28,7 @@ public:
     Cell origin{};
     std::unordered_map<Cell,Chunk,Hasher> chunks;
     std::vector<Solid> near,targets;
+    std::vector<Linen> linen;
     std::vector<Placed<Cradle>> shafts;
     std::vector<Placed<Hauler>> freight;
     std::vector<Placed<Scout>> scouts;
@@ -67,7 +69,7 @@ public:
         return it->second;
     }
     void reset(u64 k,Cell base={}){
-        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();halls.clear();shafts.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
+        seed=k;origin=base;chunks.clear();near.clear();targets.clear();linen.clear();fields.clear();halls.clear();shafts.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
         cars.clear();staticNear=staticTargets=0;sampled={1.e9f,0,0};
     }
     void moving(V pos,double clock,double last){
@@ -109,11 +111,19 @@ public:
     void refresh(V pos,bool force=false){
         if(!force && len2(pos-sampled)<sq(4.f))return;
         sampled=pos;
-        near.clear();targets.clear();fields.clear();halls.clear();shafts.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
+        near.clear();targets.clear();linen.clear();fields.clear();halls.clear();shafts.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
         auto visit=[&](Cell id,Frame3 frame){
             V q=frame.local(pos);
             if(fabsf(q.x)>112||fabsf(q.z)>144)return;
             auto &ch=get(id);
+            for(const auto& s:ch.sites)if(s.type==Monument::Drying&&len2(s.at-q)<sq(s.size+s.dims.x+6.f)){
+                Linen::pieces(s,[&](Linen towel){
+                    if(len2(towel.pin.p-q)<sq(8.4f)){
+                        towel.pin=frame*towel.pin;
+                        linen.push_back(towel);
+                    }
+                });
+            }
             for(const auto& room:ch.halls)halls.emplace_back(room,frame);
             if(ch.hasScout&&len2(ch.hub-q)<sq(48.f))scouts.emplace_back(makeScout(ch.hub,id,seed),frame);
             for(const auto& mill:ch.cutters)cutters.emplace_back(mill,frame);

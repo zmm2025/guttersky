@@ -65,23 +65,22 @@ struct Interior {
     }
     void washing(){
         if(lod>=2)return;
-        cut(0,h*.765f,.167f,w-.097f,.048f,.046f,Cinder);
+        // A pole with wall sockets carries the pegs. The cloth is drawn
+        // with the moving objects, so it casts the same folds it shows.
+        float y0=h*.767f;
+        cut(0,y0,.178f,w-.097f,.046f,.056f,Cinder);
+        if(lod)return;
+        for(float side:{-1.f,1.f}){
+            float edge=side*(.5f*w-.064f);
+            cut(edge,y0,.086f,.062f,.078f,.227f,Bronze);
+            cut(edge,y0,.027f,.137f,.206f,.059f,Fir);
+        }
         int n=std::max(1,int(w/.762f));
-        auto choose=rng.pick(5);
-        for(int i=0;i<n;++i){
-            float pitch=(w-.277f)/n;
-            float u=(i+.5f-.5f*n)*pitch;
-            constexpr Ink colors[]={SeaGlass,Hibiscus,Suncloth,Lime,Ultramarine};
-            Ink tint=colors[(choose+i)%5];
-            float length=rng.range(.737f,1.44f);
-            float v=h*.767f-length*.5f;
-            cut(u,v,.22f,pitch*.811f,length,.06f,tint);
-            if(!lod){
-                tile(u,v-length*.34f,.255f,pitch*.812f,.055f,tint==Lime?Enamel:Lime);
-                tile(u,v-length*.413f,.256f,pitch*.811f,.019f,tint==Lime?Enamel:Lime);
-                for(float side:{-1.f,1.f})
-                    cut(u+side*pitch*.314f,h*.763f,.263f,.039f,.167f,.043f,Fir);
-            }
+        float step=(w-.277f)/n;
+        for(int i=0;i<n;i++)for(float side:{-1.f,1.f}){
+            float u=(i+.5f-.5f*n+side*.314f)*step;
+            cut(u,y0+.012f,.222f,.038f,.158f,.041f,Fir);
+            cut(u,y0+.023f,.227f,.045f,.025f,.048f,Bronze);
         }
     }
     void crock(float u,float v,float d,float scale,int tint){

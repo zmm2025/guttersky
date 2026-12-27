@@ -26,7 +26,7 @@ struct Capture {
         return take=="walkto"||take=="navigate"||take=="pin"||take=="ticket"||take=="kite"||take=="loftline"||take=="galley"||destination()>=0;
     }
 
-    bool photo=false;
+    bool photo=false,tripod=false;
     std::ofstream rgba,audio;
     struct Still {std::string name;V from,to;Cell lot;float time;};
     std::vector<Still> plates;
@@ -55,6 +55,7 @@ struct Capture {
             else if(arg=="--track")track={float(atof(val())),float(atof(val())),float(atof(val()))};
             else if(arg=="--sample")interval=std::max(1,atoi(val()));
             else if(arg=="--eye"){camera={float(atof(val())),float(atof(val())),float(atof(val()))};photo=true;}
+            else if(arg=="--tripod"){camera={float(atof(val())),float(atof(val())),float(atof(val()))};tripod=true;}
             else if(arg=="--to")target={float(atof(val())),float(atof(val())),float(atof(val()))};
             else if(arg=="--cell")address={atoll(val()),atoll(val()),atoll(val())};
             else if(arg=="--still")plates.push_back({val(),camera,target,address,elapsed});
@@ -175,6 +176,8 @@ struct App {
 
     Lens view{};
     V track{};
+    bool planted=false;
+    Cell tripodCell{};Lens tripod{};
     DeliveryRun delivery;
     RoofRun roof;
     CornerRun corner;
@@ -232,7 +235,11 @@ struct App {
     }
     bool photo=false,cursorTest=false;
     void init(Bundle& files,Capture &cap){
-        if(cap.test){track=cap.track;captureChase=cap.chase;}
+        if(cap.test){
+            track=cap.track;captureChase=cap.chase;
+            planted=cap.tripod;tripodCell=cap.address;
+            tripod={cap.camera,norm(cap.target-cap.camera,-Z),Y,48};
+        }
         if(!cap.test){
             auto epoch=std::chrono::system_clock::now().time_since_epoch();
             game.haulTime=fmod(std::chrono::duration<double>(epoch).count(),86400.);
@@ -300,6 +307,10 @@ struct App {
             if(cap.take=="swift"){
                 game.haulTime=SilkRun::begin;
                 game.depart(10);pose=previous=game.r;
+            }
+            if(cap.take=="laundry"){
+                game.restart(game.city.seed,WashRun::start(game.city.seed));
+                pose=previous=game.r;
             }
             if(cap.take=="banister"){
                 game.restart(game.city.seed,RailRun::start());
@@ -566,6 +577,7 @@ struct App {
                         in.lookY=(game.r.pitch-(.31f+.235f*sinf(float(game.time)*.278f)))*.027f;
                     }
                     else if(cap.take=="crossarm"||cap.take=="wallstep")in=roof.input(game,cap.take=="crossarm");
+                    else if(cap.take=="laundry")in=WashRun{}.input(game);
                     else if(cap.take=="banister")in=brass.input(game);
                     else if(cap.take=="corner")in=corner.input(game);
                     else if(cap.take=="wallpass")in=WallPass{}.input(game);
@@ -651,6 +663,10 @@ struct App {
         }
         // The inspection camera shares the interpolated gameplay pose. Leave
         // input, simulation and the listener at the runner's position.
+        if(planted){
+            Frame3 mount=placement(game.city.origin,tripodCell,game.city.seed);
+            return {mount.point(tripod.p),mount.b*tripod.dir,mount.b.y,tripod.fov};
+        }
         if(len2(track)>1.e-4f){
             V hip=pose.p+pose.up*(.92f-.31f*pose.compression);
             V offset=pose.right()*track.x+pose.forward*track.z+pose.up*track.y;
@@ -675,12 +691,14 @@ struct App {
         if(watching)draw.travel=take.travel;
         if(!photo&&!preview&&(active||live||watching)){
             Posture runner=watching?take.body:rig.live?rig.sample(sat(float(accumulator/tick))):Posture(r,game.city.near,game.clock);
-            bool outside=watching?(!firstPerson&&follow.external):len2(track)>1.e-4f||(captureChase&&follow.external);
+            bool outside=watching?(!firstPerson&&follow.external):planted||len2(track)>1.e-4f||(captureChase&&follow.external);
             draw.shadowOnly=courier.draw(draw.dynamic,runner,r,watching?take.clock:game.clock,
                                          !outside,draw.cast,camera.p,camera.fov);
             draw.runnerCount=courier.count();
             draw.runnerEnd=int(draw.dynamic.data.size());
             draw.runnerCenter=runner.pelvis;
+            draw.lines.body={r.p+r.up*(r.h-.168f),runner.pelvis-r.up*.269f,
+                             runner.arms[0].end,runner.arms[1].end};
             for(int i=0;i<2;i++){
                 const auto& l=runner.legs[i];
                 const auto& a=runner.arms[i];
@@ -694,7 +712,7 @@ struct App {
         }else draw.render(watching?prospect:game.city,camera,watching?take.weather:time,
             ease(11,23,r.speed())*opts.motion,r.landing*opts.motion,
             sat(r.boost*2+r.gravity.mix*.48f+(r.floating?.28f:0.f)),(live||watching)?0:screen==Screen::Title?.1f:.4f);
-        if(photo||len2(track)>1.e-4f)return;
+        if(photo||planted||len2(track)>1.e-4f)return;
         switch(screen){
             case Screen::Play:
                 if(opts.hud||opts.debug)ui.hud(game,opts,camera,dt);

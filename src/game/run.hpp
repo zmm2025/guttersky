@@ -135,7 +135,7 @@ struct Game {
     Cell checkpoint{};
     float clock=0,resetFlash=0,signal=0,delta=0;
     double time=0,firstTime=0,best=0,haulTime=0;
-    double boarded=-100.;
+    double boarded=-100.,lastBrush=-1.;
     bool onCable=false;
     float machinery=0,enginePan=0,ventilation=0,fanPan=0;
     int ward=0,visits=0;
@@ -157,7 +157,7 @@ struct Game {
     void restart(u64 seed,Anchor from={}){
         double pb=city.seed==seed?best:0;
         city.reset(seed,from.cell);
-        transit={};garden={};boarded=-100.;onCable=false;ventilation=fanPan=0;events.sounds.clear();
+        transit={};garden={};boarded=-100.;lastBrush=-1.;onCable=false;ventilation=fanPan=0;events.sounds.clear();
         safe=from;r=Runner{};r.p=safe.at;r.forward=safe.dir;r.up=r.floorN=safe.up;
         checkpoint=from.cell;clock=resetFlash=signal=0;
         time=0;firstTime=0;chamber=0;machinery=enginePan=0;sense=0;visits=0;ward=0;running=false;finished=false;valid=true;best=pb;
@@ -195,6 +195,7 @@ struct Game {
         auto beforeStep=Weir::read(city.origin,r.p,city.seed);
         listenToGarden(beforeStep.affinity);
         r.tick(city.near,city.fields,input,events,tick,beforeStep.axes.y);
+        if(!city.linen.empty()||r.brush>0)rustle();
         auto afterStep=Weir::read(city.origin,r.p,city.seed);
         Cell cell=afterStep.cell;
         V worldUp=afterStep.axes.y;
@@ -239,6 +240,40 @@ struct Game {
         }
         if(r.dropMeter>31.f&&!input.duck)reset();
         if(r.dropMeter>180.f)reset();
+    }
+    void rustle(){
+        float rate=len(r.v);
+        V crown=r.p+r.up*(r.h-.144f);
+        float score=0,side=r.sweep,weight=0;
+        if(rate>.45f)for(auto& s:city.linen){
+            V q=s.pin.local(crown);
+            if(fabsf(q.y+s.drop*.5f)>.5f*s.drop+.27f)continue;
+            V toward=s.pin.p-crown;
+            float reach=dot(toward,r.forward);
+            float delta=dot(r.right(),toward);
+            float distance=fabsf(delta)-s.width*.5f;
+            if(distance>.43f||fabsf(q.z)>2.16f||fabsf(q.x)>s.width*.5f+2.f)continue;
+            // A forearm leads a shoulder through the hanging edge.
+            if(r.grounded&&!r.slide&&r.h>1.61f&&dot(r.v,r.forward)>.64f&&
+               r.reach.left<=0&&!r.grip.active&&fabsf(dot(r.forward,s.pin.b.z))>.358f){
+                float lead=ease(std::clamp(rate*.186f+.65f,1.08f,2.13f),.538f,reach);
+                float w=lead*ease(-.771f,-.067f,reach)*ease(.411f,.063f,distance);
+                float which=delta>0?1.f:-1.f;
+                float priority=w*(which==r.sweep?1.48f:1.f)/(1.f+.87f*fabsf(delta));
+                if(priority>score){
+                    score=priority;side=which;weight=w;
+                    r.sweepPast=ease(.852f,-.09f,reach);
+                }
+            }
+            float offset=std::clamp(delta,-.26f,.26f);
+            if(haulTime-lastBrush<.218||fabsf(q.z)>.48f)continue;
+            if(s.gap2(crown)>=sq(.256f)&&s.gap2(crown-r.up*.261f+r.right()*offset)>=sq(.24f)&&
+               s.gap2(crown-r.up*.098f+r.forward*.399f+r.right()*offset)>=sq(.152f))continue;
+            events.emit(Cue::Brush,.372f+.553f*ease(.52f,10.f,rate),std::clamp(delta*1.31f,-.81f,.81f));
+            lastBrush=haulTime;
+        }
+        if(r.brush<.057f)r.sweep=side;
+        r.brush=approach(r.brush,r.sweep==side?weight:0,tick*(weight>r.brush?13.5f:8.31f));
     }
     void listenToGarden(float affinity){
         garden={};

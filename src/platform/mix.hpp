@@ -267,6 +267,7 @@ struct Mixer {
             case Cue::Land:play(Land+variant(2,3),.78f*gain,rnd.range(.85f,1.04f)-.105f*gain);break;
             case Cue::Skid:play(Skid+variant(3,3),.61f,rnd.range(.96f,1.21f),-.24f);break;
             case Cue::Vault:play(Push+variant(5,6),.26f,1.1f);play(Air,.31f,1.22f);break;
+            case Cue::Brush:fabric(true,.537f*gain);break;
             case Cue::Effort:exhale(false);break;
             case Cue::Plant:fabric(false,.23f*gain);play(Glove+variant(4,2),.48f*gain,rnd.range(.86f,1.14f),pan);break;
             case Cue::Grip:play(Clasp+variant(9,6),.68f*gain,rnd.range(.84f,1.08f),pan);break;

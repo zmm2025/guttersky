@@ -214,6 +214,10 @@ struct Planner {
     }
     void prop(Monument style,V base,Basis b,float height,V dimensions={}){
         trim(style,base,b,height,dimensions);
+        if(style==Monument::Drying){
+            V pole=base+b*V{0,height*.767f,.178f};
+            ch.fittings.emplace_back(pole,V{dimensions.x-.097f,.055f,.064f},b,Kind::Wall);
+        }
         if(style==Monument::Creel)panel(base,b,dimensions.x,height,Site::guard);
         if(style==Monument::Shutter)panel(base,b,dimensions.x,height-.215f,Site::sash);
     }
