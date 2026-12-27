@@ -21,6 +21,7 @@ class Courier {
     std::vector<Point> points;
     std::vector<Index> triangles;
     std::vector<Vertex> moving;
+    std::vector<float> collar;
     u32 hidden=0,folded=0;
 
     // Blend rigid motions as dual quaternions. Linear position blending
@@ -51,8 +52,9 @@ class Courier {
             return {q,{offset*q.w+cross(offset,q.v),-dot(offset,q.v)}};
         }
         V shift()const{return d.v*q.w-q.v*d.w+cross(q.v,d.v);}
+        float agreement(Motion b)const{return dot(q.v,b.q.v)+q.w*b.q.w;}
         void add(Motion b,float weight){
-            if(dot(q.v,b.q.v)+q.w*b.q.w<0)weight=-weight;
+            if(agreement(b)<0)weight=-weight;
             q=q+b.q*weight;
             d=d+b.d*weight;
         }
@@ -102,29 +104,73 @@ public:
             folded+=3;
         }
         moving.resize(h.vertices);
+        // Taper the first-person adjustment from the yoke to the hem
+        // and cuffs in bind space. Never shift a planted hand or foot.
+        collar.resize(h.vertices);
+        for(size_t i=0;i<points.size();i++)collar[i]=ease(-.027f,.436f,points[i].p.y);
         return true;
     }
-    int draw(Batch& m,const Posture& body,const Runner& r,float time,bool first,bool shadows){
+    int count()const{return int(triangles.size());}
+    int draw(Batch& m,const Posture& body,const Runner& r,float time,bool first,bool shadows,
+             V eye={},float fov=0){
         Skeleton rig(rest,body,r,time);
         std::array<Motion,Skeleton::count> motions;
         for(int i=0;i<Skeleton::count;i++)motions[i]=Motion::between(rest[i],rig.pose[i]);
         for(size_t i=0;i<points.size();i++){
             auto& p=points[i];
             Motion m=motions[p.bone[0]];
+            float match=1;
             if(p.weight[0]!=255){
                 float f=1.f/p.weight[0];
-                for(int j=1;j<4&&p.weight[j];j++)m.add(motions[p.bone[j]],f*p.weight[j]);
+                for(int j=1;j<4&&p.weight[j];j++){
+                    const Motion& b=motions[p.bone[j]];
+                    match=std::min(match,fabsf(motions[p.bone[0]].agreement(b)));
+                    m.add(b,f*p.weight[j]);
+                }
                 m.normalize();
             }
-            moving[i]={body.pelvis+m.shift()+m.q.turn(p.p),m.q.turn(p.n),p.dye};
+            V pos=m.shift()+m.q.turn(p.p),n=m.q.turn(p.n);
+            // Above the head, the arm can turn half a revolution
+            // relative to the rib cage. Both quaternion signs are then
+            // equally valid, so blend the two positions directly.
+            if(match<.31f){
+                V blend{},normal{};
+                for(int j=0;j<4&&p.weight[j];j++){
+                    auto& bone=motions[p.bone[j]];
+                    float w=p.weight[j]*(1.f/255.f);
+                    blend+=(bone.shift()+bone.q.turn(p.p))*w;
+                    normal+=bone.q.turn(p.n)*w;
+                }
+                float w=ease(.31f,.061f,match);
+                pos=lerp(pos,blend,w);
+                n=norm(lerp(n,normal,w),n);
+            }
+            moving[i]={body.pelvis+pos,n,p.dye};
         }
-        // Keep the head in the shadow pass when looking through its eyes.
+        // The body leans farther than the stabilized lens on a hard start,
+        // landing or swing. Fit the collar to that lens. Advancing the
+        // camera itself would let the player look through a wall.
+        V fit{};
+        if(first&&fov>0&&r.roll<=0){
+            V to=eye-body.chest;
+            float down=ease(.36f,1.45f,-r.pitch);
+            float spread=ease(62.f,113.f,fov);
+            float reach=lerp(.107f,.323f+.15f*spread,down);
+            float back=std::max(0.f,reach-dot(to,r.forward));
+            float low=std::max(0.f,.148f-dot(to,r.up));
+            fit=-r.forward*back-r.up*low;
+        }
+        // The sun still sees the complete, unadjusted runner, including
+        // the hood, even when a different set of vertices is needed here.
         auto mask=r.roll>0?folded:hidden;
-        auto skip=first&&!shadows?mask:0;
-        auto start=m.data.size();
-        m.data.resize(start+triangles.size()-skip);
-        for(size_t i=skip;i<triangles.size();i++)m.data[start+i-skip]=moving[triangles[i]];
-        return first&&shadows?int(start+mask):0;
+        bool adjust=len2(fit)>.000001f;
+        size_t split=first&&shadows?(adjust?triangles.size():mask):0;
+        size_t cut=first?mask:0,start=m.data.size(),view=start+split;
+        m.data.resize(view+triangles.size()-cut);
+        for(size_t i=0;i<split;i++)m.data[start+i]=moving[triangles[i]];
+        if(adjust)for(size_t i=0;i<moving.size();i++)moving[i].pos+=fit*collar[i];
+        for(size_t i=cut;i<triangles.size();i++)m.data[view+i-cut]=moving[triangles[i]];
+        return int(view);
     }
 };
 } // namespace gs

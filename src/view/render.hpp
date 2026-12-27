@@ -328,12 +328,13 @@ struct Stream {
 };
 struct Renderer {
     Program paint,depth,post,bloom;
-    Frame color,shadow,lightA,lightB;
+    Frame color,shadow,figure,lightA,lightB;
     Stream stream;
     std::array<MeshBuffer,3> changes;
     unsigned frame=0;
     Batch dynamic;
-    int shadowOnly=0;
+    int shadowOnly=0,runnerEnd=0,runnerCount=0;
+    V runnerCenter{};
     Ribbon ribbon;
     Vector4 contact[6]{};
     void imprint(int i,V ankle,V toe,V sole,V hand){
@@ -370,12 +371,16 @@ struct Renderer {
     }
     void begin(int w,int h){
         color.reset(std::max(64,int(w*scale)),std::max(64,int(h*scale)),&viewDepth);
-        if(cast)shadow.reset(shadowSize,shadowSize);
+        if(cast){
+            shadow.reset(shadowSize,shadowSize);
+            int n=shadowSize/2;
+            figure.reset(n,n);
+        }
         if(cast){
             int bw=color.t.texture.width/4,bh=color.t.texture.height/4;
             lightA.reset(bw,bh);lightB.reset(bw,bh);
         }
-        dynamic.clear();shadowOnly=0;ribbon.count=0;contact[0].w=0;
+        dynamic.clear();shadowOnly=runnerEnd=runnerCount=0;ribbon.count=0;contact[0].w=0;
     }
     void glint(){
         int w=lightA.t.texture.width,h=lightA.t.texture.height;
@@ -572,13 +577,25 @@ struct Renderer {
         rlDrawRenderBatchActive();
         rlDisableColorBlend();
         rlEnableDepthTest();rlEnableDepthMask();rlEnableBackfaceCulling();
+        Matrix modelLight{};
         if(cast){
             BeginTextureMode(shadow.t);
             ClearBackground(WHITE);
             depth.begin();depth.set("lightVP",light);depth.set("clockTime",time);
             stream.draw(depth,true);
-            depth.at(zero);live.draw();
+            depth.at(zero);live.draw(runnerEnd);
             rlDisableShader();EndTextureMode();
+            // Reserve a small light frustum for the courier. A whole
+            // district per map texel used to leave a hand just one pixel wide.
+            if(runnerCount){
+                modelLight=MatrixMultiply(MatrixLookAt(runnerCenter+sun*3.f,runnerCenter,zenith),
+                                          MatrixOrtho(-1.76,1.76,-1.76,1.76,.25,24.25));
+                BeginTextureMode(figure.t);
+                ClearBackground(WHITE);
+                depth.begin();depth.set("lightVP",modelLight);
+                depth.at(zero);live.draw(0,runnerCount);
+                rlDisableShader();EndTextureMode();
+            }
         }
         BeginTextureMode(color.t);
         viewDepth.begin();
@@ -598,7 +615,11 @@ struct Renderer {
         paint.set("haze",pal.haze);paint.set("shade",pal.shade);paint.set("warm",pal.warm);paint.set("accent",pal.accent);
         paint.set("pressPhase",PrintHouse::phase(travel));
         paint.set("clockTime",time);paint.set("focusRange",range);paint.set("shadows",cast?1.f:0.f);
+        paint.set("runnerCast",cast&&runnerCount?1.f:0.f);
         if(cast){
+            int subject=4;rlSetUniform(paint.loc("runnerMap"),&subject,RL_SHADER_UNIFORM_INT,1);
+            paint.set("runnerVP",modelLight);
+            rlActiveTextureSlot(subject);rlEnableTexture(figure.t.depth.id);
             int unit=3;rlSetUniform(paint.loc("shadowMap"),&unit,RL_SHADER_UNIFORM_INT,1);
             rlActiveTextureSlot(3);rlEnableTexture(shadow.t.depth.id);rlActiveTextureSlot(0);
         }
@@ -626,7 +647,7 @@ struct Renderer {
         }
         viewDepth.end();
         rlActiveTextureSlot(cloth);rlDisableTexture();rlActiveTextureSlot(0);
-        if(cast){rlActiveTextureSlot(3);rlDisableTexture();rlActiveTextureSlot(0);}
+        if(cast){rlActiveTextureSlot(3);rlDisableTexture();rlActiveTextureSlot(4);rlDisableTexture();rlActiveTextureSlot(0);}
         rlDisableShader();rlDisableDepthTest();rlEnableColorBlend();
         EndTextureMode();
         if(cast)glint();

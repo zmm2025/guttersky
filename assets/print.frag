@@ -10,6 +10,9 @@ flat in int ink;
 flat in float tone;
 out vec4 finalColor;
 uniform sampler2D shadowMap;
+uniform sampler2D runnerMap;
+uniform mat4 runnerVP;
+uniform float runnerCast;
 uniform sampler2D silk;
 uniform mat4 lightVP;
 uniform float shadowProjection;
@@ -48,6 +51,24 @@ float block(vec2 v,vec2 rad,vec2 aa){
     vec2 s=1.-smoothstep(rad,rad+max(aa,vec2(.0001)),abs(v));
     return s.x*s.y;
 }
+float runnerVisibility(vec3 n){
+    if(runnerCast<.5)return 1.;
+    vec3 a=(runnerVP*vec4(p,1.)).xyz*.5+.5;
+    if(max(abs(a.x-.5),abs(a.y-.5))>.495||a.z<=0.||a.z>.99)return 1.;
+    vec2 dims=vec2(textureSize(runnerMap,0));
+    vec2 pos=a.xy*dims-.5;
+    ivec2 center=ivec2(floor(pos+.5));
+    vec2 phase=pos-vec2(center);
+    float bias=.00014+.00019*(1.-abs(dot(n,sun)));
+    float lit=0.,total=0.;
+    for(int y=-1;y<=1;++y)for(int x=-1;x<=1;++x){
+        vec2 w=max(vec2(0.),1.55-abs(vec2(x,y)-phase));
+        float weight=w.x*w.y;
+        lit+=weight*step(a.z-bias,texelFetch(runnerMap,center+ivec2(x,y),0).r);
+        total+=weight;
+    }
+    return mix(lit/total,1.,smoothstep(.34,.95,a.z));
+}
 float lighting(vec3 n){
     vec3 a=sunPos.xyz*.5+.5;
     vec2 d=abs(a.xy-.5);
@@ -71,7 +92,7 @@ float lighting(vec3 n){
         float test=z+dot(c,slope);
         value+=weight.x*weight.y*step(test,texelFetch(shadowMap,base+offset,0).r);
     }
-    return mix(value,1.,smoothstep(.40,.49,max(d.x,d.y)));
+    return min(runnerVisibility(n),mix(value,1.,smoothstep(.40,.49,max(d.x,d.y))));
 }
 vec3 mist(vec3 dir){
     float key=pow(max(0.,dot(dir,normalize(sun-.55*gravityUp))),6.);

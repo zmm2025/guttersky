@@ -74,15 +74,20 @@ void main(){
         vec2 uv=gl_FragCoord.xy/max(3.65,viewport.y/219.);
         vec2 rot=mat2(.866,-.5,.5,.866)*uv;
         float dots=length(fract(rot)-.5);
-        float toner=smoothstep(.1,.28,l)*(1.-smoothstep(.51,.77,l))*(1.-smoothstep(32.,117.,z));
+        // Let coloured surfaces and the subject carry their own detail.
+        // Reserve halftones for shadowed middle distances.
+        float chroma=max(base.r,max(base.g,base.b))-min(base.r,min(base.g,base.b));
+        float toner=smoothstep(.095,.219,l)*(1.-smoothstep(.354,.568,l))*
+                    smoothstep(.93,4.36,z)*(1.-smoothstep(16.,59.,z))*
+                    (1.-.77*smoothstep(.07,.4,chroma));
         float dotMask=1.-smoothstep(.16,.34,dots);
         float hatch=smoothstep(.83,1.,sin((rot.x-rot.y)*3.14+n*.27));
-        float chip=dotMask*(.082+.044*smoothstep(.11,.48,1.-l));
-        base-=(chip+hatch*.026)*toner*intensity;
+        float chip=dotMask*(.028+.019*smoothstep(.11,.48,1.-l));
+        base-=(chip+hatch*.012)*toner*intensity;
         base=mix(base,vec3(.016,.027,.061),ink*.88*intensity);
         float offset=1.12+corner*(.18+4.*rush+4.*impact);
         float red=texture(texture0,p+dx*offset).r;
-        base.r=mix(base.r,red,(.13+.26*rush)*intensity);
+        base.r=mix(base.r,red,(.045+.18*rush)*intensity);
     }
     if(enhanced>.5){
         vec3 glow=texture(lightHaze,p).rgb;
@@ -95,7 +100,7 @@ void main(){
         skyTone*=1.-.35*smoothstep(.06,.98,abs(eyeRay.y));
         base=mix(base,skyTone,max(1.-surface.a,smoothstep(1100.,1500.,z)));
     }
-    base+=(n-.5)*.022*intensity;
+    base+=(n-.5)*.011*intensity;
     base=(base-.28)*1.047+.28;
     float t=smoothstep(.34,1.65,corner);
     base*=1.-.142*t;

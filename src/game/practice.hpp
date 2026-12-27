@@ -110,10 +110,12 @@ struct DeliveryRun {
 
 
 inline void atFactory(Game& g){
-    g.haulTime=0;
+    // Begin the rehearsal earlier in the service cycle. The train
+    // follows its normal timetable all the way through the descent.
+    g.haulTime=Tramway::period-1.52;
     g.r.p={31.23f,.404f,-24.72f};
     g.r.forward=Z;g.r.pitch=-.38f;
-    g.city.refresh(g.r.p,true);g.city.moving(g.r.p,0,0);
+    g.city.refresh(g.r.p,true);g.city.moving(g.r.p,g.haulTime,g.haulTime);
 }
 struct StopRun {
     int phase=0;
@@ -154,6 +156,50 @@ struct WallPass {
         aim.y=.12f-.49f*ease(63.f,128.f,float(k))+.31f*ease(159.f,232.f,float(k));
         auto in=steer(game.r,start().dir,aim,ease(336.f,290.f,float(k)));
         in.jump=k==58||k==157;
+        return in;
+    }
+};
+
+
+// Jump beside one of the paired work lights on the Salt Cut landing.
+// Lead the exit with the head, then let go before the bay edge.
+struct CornerRun {
+    static constexpr V lamp={-2.875f,-5.6f,7.86f};
+    static Anchor start(){
+        return {stops[4].cell,lamp-X*.689f+Z*16.88f+Y*.012f,-Z,Y};
+    }
+    bool jumped=false,caught=false;
+    Input input(Game& g){
+        auto& r=g.r;
+        float z=r.p.z-lamp.z;
+        if(r.grip.active)caught=true;
+        bool out=caught&&!r.grip.active;
+        float corner=out?1.f:(caught?.961f+.067f*ease(.0f,.12f,r.grip.age):.961f*ease(6.63f,-.951f,z));
+        float a=.5f*pi*corner;
+        V aim={sinf(a),-.112f-.193f*sinf(pi*corner),-cosf(a)};
+        auto in=steer(r,out?X:-Z,aim,out?ease(9.377f,5.311f,r.p.x-lamp.x):caught?0.f:1.f);
+        if(!jumped&&z<5.17f){in.jump=true;jumped=true;}
+        in.jumpDown=jumped&&!out;
+        return in;
+    }
+};
+
+// The pitch of the steps changes from market to market. The rail and
+// eye both follow the real slope, including the sideways push off.
+struct RailRun {
+    static constexpr float split=-9.15f;
+    static Anchor start(){return {stops[1].cell,{-37.364f,14.735f,19.188f},X,Y};}
+    bool jumped=false;
+    Input input(Game& g){
+        auto& r=g.r;
+        float x=r.p.x;
+        float look=ease(split-6.11f,split+1.73f,x)*-.86f;
+        float tilt=ease(-37.f,-31.f,x)*ease(split+2.51f,split-2.37f,x);
+        V dir={cosf(look),0,sinf(look)};
+        V gaze=dir-Y*(.217f+.519f*tilt+.28f*ease(-25.f,-19.f,x)*ease(split-2,split-7,x));
+        auto in=steer(r,dir,gaze,ease(9.5f,.83f,x));
+        in.duck=x> -32.5f&&!jumped;
+        if(r.seat.active&&x>split&&!jumped){in.jump=true;jumped=true;}
         return in;
     }
 };
@@ -444,7 +490,8 @@ struct CourtRun {
 // This route is performed entirely with player inputs. The clock of
 // the nearest Lamplighter is set once, before the run starts.
 struct LighterRun {
-    static constexpr double depart=.666;
+    static constexpr float climb=1.44f;
+    static constexpr double depart=.666-climb;
     static constexpr Cell foot{3,0,0};
     static constexpr int stop=9;
     bool launched=false,aboard=false;
@@ -458,6 +505,7 @@ struct LighterRun {
         if(!aboard){
             const float line=c.datum-7.184f;
             V dir=p.x<6.188f?V{1,0,std::clamp((line-p.z)*.211f,-.67f,.67f)}:V{1,0,-1.21f};
+            t-=climb;
             float shoulder=ease(2.37f,3.71f,t),fall=ease(3.122f,4.12f,t);
             float rise=ease(1.22f,2.142f,t)*ease(3.147f,2.36f,t);
             V aim={1,.112f+rise*.227f-.276f*shoulder-.21f*fall,-.224f-.813f*shoulder};
@@ -466,6 +514,7 @@ struct LighterRun {
             if(!launched||!r.grounded||r.carrier!=m.token(0))return in;
             aboard=true;
         }
+        t-=climb;
         auto f=from*m.deck(g.haulTime,0);
         float glance=ease(6.611f,8.771f,t)*ease(14.037f,10.886f,t);
         float head=ease(4.117f,5.627f,t);
@@ -483,7 +532,7 @@ struct GlassRun {
     bool off=false,landed=false,done=false;
     int leg=1;
     std::vector<V> walk;
-    float leave=16.91f;
+    float leave=16.91f+LighterRun::climb;
     Input input(Game& g){
         auto& r=g.r;
         auto shaft=Cradle::plan(0,0,g.city.seed);
@@ -493,9 +542,10 @@ struct GlassRun {
         V q=f.local(r.p);
         if(!ride.aboard||g.clock<leave){
             auto in=ride.input(g);
-            if(g.clock>14.52f){
+            float t=g.clock-LighterRun::climb;
+            if(t>14.52f){
                 V gaze={1,-.223f,-.371f};
-                V aim=lerp(r.facing(),f.b*gaze,ease(14.52f,16.34f,g.clock));
+                V aim=lerp(r.facing(),f.b*gaze,ease(14.52f,16.34f,t));
                 return steer(r,f.b.x,aim,0);
             }
             return in;
@@ -545,6 +595,7 @@ struct SilkRun {
     // of the rest of the route and of contact with the runner.
     static constexpr int approach=59;
     static constexpr double begin=1.187-approach*tick;
+    static constexpr int climb=126;
     static constexpr int kick=168;
     static constexpr float turn=.934f;
     int stage=0;
@@ -583,7 +634,10 @@ struct SilkRun {
             return in;
         }
         V p=Fold::frame(CZ,g.city.origin).point(r.p);
-        if(stage==int(std::size(course))-1&&k>=1330){
+        // Allow the two ascents an extra second. Use it out of the
+        // look around on the carrier, before leaving at the same stop.
+        if(stage==int(std::size(course))-1&&k>=1330+climb){
+            k-=int(roundf(climb*ease(2093.f,1650.f+climb,float(k))));
             if(k<1650){
                 V along=norm(-Z-X*.381f);
                 V leave={sinf(1.292f),0,-cosf(1.292f)};

@@ -246,6 +246,38 @@ inline RayHit ray(V origin,V dir,float distance,Scene scene,const Solid* ignore=
     return best;
 }
 
+// Fit a hand or a shoe to the finite face under a known contact.
+// Slide towards the post, leaving room for the pad where possible.
+// Probe it again so a corner, round column or hole cannot supply a
+// fictitious contact on the plane extending beyond the object.
+inline RayHit fitPad(const RayHit& face,V aim,float margin){
+    if(!face)return {};
+    const Solid& s=*face.hit;
+    V n=face.normal;
+    V at=aim+n*dot(face.point-aim,n);
+    if(s.form==Solid::Form::Box){
+        for(int k=0;k<3;k++){
+            V side=s.b.axis(k);
+            if(fabsf(dot(side,n))>.99f)continue;
+            float half=component(s.r,k);
+            float safe=half-std::min(half*.47f,margin);
+            float reach=dot(at-s.c,side);
+            at+=side*(std::clamp(reach,-safe,safe)-reach);
+        }
+    }else if(s.form==Solid::Form::Cylinder){
+        float cap=dot(n,s.b.z);
+        if(fabsf(cap)>.99f)
+            at=s.c+s.b.z*(s.r.z*cap)+limit(reject(at-s.c,s.b.z),s.r.x*.65f);
+        else{
+            V side=norm(cross(n,s.b.z));
+            float h=std::max(0.f,s.r.z-margin);
+            float d=std::clamp(dot(at-s.c,side),-.316f*s.r.x,.316f*s.r.x);
+            at=s.c+s.b.z*std::clamp(dot(at-s.c,s.b.z),-h,h)+n*s.r.x+side*d;
+        }
+    }
+    return ray(at+n*.103f,-n,.25f,Scene(&s,1));
+}
+
 inline bool clear(V p,V up,float h,float radius,Scene scene,float tolerance=.003f){
     for(const auto& solid:scene)if(collide(p,up,h,radius,solid).depth>tolerance)return false;
     return true;

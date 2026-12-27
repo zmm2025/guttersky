@@ -97,8 +97,35 @@ int trail(){
     return 0;
 }
 
+int viewLimits(){
+    // Repeat a sprint start at both ends of free look, including a
+    // sideways gravity frame and an interpolated replay sample.
+    for(float pitch:{-1.555f,1.485f})for(V up:{Y,-Y,X}){
+        Runner r;
+        r.up=r.floorN=up;
+        r.p=up*.001f;r.pitch=pitch;
+        Solid ground(-up*.5f,{96,1,96},{cross(-Z,up),up,Z});
+        Events events;
+        for(int i=0;i<290;i++){
+            Runner prev=r;
+            Input input{.advance=1};
+            input.jump=i==96;
+            input.jumpDown=i>=96&&i<130;
+            input.duck=i>=190;
+            r.tick({&ground,1},{},input,events,tick,up);
+            for(float motion:{0.f,1.f}){
+                auto pose=tween(prev,r,.5f);
+                auto lens=eyes(pose,74,motion);
+                if(dot(lens.right(),pose.right())<.81f||dot(lens.dir,pose.forward)<.001f||
+                   !std::isfinite(len(lens.p))||fabsf(dot(lens.dir,lens.up))>.0001f)return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 int main(){
-    int film=trail(),sound=audio();
-    printf("Replay movement %d sound %d\n",film,sound);
-    return film||sound;
+    int film=trail(),sound=audio(),view=viewLimits();
+    printf("Replay movement %d sound %d view %d\n",film,sound,view);
+    return film||sound||view;
 }

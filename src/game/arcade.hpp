@@ -368,8 +368,10 @@ struct Arcade:Stonework {
                 // Finish flush with the tensioned edge and leave the
                 // loading lane outside the stair clear for the cart.
                 float s=row<0?-1.f:1.f,u=23.258f,t=u/sill;
-                float lip=hem-sag*(1.f-t*t)+.083f;
-                V a=at(u,c.deck,s*.781f),tip=at(u,lip,z-s*half);
+                // Leave room for the hem under the nosing. A projecting
+                // edge here made the shoe step up twice onto one tread.
+                float lip=hem-sag*(1.f-t*t)+.112f;
+                V a=at(u,c.deck,s*.781f),tip=at(u,lip,z-s*(half+.091f));
                 flight(a,tip,2.714f,side());
                 for(float f:{.329f,.691f,.939f}){
                     V seat=lerp(a,tip,f);
@@ -384,7 +386,8 @@ struct Arcade:Stonework {
                 beam(pin-side()*.347f,pin+side()*.744f,.581f,.73f,F::Copper);
                 for(int i=0;i<n;i++){
                     V a=tie(i,j,0).at,q=tie(i+1,j,0).at;
-                    beam(a,q,.183f,.181f,F::Wood);
+                    float tuck=outside&&j==(row<0?d:0)?.085f:0.f;
+                    beam(a-Y*tuck,q-Y*tuck,.183f,.181f,F::Wood);
                     if(!near()||(i+row)%2==0)continue;
                     V root=.5f*(a+q),weight=root-Y*.896f;
                     b.tube(root,weight,.043f,Kind::Pipe,Branch);

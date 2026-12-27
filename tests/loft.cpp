@@ -29,7 +29,8 @@ int crossMill(Game& g,u64 seed,MillPath lane,bool reverse,float early,float& slo
     ArcadeRun driver;
     int flights=0;
     bool onStairs=false;
-    for(int k=0;k<3600;k++){
+    FlightPace pace;
+    for(int k=0;k<4950;k++){
         auto in=driver.follow(g,CZ,p,early);
         g.step(in);g.events.sounds.clear();
         const auto& r=g.r;
@@ -43,7 +44,7 @@ int crossMill(Game& g,u64 seed,MillPath lane,bool reverse,float early,float& slo
         onStairs=r.groundKind==Kind::Stair;
         if(k<=60)continue;
         measurePace(slow,k*tick,r.speed());
-        if(!r.grounded||(k*tick<1.6f?lostPace(k*tick,r.speed()):r.speed()<11.76f)||r.speed()>12.03f||g.resetFlash>0){
+        if(!r.grounded||!pace.holds(r,k*tick,11.76f)||r.speed()>12.03f||g.resetFlash>0){
             printf("Interrupted lane %zu back %d turn %.2f at %.2f %.2f %.2f speed %.3f\n",
                 p.size(),reverse,early,here.x,here.y,here.z,r.speed());
             return 1;
@@ -57,7 +58,7 @@ int crossMill(Game& g,u64 seed,MillPath lane,bool reverse,float early,float& slo
 int transfers(Game& g,u64 seed){
     g.restart(seed);SilkRun run;
     g.haulTime=SilkRun::begin;g.depart(10);
-    constexpr int from[]={122,1415,2042},leap[]={168,1474,2246};
+    constexpr int from[]={122,1415+SilkRun::climb,2042},leap[]={168,1474+SilkRun::climb,2246};
     int failed=0;
     for(int n=0;n<3;n++){
         while(g.time<(from[n]+SilkRun::approach-.5)*tick){

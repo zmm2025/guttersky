@@ -177,6 +177,8 @@ struct App {
     V track{};
     DeliveryRun delivery;
     RoofRun roof;
+    CornerRun corner;
+    RailRun brass;
     GardenRun gardens;
     ArcadeRun hall;
     Cell market{};
@@ -299,6 +301,14 @@ struct App {
                 game.haulTime=SilkRun::begin;
                 game.depart(10);pose=previous=game.r;
             }
+            if(cap.take=="banister"){
+                game.restart(game.city.seed,RailRun::start());
+                pose=previous=game.r;
+            }
+            if(cap.take=="corner"){
+                game.restart(game.city.seed,CornerRun::start());
+                pose=previous=game.r;
+            }
             if(cap.take=="wallpass"){
                 game.restart(game.city.seed,WallPass::start());
                 pose=previous=game.r;
@@ -384,7 +394,7 @@ struct App {
             else if(cap.take=="siphon")game.haulTime=CableRun::begin;
             else if(cap.take=="swift")game.haulTime=SilkRun::begin;
             else if(cap.take=="lamplighter"||cap.take=="glass")game.haulTime=LighterRun::depart;
-            else if(cap.take!="delivery"&&cap.take!="commute"&&cap.take!="hoist"&&cap.take!="intake")game.haulTime=time;
+            else if(cap.take!="fireescape"&&cap.take!="delivery"&&cap.take!="commute"&&cap.take!="hoist"&&cap.take!="intake")game.haulTime=time;
         }
     }
     void compose(const Capture& cap){
@@ -556,6 +566,8 @@ struct App {
                         in.lookY=(game.r.pitch-(.31f+.235f*sinf(float(game.time)*.278f)))*.027f;
                     }
                     else if(cap.take=="crossarm"||cap.take=="wallstep")in=roof.input(game,cap.take=="crossarm");
+                    else if(cap.take=="banister")in=brass.input(game);
+                    else if(cap.take=="corner")in=corner.input(game);
                     else if(cap.take=="wallpass")in=WallPass{}.input(game);
                     else if(cap.take=="siphon")in=cable.input(game);
                     else if(cap.take=="swift")in=silk.input(game);
@@ -664,7 +676,11 @@ struct App {
         if(!photo&&!preview&&(active||live||watching)){
             Posture runner=watching?take.body:rig.live?rig.sample(sat(float(accumulator/tick))):Posture(r,game.city.near,game.clock);
             bool outside=watching?(!firstPerson&&follow.external):len2(track)>1.e-4f||(captureChase&&follow.external);
-            draw.shadowOnly=courier.draw(draw.dynamic,runner,r,watching?take.clock:game.clock,!outside,draw.cast);
+            draw.shadowOnly=courier.draw(draw.dynamic,runner,r,watching?take.clock:game.clock,
+                                         !outside,draw.cast,camera.p,camera.fov);
+            draw.runnerCount=courier.count();
+            draw.runnerEnd=int(draw.dynamic.data.size());
+            draw.runnerCenter=runner.pelvis;
             for(int i=0;i<2;i++){
                 const auto& l=runner.legs[i];
                 const auto& a=runner.arms[i];

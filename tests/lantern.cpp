@@ -87,7 +87,7 @@ int board(const Lamplighter& m,double phase){
     g.haulTime=phase;
     g.depart(script.stop);
     int rides=0;
-    for(int t=0;t<1560;t++){
+    for(int t=0;t<1560+int(LighterRun::climb/tick);t++){
         g.step(script.input(g));g.events.sounds.clear();
         if(g.r.carrier==m.token(0))rides++;
         if(script.aboard&&g.r.carrier!=m.token(0))return 1;
@@ -129,7 +129,8 @@ int streets(Cradle c,u64 seed){
                 g.restart(seed,{base,floor.point(points[0]+Y*.131f),floor.b*forward,floor.b.y});
                 size_t next=1;
                 bool end=false;
-                for(int t=0;t<1740;t++){
+                FlightPace check;
+                for(int t=0;t<2630;t++){
                     auto &r=g.r;
                     auto f=placement(g.city.origin,id,seed);
                     V q=f.local(r.p);
@@ -145,7 +146,7 @@ int streets(Cradle c,u64 seed){
                     g.step(steer(r,dir,dir));g.events.sounds.clear();
                     if(t<90)continue;
                     measurePace(worst,t*tick,r.speed());
-                    if((t*tick<1.6f?lostPace(t*tick,r.speed()):r.speed()<10.8f)||!r.grounded||g.resetFlash>0)break;
+                    if(!check.holds(r,t*tick,10.8f)||!r.grounded||g.resetFlash>0)break;
                 }
                 if(!end)printf("Blocked on bridge %d lane %d direction %d at %.2fs\n",j,int(high),hand,g.clock);
                 failed+=!end;
@@ -170,16 +171,19 @@ int airCourt(Cradle c,u64 seed){
         float pace=100.f;
         int air=0;
         V p{};
-        for(int i=0;i<2922&&!trial.done;i++){
+        FlightPace check;
+        bool steady=true;
+        for(int i=0;i<4710&&!trial.done;i++){
             g.step(trial.follow(g,bank,path,2.234f));g.events.sounds.clear();
             p=Fold::frame(bank,g.city.origin).point(g.r.p);
             if(i<102)continue;
             measurePace(pace,i*tick,g.r.speed());
             if(!g.r.grounded)air++;
-            if(g.resetFlash>0||pace<9.f)break;
+            steady&=check.holds(g.r,i*tick,11.4f);
+            if(g.resetFlash>0||!steady)break;
         }
         worst=std::min(worst,pace);total++;
-        if(!trial.done||pace<11.4f||air>2||fabsf(p.y-path.back().y)>.381f){
+        if(!trial.done||!steady||air>2||fabsf(p.y-path.back().y)>.381f){
             printf("Air court stopped at %.2f %.2f %.2f, step %d of %d, min %.2f m/s\n",
                 p.x,p.y,p.z,trial.corner,int(path.size()),pace);
             failed++;
@@ -210,10 +214,11 @@ int balcony(u64 seed){
     CourtRun trial;
     if(!trial.start(g,seed))return 1;
     auto &run=trial.run;
-    for(int t=0;t<4080&&!run.done;t++){
+    FlightPace pace;
+    for(int t=0;t<5490&&!run.done;t++){
         g.step(trial.input(g));g.events.sounds.clear();
         if(g.resetFlash>0)break;
-        if(g.clock>trial.arrival+1.22f&&g.r.speed()<9.f)break;
+        if(g.clock>trial.arrival+1.22f&&!pace.holds(g.r,g.clock,9.f))break;
     }
     auto p=Fold::frame(CX,g.city.origin).point(g.r.p);
     if(run.done&&fabsf(p.y-Cradle::floor)<.231f)return 0;
@@ -227,12 +232,13 @@ int exchange(float start){
     run.leave=start;
     g.haulTime=LighterRun::depart;
     g.depart(LighterRun::stop);
-    for(int t=0;t<5000;t++){
+    FlightPace pace;
+    for(int t=0;t<7040;t++){
         auto in=run.input(g);
         if(run.done)return 0;
         g.step(in);g.events.sounds.clear();
         if(g.resetFlash>0)break;
-        if(g.clock>21.3f&&(!g.r.grounded||g.r.speed()<10.64f))break;
+        if(run.landed&&(!g.r.grounded||!pace.holds(g.r,g.clock-start,10.64f)))break;
     }
     printf("Missed exchange leaving at %.2fs, corner %d, time %.2fs\n",start,run.leg,g.clock);
     return 1;
@@ -283,10 +289,10 @@ int main(){
     if(!c)return 2;
     Lamplighter worker{c};
     int failures=gait(worker);
-    for(double t:{.377,.489,LighterRun::depart,.81,.963})failures+=board(worker,t);
+    for(double t:{-.289,-.177,0.,.144,.297})failures+=board(worker,LighterRun::depart+t);
     for(int car:{0,2,5})for(float x:{0.f,-3.814f,3.554f})failures+=ride(worker,car,x);
     for(int i=0;i<52;i++)failures+=balcony(i?10000+hash64(i*7783)%90000:homeSeed);
-    for(int i=0;i<11;i++)failures+=exchange(16.277f+.105f*i);
+    for(int i=0;i<11;i++)failures+=exchange(16.277f+LighterRun::climb+.105f*i);
     failures+=airHouses();
     for(u64 seed:{homeSeed,homeSeed+1681,homeSeed+39111})
         failures+=streets(Cradle::plan(0,0,seed),seed);

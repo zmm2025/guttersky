@@ -1,6 +1,7 @@
 #include "game/practice.hpp"
 #include "game/posture.hpp"
 #include <cstdio>
+#include "pace.hpp"
 using namespace gs;
 
 namespace {
@@ -18,6 +19,8 @@ struct Check {
             if(fabsf(upper-a)>.055f||fabsf(lower-b)>.055f)errors++;
             return;
         }
+        // Protect the hinge from folding back into the thigh or biceps.
+        if(dot(l.joint-l.root,l.end-l.joint)<-.87f*upper*lower)errors++;
         lengthError=std::max({lengthError,fabsf(upper-a),fabsf(lower-b)});
         rootStep=std::max(rootStep,len(l.root-old.root));
         hingeStep=std::max(hingeStep,len(l.joint-old.joint));
@@ -65,7 +68,7 @@ struct Check {
             }
             if(r.grip.active&&r.grip.overhead){
                 V pivot=r.grip.pivot+r.grip.pole*(i?.218f:-.218f);
-                V hook=a.end+a.along*.071f-a.normal*(r.grip.radius+.027f);
+                V hook=a.end+a.along*.071f-a.normal*r.grip.depth();
                 grabError=std::max(grabError,len(hook-pivot));swing++;
             }
         }
@@ -94,7 +97,7 @@ int actual(Route route,bool flying=false){
     if(route==Lamp||route==Kiosk){r.forward=roof.approach(route==Lamp);r.pitch=.118f;}
     bool kick=false,spring=false,climbed=false;
     float lastEye=0,yield=0,drive=0;
-    int n=route==Stairs?1180:route==Gallery?412:route==RailVault?292:339;
+    int n=route==Stairs?1580:route==Gallery?412:route==RailVault?292:339;
     for(int i=0;i<n;i++){
         Cell before=g.city.origin;
         int runUp=flying?-22:54;
@@ -106,6 +109,13 @@ int actual(Route route,bool flying=false){
         for(auto s:g.events.sounds)if(s.type==Cue::Kick)kick=true;
         g.events.sounds.clear();
         c.sample(r,g.city.near);
+        if(route==RailVault||route==Kiosk||route==Gallery){
+            for(auto& arm:c.track.now.arms){
+                V forearm=norm(arm.end-arm.joint);
+                if(dot(forearm,arm.along)<cosf(87.f*rad)||
+                   fabsf(dot(forearm,cross(arm.along,arm.normal)))>sinf(34.f*rad))c.errors++;
+            }
+        }
         if(route==Kiosk&&r.reach.high&&r.reach.left>0){
             const auto& pose=c.track.now;
             V edge=r.reach.lip(),out=norm(cross(r.reach.edge,r.reach.normal));
@@ -202,6 +212,153 @@ int carrier(){
     return c.result("turning deck");
 }
 
+// Run at the upright and spot an exit in the air. Changing the head
+// angle must not hand the post to the other arm. Starting the same jump
+// farther out or at a walk must still leave a loaded hand on the post.
+int pivots(){
+    int turns=0,samples=0,failed=0;
+    float worst=0,drift=0;
+    for(int side:{-1,1})for(float gap:{.522f,.619f,.713f,.811f})
+    for(float angle:{0.f,.614f,1.054f,1.571f,2.21f})for(bool walk:{true,false})
+    for(bool early:{false,true}){
+        std::vector<Solid> street{{{0,-1,0},{40,2,80}},
+            {{side*gap,2.68f,0},{.145f,5.36f,.145f},Basis{},Kind::Lamp,Overlook}};
+        Runner r;Events ev;PoseTrack body;
+        r.p={0,.004f,8.32f};r.v=-Z*(walk?7.3f:11.9f);
+        int held=0;
+        float yaw=0;
+        bool took=false,left=false;
+        V pivot{};
+        for(int i=0;i<222;i++){
+            bool active=r.grip.active;
+            if(r.p.z<3.35f)yaw=std::min(angle,yaw+.084f);
+            Input in{};
+            in.lookX=side*yaw-atan2f(r.forward.x,-r.forward.z);
+            in.jump=!took&&r.p.z<4.8f;
+            took|=in.jump;
+            in.jumpDown=took&&(!early||held<9);
+            if(!took){in.advance=1;in.walk=walk;}
+            r.tick(street,{},in,ev);
+            body.advance(r,street,i*tick);
+            if(r.grip.active){
+                if(held==0)pivot=r.grip.pivot;
+                if(r.grip.hand!=side||r.grip.overhead||len(r.grip.pivot-pivot)>.001f)failed++;
+                const auto& arm=body.now.arms[side>0];
+                V q=arm.end+arm.along*.071f-arm.normal*r.grip.depth();
+                drift=std::max(drift,len(q-pivot));
+                float flex=acosf(std::clamp(dot(norm(arm.end-arm.joint),arm.along),-1.f,1.f));
+                worst=std::max(worst,flex/rad);
+                held++;samples++;
+            }else if(active){
+                float exit=atan2f(side*r.v.x,-r.v.z);
+                float goal=angle>0?angle:.5f*pi;
+                float minimum=walk?4.5f:goal<.8f?7.1f:8.4f;
+                if(!early&&(fabsf(exit-goal)>.224f||r.speed()<minimum||r.speed()>(walk?7.3f:11.9f)))failed++;
+                if(early&&(held!=9||exit>1.01f))failed++;
+                left=true;break;
+            }
+        }
+        if(!left)failed++;
+        turns++;
+    }
+    printf("Post turns %d, %d grip samples, %.4f m drift, %.1f degree wrist, %d missed exits\n",
+           turns,samples,drift,worst,failed);
+    return failed||drift>.006f||worst>77.f;
+}
+
+// Run down the stair rail, spot a second exit over the left shoulder
+// and kick out to the gallery. The hand must follow the same rail the
+// seat rides. A jump off the last post would overshoot the balcony.
+int banister(){
+    Game g;RailRun run;Check c;
+    g.restart(homeSeed,run.start());
+    int starts=0,supports=0,mounted=0;
+    float speed=0,exit=0,gap=0;
+    auto& r=g.r;
+    for(int t=0;t<558;++t){
+        bool riding=r.seat.active;
+        g.step(run.input(g));
+        for(auto e:g.events.sounds)if(e.type==Cue::Stamp)supports++;
+        g.events.sounds.clear();
+        c.sample(r,g.city.near);
+        const auto& s=r.seat;
+        if(!riding&&s.active){starts++;speed=s.pace;}
+        if(riding&&!s.active){
+            if(r.v.y<6.f||r.v.z> -7.f||s.pace<speed+3.f)c.errors++;
+            exit=r.speed();
+        }
+        if(!s.active||!r.slide||r.slideTime<.075f)continue;
+        const auto& pose=c.track.now;
+        const auto& a=pose.arms[0];
+        V contact=a.end+a.along*.062f-a.normal*.043f;
+        V top=s.top+s.axis*s.line;
+        gap=std::max(gap,len(contact-top+s.axis*.354f));
+        float height=dot(pose.pelvis-top,s.normal);
+        if(height<.12f||height>.14f||!r.grounded||r.seated<.98f)c.errors++;
+        mounted++;
+    }
+    printf("Seat %d entries, %d samples, %d posts, %.4f m palm gap, %.2f m/s exit\n",
+           starts,mounted,supports,gap,exit);
+    if(starts!=1||mounted<168||supports<4||gap>.008f||exit<12.f||
+       !r.grounded||r.speed()<9.f||fabsf(r.p.y-3.18f)>.09f)c.errors++;
+    return c.result("Market rail");
+}
+
+// Reject a return run, a low crosspiece, a blocked arc and a reach too
+// far sideways. Mounting is always deliberate, including a drop from above.
+int entrances(){
+    int errors=0,tries=0;
+    for(float roll:{0.f,1.43f,-1.91f,pi})for(float angle:{.183f,.467f,.561f}){
+        Basis city=Basis{}.turn(Z,roll).turn(Y,.376f);
+        Basis pitch=city*Basis{}.turn(X,angle);
+        V start=city.y*.93f;
+        for(int n=0;n<10;n++){
+            std::vector<Solid> scene{{start+pitch.z*7.f-pitch.y*.054f,
+                {.104f,.108f,14.f},pitch,Kind::Rail,n==2?Under:n==3?Pylon:0u}};
+            if(n==4)scene.emplace_back(city.y*2.116f,V{3,.178f,3},city);
+            Runner r;Events ev;
+            r.p=city.z*-1.93f+city.x*(n==5?.92f:.431f);
+            r.up=city.y;r.v=city.z*(n==1?-10.f:10.f);r.forward=city.z;
+            if(n==7||n==9){
+                r.p=start+pitch.z*4.f+city.y*.166f;
+                r.grounded=false;r.v-=city.y*(n==7?7.1f:.43f);
+            }
+            Input in{};in.duck=n!=0;
+            bool entry=r.rideRail(scene,in,ev,tick);
+            if(entry!=(n>=6&&n<=8))errors++;
+            if(entry){
+                for(int j=0;j<71;++j)r.rideRail(scene,in,ev,tick);
+                if(!r.grounded||!r.slide||!r.seat.active)errors++;
+                if(n==8)for(int j=0;j<275&&r.seat.active;++j)r.rideRail(scene,in,ev,tick);
+                else{in.duck=false;r.rideRail(scene,in,ev,tick);}
+                if(r.seat.active||r.grounded||dot(r.v,city.z)<6.f||dot(r.v,city.y)>0)errors++;
+            }
+            tries++;
+        }
+    }
+    printf("Rail entries %d, %d failures\n",tries,errors);
+    return errors>0;
+}
+
+int corner(){
+    Game g;CornerRun run;Check c;
+    g.restart(homeSeed,run.start());
+    int reach=0,catchTicks=0;
+    float angle=0;
+    for(int i=0;i<385;i++){
+        auto& r=g.r;
+        bool was=r.grip.active;
+        g.step(run.input(g));g.events.sounds.clear();
+        c.sample(r,g.city.near);
+        if(!run.caught&&r.readyGrip>.19f)reach++;
+        if(r.grip.active&&!r.grip.overhead)catchTicks++;
+        if(was&&!r.grip.active)angle=atan2f(r.v.x,-r.v.z)/rad;
+    }
+    if(reach<12||catchTicks<22||angle<82.f||angle>105.f||!g.r.grounded||
+       g.r.p.x<5.5f||fabsf(g.r.p.z-CornerRun::lamp.z) >1.6f)c.errors++;
+    return c.result("Salt Cut");
+}
+
 // The same pair of shoes has to touch the pitched frame, a moving tray,
 // the switchback, the other wall and finally a second tray on its way up.
 int printRun(){
@@ -209,6 +366,7 @@ int printRun(){
     g.haulTime=SilkRun::begin;
     g.depart(10);
     Check c;auto& r=g.r;
+    FlightPace pace;
     float minPace=100;
     int pitched=0,ridingDown=0,ridingUp=0,cloth=0;
     float slip=0,top=0,hoist=0,awning=0;
@@ -232,18 +390,67 @@ int printRun(){
         if(r.carrier&&r.supportVelocity.y< -4.f){down=r.carrier;ridingDown++;}
         if(r.carrier&&r.supportVelocity.y>4.f){up=r.carrier;ridingUp++;}
         int frame=i-SilkRun::approach;
-        if(frame>389&&frame<1346)minPace=std::min(minPace,r.speed());
-        if(frame>1040&&frame<1330&&r.speed()<11.8f)c.errors++;
+        if(frame>389&&frame<1346+SilkRun::climb){
+            minPace=std::min(minPace,r.speed());
+            if(!pace.holds(r,frame*tick,11.45f))c.errors++;
+        }
         if(g.resetFlash>0)c.errors++;
     }
     printf("two rolls %d down, %d up, %d sideways, stair approach min %.2f, deck %.2f, path %.2f\n",
         ridingDown,ridingUp,pitched,minPace,top,r.path);
     if(!down||!up||down==up||ridingDown<47||ridingUp<440||pitched<66||
-       minPace<11.45f||top<70.f||r.path<275||!r.grounded||c.treads<12||
+       minPace<5.2f||minPace>6.8f||top<70.f||r.path<275||!r.grounded||c.treads<12||
        fabsf(r.p.y-Loom::crown)>.021f||g.city.origin!=CZ+CZ||slip<16.f||
        cloth<192||hoist<.94f||awning<.87f)c.errors++;
     printf("table %.2f, %d cloth samples, sound %.3f & %.3f, y %.3f\n",slip,cloth,hoist,awning,r.p.y);
     return c.result("silk");
+}
+
+// Approach off centre and in a turned gravity frame. A hand projected
+// onto an infinite plane would miss these posts by a full palm width.
+int pillars(){
+    int contacts=0,grips=0,errors=0;
+    for(float width:{.10f,.23f,.395f})for(float offset:{-.033f,.021f})for(int mode=0;mode<4;mode++){
+        float h=mode==2?1.95f:mode==3?3.47f:9.f;
+        Frame3 frame{{7.f,14.f,31.f},Basis{}.turn(Y,.481f).turn(X,-1.71f)};
+        Solid s=mode==1?Solid::cylinder({offset,0,-width*.5f},{offset,h,-width*.5f},width*.5f,Kind::Support):
+            Solid({offset,h*.5f,-.625f},{width,h,1.25f},{},Kind::Wall);
+        Solid ground({0,-.25f,0},{40,.5f,40});
+        Solid scene[]={ground.placed(frame),s.placed(frame)};
+        Runner r;Events events;PoseTrack track;
+        r.p=V{0,.003f,5};r.v=-Z*10.8f;
+        r.rebase(frame);
+        int touches[2]{};
+        bool brushed=false;
+        for(int k=0;k<132;k++){
+            r.tick(scene,{},Input{.advance=1,.jump=mode>=2&&k==32,.jumpDown=mode>=2&&k>=32},
+                   events,tick,frame.b.y);
+            track.advance(r,scene,k*tick);
+            for(int j=0;j<2;j++){
+                auto& pad=r.palms[j];auto& arm=track.now.arms[j];
+                if(!pad.fixed)continue;
+                V p=frame.b.local(pad.at-frame.point(zero));
+                brushed=true;
+                bool ledge=pad.surface==Support::Ledge&&r.reach.high&&
+                    r.reach.phase()>.25f&&r.reach.phase()<.45f;
+                bool face=pad.surface==Support::Climb&&pad.weight>.99f;
+                if(!face&&!ledge)continue;
+                if(fabsf(p.x-offset)>width*.5f+.001f||p.y>h+.001f)errors++;
+                if(ledge&&fabsf(p.y-h)>.001f)errors++;
+                V heel=arm.end+arm.along*.061f-arm.normal*Posture::palm;
+                if(len(heel-pad.at)>.019f)errors++;
+                touches[j]++;
+                contacts+=face;grips+=ledge;
+            }
+        }
+        if(mode<2){
+            V end=frame.b.local(r.p-frame.point(zero));
+            // A glancing blow on a thin, round column can carry us past it.
+            if(!brushed||(end.z>0.f&&(touches[0]<55||touches[1]<55)))errors++;
+        }else if(touches[0]+touches[1]<5)errors++;
+    }
+    printf("Pillars %d braces, %d catches, %d missed contacts\n",contacts,grips,errors);
+    return errors!=0;
 }
 
 int movingLip(){
@@ -277,7 +484,7 @@ int movingLip(){
 }
 }
 int main(){
-    int failed=carrier()+movingLip()+printRun()+actual(Gallery,true);
+    int failed=entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
         failed+=inclined(s,angle,Basis{}.turn(Y,s*.3f).turn(X,1.237f*s));

@@ -49,7 +49,7 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
     for(auto member:{&Runner::eye,&Runner::h,&Runner::bob,&Runner::twist,&Runner::turnLean,
             &Runner::lean,&Runner::recoil,&Runner::landing,&Runner::reachArm,&Runner::compression,
             &Runner::airPose,&Runner::vaultPose,&Runner::fovSpeed,&Runner::runTime,&Runner::swing,&Runner::ascent,&Runner::clearance,
-            &Runner::skid,&Runner::pushOff,&Runner::landingSoon})
+            &Runner::skid,&Runner::seated,&Runner::stepping,&Runner::pushOff,&Runner::landingSoon})
         r.*member=lerp(prev.*member,next.*member,f);
     if(len2(prev.up-next.up)>1.e-12f){
         r.up=norm(lerp(prev.up,next.up,f),next.up);
@@ -59,18 +59,29 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
     return r;
 }
 inline Lens eyes(const Runner& r,float fov,float motion){
-    float sway=sinf(r.stride)*r.runTime*.019f;
+    float sway=cosf(r.stride-.837f)*(.014f*r.runTime+.005f*r.stepping);
     float turn=sinf(pi*sat(r.roll/Runner::rollTime));
     float brace=r.reach.high?r.reachArm*r.reach.lead*ease(.217f,.513f,r.reach.phase())*ease(.912f,.577f,r.reach.phase()):0;
-    float bank=(brace*.053f-r.twist*.041f-r.lean*.151f-r.swing*r.grip.hand*.11f+r.compression*.052f+sway*.62f+(r.reach.high?0.f:r.vaultPose*r.reach.lead*.184f)+turn*r.kickOff*.356f)*motion;
+    float bank=(brace*.053f-r.twist*.041f-r.lean*.151f-r.swing*r.grip.hand*.11f+r.compression*.052f+sway*.53f+(r.reach.high?0.f:r.vaultPose*r.reach.lead*.184f)+turn*r.kickOff*.356f)*motion;
     V p=r.p+r.up*std::min(r.clearance-.075f,r.eye+(r.bob+r.recoil)*motion)+r.right()*((sway-.016f*brace)*motion-.052f*r.lean);
     // Roll the eye forward about the base of the skull as the gaze lowers.
     // Keep it inside the horizontal radius used by the collision capsule.
     float down=ease(.35f,1.38f,-r.pitch);
     p+=r.forward*(.079f+.187f*down+.034f*r.vaultPose+.121f*r.pushOff*(1.f-down));
-    // Leave room between the eye and the wall for a two-handed catch.
-    // The eye passes over the edge as the elbows straighten, ahead
-    // of the belt. Keep free look independent of that forward weight.
+    float vault=0;
+    if(!r.reach.high&&r.reachArm>.001f){
+        // The feet tuck over a rail well above the initial floor. The
+        // eye travels with the weight on the supporting hand instead.
+        float gap=dot(r.reach.hand-r.p,r.reach.dir);
+        vault=r.vaultLoad(gap);
+        float step=r.spring>0?1.f:(r.reach.spring?ease(.035f,.076f,r.held):0.f);
+        float release=r.spring>0?ease(.317f,.284f,r.spring)*ease(.202f,.284f,r.spring):0.f;
+        float height=.819f+.072f*step+.121f*ease(.181f,-.816f,gap);
+        float lower=std::clamp(dot(p-r.reach.hand,r.up)-height,0.f,.636f);
+        p-=r.up*(lower*vault*(1.f-.291f*release));
+        p+=r.right()*(-.033f*r.reach.lead*vault);
+        p+=r.reach.dir*((.194f-.104f*down)*vault*ease(1.29f,.16f,gap));
+    }
     float set=r.reach.high?r.reachArm:0.f;
     float press=r.reach.high?ease(.348f,.681f,r.reach.phase()):0.f;
     if(set>0){
@@ -78,17 +89,25 @@ inline Lens eyes(const Runner& r,float fov,float motion){
         // view back with the hips can put the sleeve inside the lens.
         V out=norm(cross(r.reach.edge,r.up),-r.reach.dir);
         float turn=ease(.967f,.718f,r.reach.phase());
-        p+=r.reach.dir*(set*lerp(-.104f,.391f,press)*(1.f-down)*turn);
+        p+=r.reach.dir*(set*lerp(-.092f,.358f,press)*(1.f-down)*turn);
+        p+=out*(.108f*set*ease(.603f,.354f,r.reach.phase()));
         V delta=p-r.reach.lip();
         float keep=ease(.173f,.044f,dot(delta,r.up))*set*turn;
         p+=out*std::max(0.f,.113f-dot(delta,out))*keep;
     }
     p-=r.forward*(r.ascent*.107f*(1.f-down));
-    float tilt=(r.ascent*.253f*(1-set)+set*lerp(.349f,-.252f,ease(.121f,.567f,r.reach.phase())))*
+    float tilt=(r.ascent*.253f*(1-set)+set*lerp(.463f,-.417f,ease(.261f,.596f,r.reach.phase()))*ease(1.111f,.704f,r.reach.phase()))*
                ease(1.12f,.29f,fabsf(r.pitch));
+    tilt-=.126f*vault*ease(1.006f,.361f,fabsf(r.pitch));
     p+=r.right()*(turn*r.kickOff*.089f*motion);
-    V dir=rotate(r.facing(),r.right(),(-turn*.183f+r.recoil*.135f-r.landing*.063f-r.pushOff*.041f-(r.reach.high?.019f:.063f)*r.vaultPose+tilt+(r.grip.overhead?.119f:0.f)*r.swing)*motion);
-    V up=rotate(norm(reject(r.up,dir),r.up),dir,bank);
+    // Nod about the player's right axis, even at the pitch limits. Projecting
+    // gravity into the image flips both axes as a nod passes through vertical.
+    V right=r.right();
+    float nod=-turn*.183f+r.recoil*.135f-r.landing*.063f-r.pushOff*.066f
+              -(r.reach.high?.019f:.063f)*r.vaultPose+tilt+(r.grip.overhead?.119f:0.f)*r.swing;
+    float angle=nod*motion*ease(1.546f,1.149f,nod<0?-r.pitch:r.pitch);
+    V dir=rotate(r.facing(),right,angle);
+    V up=rotate(norm(cross(right,dir),r.up),dir,bank);
     return {p,dir,up,fov+(r.fovSpeed*8.5f+1.8f*r.landing)*motion};
 }
 
@@ -146,7 +165,7 @@ struct Chase {
         float pad=std::clamp(.058f*sqrtf(1.f+cone*cone*(1.f+aspect*aspect)),.123f,.24f);
         float shoulder=.367f-.413f*r.lean;
         V offset=-aim*(3.49f+.24f*r.fovSpeed*motion)+right*shoulder+
-                 high*(.122f-drop+.205f*r.skid);
+                 high*(.122f-drop+.205f*(r.skid+r.seated));
         V dir=norm(offset,-aim);
         float room=boom(pivot,dir,len(offset),pad,scene);
         distance=cut?room:std::min(room,damp(distance,room,7.4f,dt));
