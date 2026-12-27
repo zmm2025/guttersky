@@ -46,10 +46,13 @@ struct Ribbon {
         float total=0;
         Point before{};
         bool active=false;
+        // Use distance along the floor to taper the paint at the shoes.
+        // Eye height changes by a metre on a slide and in the replay camera.
         auto line=[&](V p,V up,V direction,Move move){
             V axis=norm(cross(direction,up),active?norm(before.side):X);
             float distance=len(p-eye);
-            float width=(.047f+.00245f*distance)*ease(1.62f,3.24f,distance)*ease(68.f,47.f,distance);
+            float gap=len(reject(p-g.r.p,up));
+            float width=(.044f+.0024f*distance)*ease(.86f,1.78f,gap)*ease(68.f,47.f,distance);
             Point now{p,axis*width,up};
             if(active){
                 float d=len(now.p-before.p);
@@ -73,12 +76,42 @@ struct Ribbon {
             }
             active=true;before=now;
         };
+        // Stay on the paving through the folds. The survey points follow
+        // the gravity field, which can differ from the road's plane.
+        auto pavement=[&](V p,V up,V along,Move move,bool stair=false){
+            float distance=len(p-g.r.p);
+            float offset=.012f+.023f*ease(12.f,61.f,distance);
+            if(distance<8.5f){
+                auto hit=ray(p+up*.293f,-up,.582f,g.city.near);
+                if(hit&&dot(hit.normal,up)>.79f){
+                    float weight=ease(8.5f,6.6f,distance);
+                    p=lerp(p,hit.point,weight);
+                    up=norm(lerp(up,hit.normal,weight),up);
+                }
+            }
+            if(stair)offset+=.025f;
+            line(p+up*offset,up,along,move);
+        };
+        // Both sides of a corner use the same trim length. The two
+        // halves of the quadratic therefore share a position and tangent.
+        auto trim=[](V a,V b){return std::min({.94f,len(a)*.49f,len(b)*.49f});};
+        auto knot=[&](int i){
+            V p=local.point(path[i].p);
+            if(i>0&&i+1<n&&path[i].move==Move::Walk&&path[i+1].move==Move::Walk){
+                V a=p-local.point(path[i-1].p),b=local.point(path[i+1].p)-p;
+                // Remove the little backtrack when a diagonal search
+                // meets the straight approach to a wall or station.
+                float bend=ease(-.06f,-.74f,dot(norm(a),norm(b)));
+                p+=limit((b-a)*(.37f*bend),.651f);
+            }
+            return p;
+        };
         int start=std::max(0,guide.first-2);
         for(int i=1;i<=start;i++)total+=len(path[i].p-path[i-1].p);
         for(int i=start;i+1<n&&i<start+97;i++){
             auto &a=path[i],&b=path[i+1];
-            V p=local.point(a.p),q=local.point(b.p),y=local.b*a.up;
-            V next=i+2>=n||path[i+2].move==Move::Ride?q-p:local.b*(path[i+2].p-b.p);
+            V p=knot(i),q=knot(i+1),y=local.b*a.up;
+            V next=i+2>=n||path[i+2].move==Move::Ride?q-p:knot(i+2)-q;
             auto move=b.move;
             V dest=local.b*b.up;
             V forward=norm(reject(q-p,y),norm(reject(next,y),Z));
@@ -118,58 +151,71 @@ struct Ribbon {
                 if(move==Move::Vault||move==Move::Mantle)center-=y*.246f;
                 if(move==Move::Slide)center+=y*.148f;
                 if(move==Move::Ascent){
-                    // Pick out the shoe plant and the handhold separately.
-                    // Keep the directory between them readable.
-                    if(count<3){
-                        V foot=center-y*2.548f;
-                        contact[3*count]={foot.x,foot.y,foot.z,.59f};
-                        contact[3*count+1]={side.x,side.y,side.z,.288f};
-                        contact[3*count+2]={y.x,y.y,y.z,.288f};
-                        count++;
+                    // Let the directory, lettering and raised stops receive
+                    // the same paint. A separate strip floats over the board.
+                    float h=dot(center-p,dest)*.5f;
+                    center-=dest*h;
+                    contact[3*count]={center.x,center.y,center.z,-.423f};
+                    contact[3*count+1]={side.x,side.y,side.z,.073f};
+                    contact[3*count+2]={dest.x,dest.y,dest.z,h};
+                    ++count;
+                }else{
+                    if(move==Move::Lift){
+                        if(auto wait=guide.lift(g))center=wait.deck;
+                        side=norm(cross(side,y),Z);
                     }
-                    center-=y*.17f;
+                    contact[3*count]={center.x,center.y,center.z,b.width};
+                    contact[3*count+1]={side.x,side.y,side.z,move==Move::Jump||move==Move::Drop?.346f:move==Move::Lift?1.662f:move==Move::Slide||move==Move::Vault?.756f:.524f};
+                    contact[3*count+2]={y.x,y.y,y.z,move==Move::Lift?.674f:move==Move::Vault?.592f:.364f};
+                    ++count;
                 }
-                if(move==Move::Lift){
-                    if(auto wait=guide.lift(g))center=wait.deck;
-                    side=norm(cross(side,y),Z);
-                }
-                contact[3*count]={center.x,center.y,center.z,b.width};
-                contact[3*count+1]={side.x,side.y,side.z,move==Move::Jump||move==Move::Drop?.346f:move==Move::Lift?1.662f:move==Move::Slide||move==Move::Vault?.756f:.524f};
-                contact[3*count+2]={y.x,y.y,y.z,move==Move::Lift?.674f:move==Move::Vault?.592f:move==Move::Ascent?.291f:.364f};
-                count++;
             }
             if(len2(p-eye)>sq(71.f)||move==Move::Lift||move==Move::Wind){
                 active=false;continue;
             }
-            int steps=std::max(3,int(ceilf(len(q-p)/.317f)));
+            if(move==Move::Ascent){
+                V lip=local.point(b.edge);
+                float height=dot(lip-p,dest);
+                V toe=lip-dest*height;
+                V wall=norm(q-lip,forward);
+                auto foot=ray(toe-wall*.031f+dest*.36f,-dest,.75f,g.city.targets);
+                if(foot&&dot(foot.normal,dest)>.79f)toe=foot.point;
+                for(int j=active?1:0;j<=6;j++)pavement(lerp(p,toe,j/6.f),dest,wall,move);
+                active=false;
+                total+=height;
+                p=lip;y=dest;
+                forward=wall;
+                move=Move::Walk;
+            }
+            V prev=i==0||b.move==Move::Ascent?q-p:p-(a.move==Move::Ascent?local.point(a.edge):knot(i-1));
+            float distance=len(q-p);
+            float in=i&&(a.move==Move::Walk||a.move==Move::Ascent)&&b.move!=Move::Ascent?trim(prev,q-p):0;
+            float out=i+2<n&&path[i+2].move==Move::Walk?trim(q-p,next):0;
+            bool turning=move==Move::Walk&&((in>0&&dot(norm(prev),forward)<.95f)||(out>0&&dot(norm(next),forward)<.95f));
+            int steps=std::max(turning?14:3,int(ceilf(distance/.317f)));
             for(int j=active?1:0;j<=steps;j++){
                 float t=float(j)/steps;
                 V up=norm(lerp(y,dest,t),y);
                 V point=lerp(p,q,t);
                 V direction=norm(lerp(forward,norm(reject(next,dest),forward),.5f*ease(.55f,1.f,t)),forward);
-                if(move==Move::Walk){
-                    if(a.material==Kind::Stair||b.material==Kind::Stair)point+=up*.172f;
-                    if(a.move==Move::Lift&&t<.44f)point+=up*.118f;
-                    if(i>0&&a.move==Move::Walk&&t<.46f){
-                        V prev=local.b*(path[i].p-path[i-1].p);
-                        point+=(q-p-prev)*(.104f*sq(1.f-t/.46f));
-                        direction=norm(lerp(norm(prev,forward),forward,.5f+.5f*ease(0.f,.46f,t)),forward);
+                if(move==Move::Walk||move==Move::Slide){
+                    direction=norm(q-p,forward);
+                    if(move==Move::Walk){
+                        float start=t*distance,end=(1.f-t)*distance;
+                        if(start<in){
+                            V change=direction-norm(prev,direction);
+                            float f=.5f*(1.f-start/in);
+                            point+=change*(in*f*f);
+                            direction-=change*f;
+                        }else if(end<out){
+                            V change=norm(next,direction)-direction;
+                            float f=.5f*(1.f-end/out);
+                            point+=change*(out*f*f);
+                            direction+=change*f;
+                        }
                     }
-                    if(t>.54f&&i+2<n&&path[i+2].move==Move::Walk)
-                        point+=(next-(q-p))*(.104f*sq((t-.54f)/.46f));
-                }else if(move==Move::Slide){
-                    point+=up*(.188f*sq(sinf(pi*t)));
-                }else if(move==Move::Ascent){
-                    V lip=local.point(b.edge);
-                    float climb=dot(lip-p,y);
-                    V toe=lip-y*climb;
-                    V wall=norm(toe-p,forward);
-                    float run=len(toe-p),across=len(q-lip);
-                    float along=t*(run+climb+across);
-                    if(along<run)point=lerp(p,toe-wall*.052f,along/run);
-                    else if(along<run+climb)point=toe-wall*.052f+y*(along-run);
-                    else point=lerp(lip-wall*.052f,q,(along-run-climb)/across);
-                    direction=wall;
+                    pavement(point,up,direction,move,a.material==Kind::Stair||b.material==Kind::Stair);
+                    continue;
                 }else if(move==Move::Vault||move==Move::Mantle){
                     // A highlight can extend toward the centre of the
                     // whole rail. The line crosses it where the runner
@@ -183,7 +229,7 @@ struct Ribbon {
                         lerp(rise,exit,sq((t-plant)/(1.f-plant)));
                     point+=up*(arc-dot(point-p,up));
                 }else point+=up*(4.f*t*(1.f-t)*(move==Move::Jump?1.37f:.751f));
-                line(point+up*.078f,up,direction,move);
+                line(point+up*.016f,up,direction,move);
             }
         }
     }
