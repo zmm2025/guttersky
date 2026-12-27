@@ -9,7 +9,7 @@
 #include "press.hpp"
 #include "rainwell.hpp"
 #include "saltcut.hpp"
-#include "loom.hpp"
+#include "millwalk.hpp"
 #include "bazaar.hpp"
 #include "lantern.hpp"
 #include "kitecourt.hpp"
@@ -791,6 +791,9 @@ struct Fabric : Borough {
         }else if(mill){
             serviceStreet();
             Loom{{*this}}.make();
+            MillWalk{{*this}}.make();
+            if(ch.id==CZ+CZ)elevator(MillWalk::car,MillWalk::ridge-street,
+                                       {-Z,Y,X},2.526f,street-4.7f);
         }else if(seam){
             serviceStreet();
             SaltCut{{*this},seam}.make();

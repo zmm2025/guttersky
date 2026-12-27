@@ -595,6 +595,13 @@ struct Game {
             float gain=.317f*ease(8.36f,.83f,len(source));
             if(gain>ventilation){ventilation=gain;fanPan=dot(r.right(),norm(source));}
         }
+        for(const auto& s:city.targets)if(s.kind==Kind::Power&&(s.key&Intake)&&
+            s.form==Solid::Form::Cylinder&&s.r.x>1.63f){
+            V source=s.c-r.p-r.up*1.414f;
+            float gap=std::max(.01f,len(source)-.78f*s.r.x);
+            float gain=.643f*ease(23.4f,1.64f,gap);
+            if(gain>ventilation){ventilation=gain;fanPan=dot(r.right(),norm(source));}
+        }
         for(auto &drone:city.scouts){
             auto pose=drone.at(haulTime);
             V source=drone.pose.point(pose.p)-r.p;

@@ -481,6 +481,72 @@ bool interchange(int from,int to,bool tramFirst){
     }
     return guide.reached>0&&boarded==2&&exits==2;
 }
+bool millLinks(){
+    // Both addresses contain the same junctions in their own frames.
+    for(Cell id:{CZ,CZ+CZ}){
+        Atlas map(Request{id,homeSeed});
+        Gallery gallery(map.page(id).entrance);
+        if(gallery.edges.size()<12)return false;
+        for(auto [a,b]:gallery.edges){
+            V p=gallery.points[a],q=gallery.points[b];
+            int count=std::max(2,int(ceilf(len(q-p)/.287f)));
+            for(int i=0;i<count;i++){
+                V at=lerp(p,q,(i+.5f)/count);
+                auto floor=map.segment(at+Y*.219f,-Y,.41f);
+                if(!floor||fabsf(at.y-floor.point.y)>.075f||
+                   !map.free(at+Y*.083f,Y,height-.075f,radius))return false;
+            }
+        }
+    }
+    const Cell rear=CZ+CZ;
+    auto run=[](Cell id,V from,Cell address,V to,float limit,bool vault){
+        Atlas map(Request{id,homeSeed});
+        V p=Fold::frame(id,address).point(to);
+        auto path=Plot(map).find(from,{p,Y,address,true,p});
+        if(!path.arrived||len(path.pin.p-p)>.37f||path.length>limit)return false;
+        bool crossed=false;
+        for(auto& s:path.steps){
+            if(s.p.y<std::min(from.y,to.y)-.39f||s.move==Move::Lift)return false;
+            if(s.move==Move::Vault)crossed=true;
+        }
+        return vault==crossed&&follow(path,homeSeed,"Mill gallery");
+    };
+    V shop{-24.42f,31.83f,-22.62f},dial{-39.735f,31.83f,-14.56f};
+    V landing{-36.799f,86.851f,14.22f},roof{4.22f,110.475f,25.38f},end{11.73f,105.35f,-38.42f};
+    return run(CZ,shop,rear,dial,131.f,true)&&run(rear,dial,CZ,shop,131.f,true)&&
+           run(rear,landing,rear,roof,85.f,false)&&run(rear,roof,rear,end,78.f,false);
+}
+bool millLift(){
+    for(bool down:{false,true}){
+        V floor{-37.554f,-15.975f,3.514f},high{-36.798f,86.84f,-16.f};
+        V from=down?high:floor,to=down?floor:high;
+        Cell id=CZ+CZ;
+        Game g;
+        g.restart(homeSeed,{id,from,down?Z:-Z});
+        g.haulTime=down?14.34:43.03;
+        Atlas map(Request{id,homeSeed,from,{},{},{},1,g.haulTime});
+        Guide guide;
+        guide.path=Plot(map).find(from,{to,Y,id,true,to});
+        if(!guide.path.arrived)return false;
+        SurveyRun travel;
+        bool queued=false,boarded=false,leave=false;
+        for(int j=0;j<int(49.f/tick)&&!guide.reached&&!guide.busy;j++){
+            auto notice=guide.lift(g);
+            if(notice){
+                if(notice.leaving!=down)return false;
+                queued|=!notice.aboard&&notice.seconds>0;
+                boarded|=notice.aboard&&g.r.carrier;
+                leave|=notice.aboard&&notice.ready;
+            }else if(g.r.carrier)return false;
+            g.step(travel.input(g,guide.path));
+            g.events.sounds.clear();
+            guide.update(g,tick);
+            if(g.resetFlash>0)return false;
+        }
+        if(!guide.reached||!queued||!boarded||!leave||g.r.carrier)return false;
+    }
+    return true;
+}
 bool schedule(){
     Game g;
     g.restart(homeSeed,{CX,{-16.8f,KiteCourt::floor,-.67f},-X});
@@ -509,6 +575,8 @@ int main(){
     check(directory(g,guide),"Choose a destination without moving the runner");
     check(controls(g,guide),"Hold to cancel an active request, tap for arrival");
     check(schedule(),"Board, wait and step out follow the car's clock");
+    check(millLinks(),"Support the fire stair in both blocks and keep upstairs routes above the street");
+    check(millLift(),"Wait, board and leave the mill lift in both directions");
     check(nightPost(),"Follow the open van on both line directions, including a missed departure");
     check(workBays(),"Keep the same bay at all distances and pass over or under it both ways");
     check(interchange(2,16,true)&&interchange(15,19,false),"Exit both cars in order on tram and cable connections");

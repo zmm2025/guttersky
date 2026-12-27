@@ -369,9 +369,38 @@ struct Textile:Interior {
             m.bar(c,c-Y*.377f,.079f,.087f,Bronze,1,Z);
         }
     }
+    void servicePlate(){
+        const auto name=MillLabel(int(site.dims.y));
+        const char* caption="";
+        Ink color=Suncloth;
+        switch(name){
+            case MillLabel::Rise:caption="ROOF LIFT";break;
+            case MillLabel::Dock:caption="DOCK LIFT";break;
+            case MillLabel::Stairs:caption="LOFT STAIR";color=SeaGlass;break;
+            case MillLabel::Packing:caption="PACKING";color=Hibiscus;break;
+            case MillLabel::Pattern:caption="PATTERNS";color=Hibiscus;break;
+            case MillLabel::Air:caption="AIR BANK";color=Apricot;break;
+        }
+        tile(0,0,.017f,w-.047f,h-.057f,Verdigris);
+        tile(.089f*w,0,.028f,.792f*w,h*.868f,Cinder);
+        tile(-w*.398f,0,.032f,w*.167f,h*.83f,color);
+        if(lod>1)return;
+        float size=std::min(h*.423f,w*.91f/float(std::strlen(caption)));
+        lettering(m,at(w*.089f,.013f,.052f),x,y,size,caption,Light);
+        if(name==MillLabel::Rise||name==MillLabel::Dock||name==MillLabel::Stairs){
+            float dir=name==MillLabel::Dock?-1.f:1.f;
+            for(float k:{1.f,-1.f})arrow(m,at(-w*.398f,k*h*.14f,.06f),x*dir,y*dir,w*.058f,Cinder);
+        }else for(int i=-1;i<2;i++){
+            V top=at(-w*.398f+i*.041f*w,0,.058f);
+            m.quad(top-y*h*.279f,top+x*w*.014f,top+y*h*.279f,top-x*w*.014f,Cinder);
+        }
+        if(!lod)for(float k:{1.f,-1.f})for(float end:{1.f,-1.f})
+            tile(k*(w*.5f-.067f),end*(h*.5f-.079f),.06f,.037f,.036f,Zinc);
+    }
     void decorate(){
         switch(site.type){
             case Monument::Selvedge:sign();break;
+            case Monument::ServicePlate:servicePlate();break;
             case Monument::Proof:proof();break;
             case Monument::DryingBed:dryingBed();break;
             case Monument::Skein:skein();break;

@@ -40,7 +40,10 @@ struct Loom:Stonework {
         room(r,right,north,inside,market,loft-.842f,F::CastIron);
         vault({{0,11.81f,inside},{}},r,loft-.842f-11.81f,inside-north,F::CastIron,F::Straw);
         slab(left,right,north,inside,loft,.842f,F::Warm);
-        room(left,17.24f,north,inside,loft,eaves,F::CastIron);
+        // Turn the fire door through the end of the bearing wall.
+        room(left,17.24f,north,inside,loft+3.826f,eaves,F::CastIron);
+        room(left,-25.41f,north,-29.109f,loft,loft+3.826f,F::CastIron);
+        room(-25.41f,17.24f,north,inside,loft,loft+3.826f,F::CastIron);
         room(24.56f,right,north,inside,loft,43.18f,F::Copper);
         room(17.24f,right,north,inside,43.18f,eaves,F::Copper);
         // The retaining piers are occupied. Small balconies open toward
@@ -187,17 +190,39 @@ struct Loom:Stonework {
         room(west,left,a,d,floor,street,F::CastIron);
         room(west,left,a,-half,street,street+10.573f,F::Glazed);
         room(west,left,half,d,street,street+10.573f,F::Glazed);
-        room(west,left,a,d,street+10.573f,eaves,F::CastIron);
+        if(rear())room(west,left,a,d,street+10.573f,eaves,F::CastIron);
+        else{
+            // The fire door opens onto the pattern loft. The full depth
+            // of the jamb is walkable, including the step round the corner.
+            room(west,left,a,d,street+10.573f,loft,F::CastIron);
+            room(west-.064f,left+.064f,a,-29.047f,loft,loft+3.826f,F::Glazed);
+            room(west-.064f,left+.064f,-25.49f,d,loft,loft+3.826f,F::Glazed);
+            room(west,left,a,d,loft+3.826f,eaves,F::CastIron);
+            if(close())lamp({west-.257f,loft+4.051f,-27.24f},{.406f,.206f,2.75f},true);
+        }
         vault({{west,street+4.585f,0},Basis::along(-X)},half,5.988f,left-west,F::Warm,F::Glazed);
-        slab(-40,west,-40,40,street,1.213f,F::Fired);
+        if(rear()){
+            // Leave the loading well open down to the machinery floor.
+            slab(-40,west,-40,17.094f,street,1.213f,F::Fired);
+            slab(-40,west,20.806f,40,street,1.213f,F::Fired);
+            slab(-40,west,17.094f,20.806f,street-5.316f,.753f,F::Basalt);
+            room(-40,west,16.646f,17.094f,street-5.316f,street-1.213f,F::CastIron);
+            room(-40,west,20.806f,21.225f,street-5.316f,street-1.213f,F::CastIron);
+            if(close())b.railing({-39.717f,street,21.021f},{-34.84f,street,21.021f});
+        }else slab(-40,west,-40,40,street,1.213f,F::Fired);
         if(distant())return;
         for(float k:{-1.f,1.f}){
             V p={west-.384f,street+3.8f,k*5.61f};
             lamp(p,{.536f,2.112f,.452f},k>0);
             V q={-37.263f,street-1.873f,k*38.98f};
+            if(rear()&&k>0){
+                strut(q,{q.x,q.y,21.287f},1.46f,1.32f,F::CastIron);
+                q.z=16.547f;
+            }
             strut(q,{q.x,q.y,k*.319f},1.46f,1.32f,F::CastIron);
             for(int j=0;j<3;j++){
                 V foot={-39.24f,street,k*(9.611f+j*11.31f)};
+                if(rear()&&j==1&&k>0)continue;
                 strut(foot-Y*1.317f,{west+.574f,street-9.96f,foot.z},1.227f,.734f,F::Copper);
                 V joint={west+.124f,street+6.47f,foot.z};
                 b.tube(joint,joint-X*5.257f,.37f,Kind::Pipe,Steam);
@@ -207,7 +232,13 @@ struct Loom:Stonework {
                        Basis::along(-Z*k),2.26f,{4.121f,0,0});
             }
         }
-        b.tube({-38.721f,street+6.84f,-40},{-38.721f,street+6.84f,40},.577f,Kind::Pipe,Reverse);
+        V flow={-38.721f,street+6.84f,0};
+        b.tube(flow-Z*40,flow+Z*(rear()?14.213f:40.f),.577f,Kind::Pipe,Reverse);
+        if(rear()){
+            b.tube(flow+Z*23.681f,flow+Z*40,.577f,Kind::Pipe,Reverse);
+            for(float z:{14.213f,23.681f})
+                b.tube(flow+Z*z,{west,flow.y,z},.577f,Kind::Pipe,Steam);
+        }
         if(close())b.prop(Monument::Lantern,{west-1.137f,street+7.133f,0},Basis::along(-X),1.268f);
     }
     void housing(float a,float d){
@@ -566,7 +597,9 @@ struct Loom:Stonework {
             // Old signs mark the high pattern library and its night stalls.
             for(int j=0;j<5;j++){
                 float x=-23.17f+7.579f*j;
-                stall({x,loft,-26.70f},Z,7.28f,5.52f,j!=2);
+                // The first stall has a shorter counter beside the fire door.
+                float inset=j==0?.81f:0.f;
+                stall({x+inset,loft,-26.70f},Z,7.28f-2*inset,5.52f,j!=2);
                 b.prop(Monument::Pattern,{x,42.64f,-27.24f},{},9.363f,{5.1f,0,0});
             }
             stall({-28.66f,market,-17.914f},X,5.731f,5.66f,true);

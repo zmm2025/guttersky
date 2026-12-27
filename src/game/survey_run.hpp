@@ -67,6 +67,29 @@ struct SurveyRun {
                 return steer(r,d,forward-r.up*.216f);
             }
         }
+        if(auto car=routes::cage(g,p,cursor);car&&(car.aboard||cursor>=car.index-4)){
+            V wait=car.door+car.axis*2.934f;
+            V delta=reject(wait-r.p,r.up);
+            if(car.aboard){
+                cursor=car.index-1;
+                if(car.ready){
+                    V go=car.landing+car.axis*.433f-r.p;
+                    return steer(r,go,go-r.up*.27f,.73f);
+                }
+                V aim=reject(car.deck-r.p,r.up);
+                float power=.545f*ease(.142f,1.714f,len(aim));
+                float look=car.descending?-.362f:.193f;
+                return steer(r,aim,car.axis+r.up*lerp(-.18f,look,ease(.4f,3.8f,car.seconds)),power);
+            }
+            if(len2(delta)<sq(6.71f)){
+                V align=reject(delta,car.axis);
+                bool board=car.ready&&len2(align)<sq(1.13f)&&dot(delta,car.axis)>-2.144f;
+                V goal=board?car.deck:wait;
+                float brake=.0113f*len2(reject(r.v,r.up));
+                float drive=board?.609f:ease(.117f,2.972f,len(delta)-brake);
+                return steer(r,goal-r.p,car.door-r.p-r.up*.71f,drive);
+            }
+        }
         int active=cursor;
         for(int k=cursor;k<=std::min(cursor+7,m);k++){
             float gap=len2(walk[k].p-pos);
@@ -81,7 +104,7 @@ struct SurveyRun {
             V dir=norm(walk[k+1].p-t);
             d+=dot(pos-t,dir);
             while(k<m){
-                if(walk[k+1].move==Move::Ride)return t;
+                if(walk[k+1].move==Move::Ride||walk[k+1].move==Move::Lift)return t;
                 V delta=walk[k+1].p-t;
                 if(d<len(delta))return t+norm(delta)*d;
                 d-=len(delta);
