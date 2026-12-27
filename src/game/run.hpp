@@ -123,7 +123,9 @@ inline constexpr Departure stops[]={
     {"Eider Slip","Shipwrights mend a ferry under the Lantern.",
         Drydock::slip,{-33.77f,Drydock::deck+.015f,-24.426f},{.774f,0,1},.182f,{-34.762f,-4.719f,-22.636f},{-17.71f,-.63f,2.964f}},
     {"Chandlers","Two spiral ramps serve the old customs canal.",
-        {3,0,3},{32.693f,-15.983f,14.476f},{-1,0,-.344f},-.069f,{26.06f,-11.862f,8.636f},{-5.782f,-7.433f,-4.284f}}
+        {3,0,3},{32.693f,-15.983f,14.476f},{-1,0,-.344f},-.069f,{26.06f,-11.862f,8.636f},{-5.782f,-7.433f,-4.284f}},
+    {"Tideglass","Cross above the night post at the head of the river.",
+        {0,0,-24},{-26.45f,-15.982f,1.658f},{1,0,-.105f},.109f,{-23.85f,-13.94f,4.954f},{12.f,-7.574f,1.494f}}
 };
 constexpr int stopCount=int(std::size(stops));
 

@@ -111,7 +111,12 @@ struct Weir {
         float rise=std::max(0.f,radius-y);
         float lift=radius-sqrtf(x*x+rise*rise);
         float s=y>=radius?shoulder()+y-radius:radius*atan2f(x,rise);
-        float weight=ease(0.f,18.f,std::max(x,radius-y-41.f))*ease(-35,-13,lift)*ease(147.f,122.f,fabsf(side));
+        // The return street passes under the lip of the earthworks.
+        // Keep the meadow's field on its exposed face. Beneath the
+        // outer bank the pavements belong to the city below it.
+        float rim=ease(106.f,125.f,fabsf(side));
+        float depth=ease(lerp(-35.f,-11.f,rim),lerp(-13.f,-5.7f,rim),lift);
+        float weight=ease(0.f,18.f,std::max(x,radius-y-41.f))*depth*ease(147.f,122.f,fabsf(side));
         return {top?length()-s:s,side,lift,weight};
     }
 

@@ -26,10 +26,12 @@ bool follow(const Path& p,u64 seed,const char* name,float lead=2.f){
     SurveyRun trial;
     float worst=0;
     int old=0,idle=0,changes=0;
-    for(int i=0;i<18000&&!trial.done;i++){
+    int bound=18000+int(p.length/(7.f*tick));
+    for(int i=0;i<bound&&!trial.done;i++){
         auto input=trial.input(g,p,lead);
-        if(trial.cursor!=old)idle=0;
-        if(++idle>1320||g.resetFlash>0)break;
+        if(trial.cursor!=old||approachingTram(g,p,trial.cursor))idle=0;
+        int wait=p.tram?int((p.tram.count()+1.25)*Tramway::leg/tick):p.transfer>0?9300:1320;
+        if(++idle>wait||g.resetFlash>0)break;
         old=trial.cursor;
         auto before=g.city.origin;
         g.step(input);
@@ -276,6 +278,58 @@ bool upperPorches(){
     }
     return visited==12;
 }
+bool oppositeBanks(){
+    auto w=Weir::plan(0,0,homeSeed);
+    auto high=w.crown();
+    auto start=stops[19].anchor(homeSeed);
+    if(start.cell!=high||!Tideglass::stop(high,homeSeed)||
+       Tramway::clockOffset(high,homeSeed)!=Tramway::clockOffset(high+CX,homeSeed))return false;
+    for(auto [n,m]:{std::pair{0,19},std::pair{19,0},std::pair{19,6},std::pair{19,17}}){
+        auto a=stops[n].anchor(homeSeed),b=stops[m].anchor(homeSeed);
+        Atlas atlas({a.cell,homeSeed,a.at,{},{},{},17,0});
+        auto f=Fold::frame(a.cell,b.cell);
+        V to=f.point(b.at);
+        auto path=Plot(atlas).find(a.at,{to,atlas.vertical(to,b.cell),b.cell,true,to});
+        if(!path.arrived||path.generation!=17||len(path.pin.p-to)>.18f||
+           dot(path.pin.up,f.b*b.up)<.99f||!follow(path,homeSeed,"Opposite streets"))return false;
+        if((m==6&&path.length>1300)||(m==17&&path.length>2100))return false;
+    }
+    // A street under the rim used to lean into the river here. The
+    // runner would miss the corner by metres even on the flat paving.
+    Cell road{-2,0,-21};
+    V p{-31.51f,-16.f,-34.f};
+    if(dot(Weir::read(road,p,homeSeed).axes.y,Y)<.9999f)return false;
+    {
+        auto face=Wetland(w,homeSeed).place(w.length()*.08f,-55.f,.13f);
+        auto id=Weir::read(w.foot,face.p,homeSeed).cell;
+        auto f=Fold::frame(id,w.foot)*face;
+        auto q=Fold::frame(id,road-CX);
+        auto to=q.point({30.08f,-16.f,36.04f});
+        Atlas map({id,homeSeed,f.p,{},{},{},17,0});
+        auto path=Plot(map).find(f.p,{to,q.b.y,road-CX,true,to,q.b.y});
+        if(!follow(path,homeSeed,"Under the orchard"))return false;
+    }
+    // Pick the copper casing and keep the sightline even though the
+    // entrance is inside. Try the doors from both ends of the river.
+    for(auto [life,ray]:{std::pair{.08f,4},std::pair{.08f+.841f*5/6,30}}){
+        auto face=Wetland(w,homeSeed).place(w.length()*life,-55.f,.13f);
+        auto id=Weir::read(w.foot,face.p,homeSeed).cell;
+        auto f=Fold::frame(id,w.foot)*face;
+        V eye=f.p+f.b.y*1.62f;
+        float angle=ray*2.4f;
+        V gaze=norm(-f.b.z*cosf(angle)+f.b.x*sinf(angle)+f.b.y*(.271f+.241f*(ray%8)));
+        Atlas atlas({id,homeSeed,f.p,eye,gaze,{},12,0});
+        auto pin=atlas.pick(eye,gaze);
+        if(!pin.valid||pin.owner.y>=0)return false;
+        auto path=Plot(atlas).find(f.p,pin);
+        auto panel=placement(id,pin.owner,homeSeed);
+        auto offset=panel.b.local(path.pin.p-pin.target);
+        if(!path.arrived||!path.pin.nearby()||len(path.pin.target-pin.target)>.01f||
+            fabsf(offset.x)>20.f||fabsf(offset.z)>10.f||
+            dot(panel.b.y,path.pin.up)<.99f||!follow(path,homeSeed,"Inside the casing"))return false;
+    }
+    return true;
+}
 bool wallMark(){
     auto a=stops[17].anchor(homeSeed);
     Atlas map(Request{a.cell,homeSeed});
@@ -338,6 +392,7 @@ int main(){
     check(chandlery(),"Both directions at the cloth roof, dock and canal");
     check(replaced(),"A shorter replacement route starts at the current feet");
     check(upperPorches(),"Climb to both upper galleries and descend to the courtyard");
+    check(oppositeBanks(),"Cross the folded city both ways and enter the marked chimney gallery");
     check(wallMark(),"Offer a nearby approach only for a wall hit");
     check(neighborhoods(),"Run into and out of four trades from every side");
     Atlas atlas(Request{});

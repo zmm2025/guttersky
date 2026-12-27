@@ -182,6 +182,7 @@ struct App {
     RoofRun roof;
     CornerRun corner;
     RailRun brass;
+    TideRun tide;
     MarqueeRun marquee;
     GardenRun gardens;
     ArcadeRun hall;
@@ -275,11 +276,13 @@ struct App {
                 if(cap.departure>=0&&cap.departure<stopCount)game.depart(cap.departure);
                 auto w=Weir::plan(0,0,game.city.seed);
                 auto target=Wetland(w,game.city.seed).place(584,-55.f).p;
+                Cell address=game.city.origin;
                 if(cap.take=="walkto"){
                     auto bounded=[](i64 n){return n>=-1024&&n<=1024;};
-                    if(bounded(cap.address.x)&&bounded(cap.address.z)&&cap.address.y==0&&len2(cap.target)<sq(500.f))
-                        target=Fold::frame(game.city.origin,cap.address).point(cap.target);
-                    else target=game.r.p;
+                    if(bounded(cap.address.x)&&bounded(cap.address.z)&&cap.address.y==0&&len2(cap.target)<sq(500.f)){
+                        address=cap.address;
+                        target=Fold::frame(game.city.origin,address).point(cap.target);
+                    }else target=game.r.p;
                 }
                 if(cap.take=="ticket")target={.1f,-1.1f,-30.58f};
                 if(cap.take=="kite")target={234.71f,KiteCourt::roof,15.341f};
@@ -287,7 +290,8 @@ struct App {
                 if(cap.take=="galley")target={-9.5f,4.33f,.2f};
                 if(int door=cap.destination();door>=0){
                     auto a=stops[door].anchor(game.city.seed);
-                    target=Fold::frame(game.city.origin,a.cell).point(a.at);
+                    address=a.cell;
+                    target=Fold::frame(game.city.origin,address).point(a.at);
                 }
                 auto& r=game.r;
                 auto gaze=norm(target-(r.p+Y*1.665f));
@@ -298,7 +302,7 @@ struct App {
                 routes::Request req{game.city.origin,game.city.seed,r.p,camera.p,camera.dir,{},1,cap.elapsed,r.carrier};
                 routes::Atlas map(req);
                 auto goal=cap.take=="navigate"||cap.take=="pin"||cap.take=="ticket"?map.pick(req.eye,req.aim):
-                    routes::Pin{target,map.vertical(target),{},true,target};
+                    routes::Pin{target,map.vertical(target,address),address,true,target};
                 guide.path=routes::Plot(map).find(req.from,goal);
             }
             if(cap.take=="siphon"){
@@ -311,6 +315,10 @@ struct App {
             }
             if(cap.take=="laundry"){
                 game.restart(game.city.seed,WashRun::start(game.city.seed));
+                pose=previous=game.r;
+            }
+            if(cap.take=="tideglass"){
+                game.depart(TideRun::stop);
                 pose=previous=game.r;
             }
             if(cap.take=="marquee"){
@@ -583,6 +591,7 @@ struct App {
                     }
                     else if(cap.take=="crossarm"||cap.take=="wallstep")in=roof.input(game,cap.take=="crossarm");
                     else if(cap.take=="laundry")in=WashRun{}.input(game);
+                    else if(cap.take=="tideglass")in=tide.input(game);
                     else if(cap.take=="marquee")in=marquee.input(game);
                     else if(cap.take=="banister")in=brass.input(game);
                     else if(cap.take=="corner")in=corner.input(game);

@@ -126,14 +126,21 @@ struct Search {
         V delta=b-a;
         int steps=std::max(2,int(ceilf(len(delta)/.44f)));
         V last=a;
+        bool sloped=false;
         for(int i=1;i<=steps;i++){
             V q=lerp(a,b,float(i)/steps);
+            bool incline=false;
             if(i!=steps){
                 auto hit=drop(q,up,.349f,.35f);
                 if(steep(hit,up)||!atlas.free(hit.point+up*.047f,up,height-.041f))return false;
                 q=hit.point;
+                incline=dot(hit.normal,up)<.968f;
             }
             V rise=q-last;
+            // A vertical lip higher than the runner can step over needs
+            // a jump. An actual sloping tread can gain more in one probe.
+            if(!sloped&&!incline&&fabsf(dot(rise,up))>.289f)return false;
+            sloped=incline;
             if(fabsf(dot(rise,up))>.243f+.67f*len(reject(rise,up)))return false;
             last=q;
         }
