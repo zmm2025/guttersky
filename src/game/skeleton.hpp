@@ -147,6 +147,20 @@ struct Skeleton {
             auto& l=p.legs[i];
             float tip=asinf(std::clamp(-dot(l.along,sole.normal),0.f,.77f));
             float load=sole.surface==Support::Floor?sole.weight*tip:0.f;
+            if(i==(r.kickOff>0)&&r.takeoff.sole.fixed){
+                float roll=asinf(std::clamp(-dot(l.along,r.takeoff.sole.normal),0.f,.842f));
+                load=std::max(load,r.takeoffLoad()*roll);
+            }
+            // A braking stride can open the lock before the shoe has
+            // actually cleared the pavement. Keep the forefoot flexed
+            // until the ball and the tip have both passed the ground.
+            if(r.grounded&&r.skid<=0&&r.roll<=0&&!r.seat.active&&r.reach.left<=0){
+                V n=r.floorN;
+                V ball=l.end-l.normal*Posture::sole+l.along*.148f;
+                float gap=dot(ball-r.p-r.up*radius,n)+radius;
+                float roll=asinf(std::clamp(-dot(l.along,n),0.f,.846f));
+                load=std::max(load,roll*ease(.082f,.004f,gap));
+            }
             foot(start(i),l,p.pelvis,belt.x,load);
             sleeve(start(i),p.arms[i],p.pelvis,ribs,i?1.f:-1.f,
                    r.grip.active&&(r.grip.overhead||i==(r.grip.hand>0)));

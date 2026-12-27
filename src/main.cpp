@@ -345,6 +345,10 @@ struct App {
                 game.restart(game.city.seed,CornerRun::start());
                 pose=previous=game.r;
             }
+            if(cap.take=="footwork"){
+                game.restart(game.city.seed,Footwork::start());
+                pose=previous=game.r;
+            }
             if(cap.take=="wallpass"){
                 game.restart(game.city.seed,WallPass::start());
                 pose=previous=game.r;
@@ -608,6 +612,7 @@ struct App {
                     else if(cap.take=="marquee")in=marquee.input(game);
                     else if(cap.take=="banister")in=brass.input(game);
                     else if(cap.take=="corner")in=corner.input(game);
+                    else if(cap.take=="footwork")in=Footwork{}.input(game);
                     else if(cap.take=="wallpass")in=WallPass{}.input(game);
                     else if(cap.take=="siphon")in=cable.input(game);
                     else if(cap.take=="swift")in=silk.input(game);
@@ -696,7 +701,7 @@ struct App {
             return {mount.point(tripod.p),mount.b*tripod.dir,mount.b.y,tripod.fov};
         }
         if(len2(track)>1.e-4f){
-            V hip=pose.p+pose.up*(.92f-.31f*pose.compression);
+            V hip=pose.p+pose.up*(.92f-.31f*pose.compression-pose.takeoff.lower);
             V offset=pose.right()*track.x+pose.forward*track.z+pose.up*track.y;
             if(len2(reject(offset,pose.up))>.0001f)return {hip+offset,-norm(offset),pose.up,48};
         }

@@ -144,6 +144,22 @@ struct StopRun {
     }
 };
 
+// Release forward at full stride, push off again and release in the
+// air. Keep the same inputs in each camera for side-by-side inspection.
+struct Footwork {
+    static Anchor start(){return {{0,0,-5},{31.8f,-15.989f,26.4f},-Z,Y};}
+    Input input(const Game& g) const{
+        int k=int(round(g.clock/tick));
+        Input in{};
+        in.advance=(k>=54&&k<291)||(k>=411&&k<606)||(k>=773&&k<888);
+        in.jump=k==554;
+        float pitch=-.149f-.197f*ease(244,326,float(k))*ease(438,338,float(k))
+                            -.178f*ease(586,632,float(k))*ease(756,699,float(k));
+        in.lookY=(g.r.pitch-pitch)*.091f;
+        return in;
+    }
+};
+
 // Starting on the upper shelf at the loom, jump toward the wall, keep
 // running alongside it, then kick back to the floor on the opposite bank.
 struct WallPass {

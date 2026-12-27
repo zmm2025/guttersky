@@ -43,13 +43,14 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
     if(next.wallTime>prev.wallTime)r.wallTime=lerp(prev.wallTime,next.wallTime,f);
     if(next.scramble.age>prev.scramble.age)r.scramble.age=lerp(prev.scramble.age,next.scramble.age,f);
     if(next.grip.active&&prev.grip.active)r.grip.angle=lerp(prev.grip.angle,next.grip.angle,f);
+    r.takeoff.lower=lerp(prev.takeoff.lower,next.takeoff.lower,f);
     float delta=next.stride-prev.stride;
     if(delta<-pi)delta+=tau;
     if(fabsf(delta)<.56f)r.stride=prev.stride+delta*f;
     for(auto member:{&Runner::eye,&Runner::h,&Runner::bob,&Runner::twist,&Runner::turnLean,
             &Runner::lean,&Runner::recoil,&Runner::landing,&Runner::reachArm,&Runner::compression,
             &Runner::airPose,&Runner::vaultPose,&Runner::fovSpeed,&Runner::runTime,&Runner::swing,&Runner::ascent,&Runner::clearance,
-            &Runner::skid,&Runner::slideDepth,&Runner::seated,&Runner::stepping,&Runner::pushOff,&Runner::landingSoon,&Runner::wallSoon})
+            &Runner::skid,&Runner::slideDepth,&Runner::brakeLoad,&Runner::seated,&Runner::stepping,&Runner::pushOff,&Runner::landingSoon,&Runner::wallSoon})
         r.*member=lerp(prev.*member,next.*member,f);
     if(len2(prev.up-next.up)>1.e-12f){
         r.up=norm(lerp(prev.up,next.up,f),next.up);
@@ -64,10 +65,12 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     float brace=r.reach.high?r.reachArm*r.reach.lead*ease(.217f,.513f,r.reach.phase())*ease(.912f,.577f,r.reach.phase()):0;
     float bank=(brace*.053f-r.twist*.041f-r.lean*.151f-r.swing*r.grip.hand*.11f+r.compression*.052f+sway*.53f+(r.reach.high?0.f:r.vaultPose*r.reach.lead*.184f)+turn*r.kickOff*.356f)*motion;
     V p=r.p+r.up*std::min(r.clearance-.075f,r.eye+(r.bob+r.recoil)*motion)+r.right()*((sway-.016f*brace)*motion-.052f*r.lean);
+    p-=r.up*r.takeoff.lower;
     // Roll the eye forward about the base of the skull as the gaze lowers.
     // Keep it inside the horizontal radius used by the collision capsule.
     float down=ease(.35f,1.38f,-r.pitch);
     p+=r.forward*(.079f+.187f*down+.034f*r.vaultPose+.121f*r.pushOff*(1.f-down));
+    p+=r.gait*((.141f*r.landing+.073f*r.landingSoon-.116f*r.brakeLoad)*(1.f-down)*motion);
     if(r.skid>0){
         float seat=smooth(r.skid);
         V along=norm(reject(r.v,r.up),r.forward);
@@ -132,7 +135,7 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     // Nod about the player's right axis, even at the pitch limits. Projecting
     // gravity into the image flips both axes as a nod passes through vertical.
     V right=r.right();
-    float nod=-r.slideDrive()*.068f-turn*.183f+r.recoil*.135f-r.landing*.063f-r.pushOff*.066f
+    float nod=r.brakeLoad*.033f-r.slideDrive()*.068f-turn*.183f+r.recoil*.135f-r.landing*.063f-r.pushOff*.066f
               -(r.reach.high?.019f:.063f)*r.vaultPose+tilt+(r.grip.overhead?.119f:0.f)*r.swing;
     float angle=nod*motion*ease(1.546f,1.149f,nod<0?-r.pitch:r.pitch);
     V dir=rotate(r.facing(),right,angle);

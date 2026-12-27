@@ -153,6 +153,30 @@ struct Footprint {
 struct Runner {
     Gravity gravity;
     std::array<Footprint,2> soles{},palms{};
+    // The collision arc starts on the input tick. The runner finishes
+    // loading the takeoff leg and rolls over the ball of that foot.
+    struct Takeoff {
+        Footprint sole{};
+        V base{};
+        float age=0,land=0,lift=0,lower=0,push=0,roll=0,approach=0;
+        float contact() const{
+            if(!sole.fixed||age>lift+.068f)return 0;
+            float press=land>0?ease(0,land,age):1.f;
+            return press*ease(lift+.068f,lift,age);
+        }
+        float extend() const{return ease(land,land+std::max(.043f-.036f*roll,lift-land),age);}
+    } takeoff;
+    void leaveGround(Scene scene,V base);
+    void takeoffStep(float dt);
+    float jumpDrive()const{
+        if(!takeoff.sole.fixed)return 0;
+        float off=takeoff.age-takeoff.lift;
+        return ease(.221f,.109f,off)*ease(.1f,.89f,takeoff.approach);
+    }
+    float takeoffLoad() const{
+        if(wall||scramble.active||reach.left>0||grip.active)return 0.f;
+        return takeoff.contact();
+    }
     V gait{},torso{};
     float brush=0,sweep=0,sweepPast=0;
     float kickOff=1.f,skid=0,landingSoon=0,wallSoon=0,impact=0;
@@ -173,13 +197,16 @@ struct Runner {
         }
         V fingers() const{return norm(along+high*.425f);}
         V reach(const Runner& r) const{
-            V mid=r.p-r.wallN*dot(r.p-r.wallPoint,r.wallN);
+            V body=r.p-r.up*r.takeoff.lower;
+            V mid=body-r.wallN*dot(body-r.wallPoint,r.wallN);
             return mid+high*(1.334f+dot(speed,high)*.021f)+along*.487f-speed*time;
         }
     };
     float cadence()const{
         float pace=speed();
         float rate=std::min(5.15f,pace/(1.01f+ease(1,10,pace)*1.45f));
+        if(grounded&&brakeLoad>0.f)
+            rate=lerp(rate,4.17f+ease(3.f,10.f,pace)*1.13f,brakeLoad);
         if(!grounded||len2(stairStep)<.0001f)return rate;
         // Match the footfalls to a whole number of actual treads.
         // Keep the cadence continuous through a diagonal entry.
@@ -211,7 +238,18 @@ struct Runner {
     float recoil=0,recoilV=0,turnLean=0,strike=0,twist=0,fovSpeed=0,dropMeter=0;
     float wallSide=0,jumpAge=8,clearance=height;
     float drive=0,focus=0,underFor=0,vaultPose=0;
-    float pushOff=0,stepping=0;
+    float pushOff=0,stepping=0,brakeLoad=0,brakeSettle=0;
+    static constexpr float braking=24.2f;
+    float coast() const{return sq(speed())/(2.f*braking);}
+    // On release take a pair of short braking steps. A platform edge
+    // can leave room for only one, especially on a moving deck.
+    float stopRate(Scene scene,V heading,float pace) const{
+        if(pace<3.19f)return 19.4f;
+        if(carrier||stairGrade!=0)return 42.f;
+        V over=p+heading*(sq(pace)/(2.f*braking)+.16f);
+        auto edge=ray(over+up*.36f,-up,.87f,scene);
+        return edge&&dot(edge.normal,up)>.66f?braking:42.f;
+    }
     // Force falls as the stride opens out. Apply most of the change
     // during the loaded part of each step, including the very first one.
     float acceleration(float pace)const{
@@ -311,6 +349,7 @@ struct Runner {
         wallN=f.b*wallN;lastWall=f.b*lastWall;wallPoint=f.point(wallPoint);
         supportVelocity=f.b*supportVelocity;gait=f.b*gait;
         torso=f.b*torso;
+        takeoff.base=f.point(takeoff.base);takeoff.sole.rebase(f);
         for(auto &foot:soles)foot.rebase(f);
         for(auto &hand:palms)hand.rebase(f);
         reach.edge=f.b*reach.edge;reach.normal=f.b*reach.normal;
@@ -988,7 +1027,10 @@ struct Runner {
                     along=approach(along,targetSpeed,dt*(along<targetSpeed?acc:drag));
                     horiz=driveDir*along+sideways;
                 }
-            }else horiz=limit(horiz,std::max(0.f,pace-dt*42.f));
+            }else if(pace>0){
+                float drag=down?42.f:stopRate(scene,horiz/pace,pace);
+                horiz=limit(horiz,std::max(0.f,pace-dt*drag));
+            }
             // Reconstruct along the same axis used to remove height.
             // A tilted riser is a foot target. Using it here would add
             // lateral velocity on every single tick of a long slide.
@@ -1146,9 +1188,20 @@ struct Runner {
         float pace=speed();
         bool onFeet=(grounded||wall)&&!slide&&roll<=0;
         float weight=ease(.48f,8.76f,pace);
+        bool release=sq(input.advance)+sq(input.sideways)<sq(.025f)&&!input.duck;
+        bool check=release&&onFeet&&grounded&&skid<.091f&&!seat.active&&reach.left<=0;
+        if(check&&pace>2.8f)brakeSettle=std::max(brakeSettle,.231f*ease(1.8f,6.7f,pace));
+        else brakeSettle=check?std::max(0.f,brakeSettle-dt):0.f;
+        float loadIn=check?std::max(ease(.0f,.13f,brakeSettle),ease(.75f,5.38f,pace)):0.f;
+        if(release&&!grounded&&!wall&&reach.left<=0&&!grip.active)
+            loadIn=landingSoon*.713f*ease(2.1f,6.41f,pace);
+        brakeLoad=damp(brakeLoad,loadIn,loadIn>brakeLoad?21.f:check?8.2f:20.f,dt);
+        if(brakeLoad<.0009f)brakeLoad=0;
         float driveIn=onFeet&&input.advance>.38f&&pace<10.8f?ease(10.8f,2.13f,pace)*ease(.03f,1.05f,pace):0;
         pushOff=damp(pushOff,driveIn,driveIn>pushOff?19.f:7.1f,dt);
         if(onFeet&&pace>.65f){
+            if(grounded&&stepping<.006f&&pace<.87f&&skid<=0&&strike<=0)
+                stride=footPhase(1.f)<.5f?0.f:pi;
             stride=fmodf(stride+dt*pi*cadence(),tau);
         }
         best=std::max(best,pace);
@@ -1165,7 +1218,7 @@ struct Runner {
         bob=damp(bob,follow,42,dt);
         recoilV+=(-355*recoil-29*recoilV)*dt;recoil+=recoilV*dt;
         recoil=std::clamp(recoil,-.25f,.15f);
-        float desired=h-.17f-pushOff*.128f;
+        float desired=h-.17f-pushOff*.128f-brakeLoad*(.103f-.04f*landing);
         if(seat.active)desired=lerp(desired,.829f+.016f*ease(7,12,seat.pace),seated);
         // Raising the knees to swing or vault shortens the collision shape
         // without making the head dive when the ankle clears the obstacle.
@@ -1241,6 +1294,7 @@ struct Runner {
             }
             pad.fixed=false;
         };
+        transport(takeoff.sole);
         for(auto& foot:soles)transport(foot);
         for(auto& hand:palms)transport(hand);
         if(reach.left>0&&reach.carrier)for(const auto& s:scene){
@@ -1256,10 +1310,15 @@ struct Runner {
             break;
         }
         look(in.lookX,in.lookY);align(pull);V prev=p;
-        bool standing=grounded,onWall=wall;
+        bool standing=grounded,onWall=wall,plantable=standing&&!slide&&!seat.active&&skid<.13f&&!carrier;
         float lastStep=footPhase(1.f);
         tickMotion(scene,fields,in,dt,ev);
         if(standing&&!grounded)kickOff=lastStep<.5f?1.f:-1.f;
+        if(jumpAge==0){
+            takeoff={};
+            if(plantable&&!grounded&&reach.left<=0&&!grip.active)leaveGround(scene,prev);
+        }
+        takeoffStep(dt);
         if(reach.left>0&&!reach.high)kickOff=-reach.lead;
         if(wall&&!onWall)stride=wallSide>0?0.f:pi;
         path+=len(p-prev);

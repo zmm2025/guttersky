@@ -13,8 +13,14 @@ struct Footfall {
         travel=norm(heading-r.up*(dot(heading,n)/std::max(.62f,dot(r.up,n))),heading);
         span=r.strideLength();
         rise=dot(travel,r.up);
-        front=.054f*span+.339f*rise;
-        stance=std::clamp((.919f-fabsf(rise)*.309f)/span,.127f,.337f);
+        front=(.054f-.011f*ease(7.2f,11.7f,r.speed()))*span+.339f*rise;
+        stance=std::clamp((.919f-.094f*ease(7.2f,11.7f,r.speed())-fabsf(rise)*.309f)/span,.127f,.337f);
+        if(r.brakeLoad>0){
+            float weight=r.brakeLoad;
+            front=lerp(front,.106f+.206f*ease(1,7,r.speed())+.27f*rise,weight);
+            float support=std::clamp((1.004f-fabsf(rise)*.28f)/span,.224f,.494f);
+            stance=lerp(stance,support,weight);
+        }
     }
     V position(const Runner& r,float t,float side) const{
         V wide=norm(lerp(r.right(),across,ease(.42f,1.f,dot(r.forward,travel))),r.right());
@@ -34,6 +40,66 @@ struct Footfall {
         return hit;
     }
 };
+
+inline void Runner::leaveGround(Scene scene,V base){
+    auto& t=takeoff;
+    t={};
+    t.base=base;
+    t.approach=stepping;
+    float pace=speed();
+    V travel=norm(reject(v,up),forward);
+    V across=norm(cross(travel,up),right());
+    float phase=footPhase(kickOff);
+    // A jump can be pressed between strides. In flight over the
+    // pavement the incoming foot is closer than the one behind us.
+    auto& old=soles[kickOff>0];
+    bool carry=old.fixed&&old.surface==Support::Floor&&phase<.175f;
+    if(!carry&&phase>.153f&&stepping>.36f){
+        kickOff=-kickOff;
+        t.land=std::clamp((.5f-phase)*1.18f/std::max(cadence(),2.8f),.012f,.058f);
+    }
+    if(carry){
+        t.sole=old;
+        float pressure=sat(phase/Footfall(*this).stance);
+        t.roll=.812f*sq(pressure)*lerp(.47f,1.f,ease(.86f,11.8f,pace));
+    }
+    else{
+        float ahead=lerp(.053f*kickOff,.158f+t.land*pace,ease(.41f,6.f,pace));
+        auto find=[&](float distance){
+            return Footfall::ground(scene,base+across*(kickOff*.111f)+travel*distance,up);
+        };
+        auto hit=find(ahead);
+        if(!hit)hit=find(0);
+        if(!hit)return;
+        t.sole.place(hit,travel,Support::Floor);
+    }
+    float reach=dot(t.sole.at-base,travel);
+    float push=std::clamp((reach+.423f)/std::max(1.f,pace)-t.land,.011f,.091f);
+    t.lift=std::min(.116f,t.land+push);
+    t.push=ease(.014f,.064f,push);
+    t.age=0;
+}
+
+inline void Runner::takeoffStep(float dt){
+    auto& t=takeoff;
+    if(!t.sole.fixed)return;
+    t.age+=dt;
+    float u=t.age-t.lift;
+    if(u>=.224f||grounded||jumpAge>t.age+.012f){t={};return;}
+    float height=.009f+.044f*t.push;
+    if(u<=0){
+        float wind=t.land+(t.lift-t.land)*.319f;
+        float drive=sat((t.age-wind)/(t.lift-wind));
+        float down=.056f*t.push*ease(0,wind,t.age);
+        t.lower=std::clamp(dot(p-t.base,up)+down-(height+down)*sq(drive),0.f,.849f);
+    }else{
+        // Return to the ballistic arc with a continuous release speed.
+        if(u<=dt)t.lower=std::clamp(dot(p-t.base,up)-u*dot(v,up)-height,0.f,.849f);
+        float k=sat((u-dt)/.224f);
+        float next=sat(u/.224f);
+        t.lower*=smooth(1-next)/std::max(.00001f,smooth(1-k));
+    }
+}
 
 inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
     const float pace=speed();
@@ -116,13 +182,17 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
         if(wall){
             V upWall=norm(reject(up,wallN),up);
             V along=norm(cross(upWall,wallN))*sign(dot(cross(upWall,wallN),v));
-            V mid=p-wallN*dot(p-wallPoint,wallN);
+            V body=p-up*takeoff.lower;
+            V mid=body-wallN*dot(body-wallPoint,wallN);
             V speed=reject(v,wallN);
             float distance=std::max(4.f,len(speed));
             float duration=.797f/distance;
             float seconds=phase*2.f/std::max(1.f,cadence());
             V stance=mid+upWall*(side==wallSide?.404f:.297f)+speed*(.46f*duration-seconds);
-            brace(foot,stance,wallN,along+upWall*.19f,Support::Wall,seconds<duration,1.12f);
+            // Finish the floor stroke before asking the same leg to
+            // plant on a second plane.
+            bool free=!takeoff.sole.fixed||takeoff.age>takeoff.lift+.061f;
+            brace(foot,stance,wallN,along+upWall*.19f,Support::Wall,free&&seconds<duration,1.12f);
             if(side==wallSide){
                 WallStroke stroke(*this);
                 brace(hand,stroke.reach(*this),wallN,stroke.fingers(),Support::Wall,stroke.time<stroke.span,.88f);
@@ -134,15 +204,16 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
             float elapsed=scramble.age-(side==kickOff?.161f:0.f);
             float clock=fmodf(elapsed+.322f,.322f);
             float travel=std::max(4.5f,dot(climb,v));
-            V stance=base+across*(side*.154f)+climb*.628f;
-            brace(foot,stance,n,climb,Support::Climb,clock<.448f/travel,.55f);
+            V stance=base+across*(side*.154f)+climb*(.625f-.845f*takeoff.lower);
+            brace(foot,stance,n,climb,Support::Climb,clock<.462f/travel,.622f);
             float stagger=side*.077f;
             V press=base+across*(side*.266f)+climb*(1.762f+stagger);
             brace(hand,press,n,climb,Support::Climb,fmodf(clock+.161f,.322f)<.462f/travel,.528f);
         }else{
             if(!landed||foot.surface!=Support::Floor||foot.carrier!=carrier||
                len2(p-foot.at)>sq(.74f))foot.fixed=false;
-            if(landed&&!foot.fixed){
+            if(landed&&!foot.fixed&&(phase<.128f||foot.weight<=.001f)&&
+               (brakeLoad<.05f||phase<.138f)){
                 V base=stridePath.position(*this,phase,side);
                 auto hit=Footfall::ground(scene,base,up);
                 if(hit){
@@ -165,7 +236,7 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
             ev.emit(Cue::Step,.38f+.62f*ease(1,10,pace),wall?wallSide*.58f:side*.22f,
                     wall?Kind::Wall:groundKind,wall?wallTread:tread);
         }
-        foot.weight=approach(foot.weight,foot.fixed?1.f:0.f,dt*(foot.fixed?(foot.surface==Support::Floor?53.f:28.f):21.f));
+        foot.weight=approach(foot.weight,foot.fixed?1.f:0.f,dt*(foot.fixed?(foot.surface==Support::Floor?53.f:foot.surface==Support::Climb?44.f:28.f):21.f));
         hand.weight=approach(hand.weight,hand.fixed?1.f:0.f,dt*(hand.fixed?30.f:20.f));
     }
 }

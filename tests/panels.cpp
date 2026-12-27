@@ -1,4 +1,5 @@
 #include "view/panels.hpp"
+#include "view/ribbon.hpp"
 #include <cstdio>
 using namespace gs;
 
@@ -14,8 +15,46 @@ static double area(Batch& m,Ink ink){
     return value;
 }
 
+// Raised lettering and map pins get their route colour from the
+// surface shader. Only the road and the roof should contain strip faces.
+static bool signs(){
+    using routes::Move;
+    Game game;
+    routes::Guide guide;
+    guide.path.origin=game.city.origin;
+    guide.path.arrived=true;
+    for(float angle:{0.f,.52f,2.01f}){
+        Basis frame=Basis{}.turn(X,angle).turn(Z,-.61f*angle);
+        auto [x,y,z]=frame;
+        V roof=y*3.44f;
+        game.r.p=-x*6.f+z*4.f;
+        guide.path.steps={
+            {game.r.p,y},{-x*2+z*4,y},{-x+z*4,y},{z*4.75f,y},{z*3.7f,y},{z*1.4f,y},
+            {roof-z*1.24f,y,Move::Ascent,roof,x,1.f},{roof-z*2+x*.7f,y},
+            {roof-z*3+x*.7f,y},{roof-z*10+x*.7f,y,Move::Slide,roof-z*6,x,1.f}
+        };
+        Batch strip;
+        Ribbon ribbon;
+        ribbon.build(strip,guide,game,game.r.p+y*1.6f);
+        if(ribbon.count!=2||ribbon.contact[0].w>=0||strip.data.empty())return false;
+        V prev{},last{};
+        for(size_t j=0;j+5<strip.data.size();j+=6){
+            auto v=strip.data.data()+j;
+            V p=(v[0].pos+v[1].pos)*.5f,q=(v[2].pos+v[4].pos)*.5f;
+            float clearance=dot(p,y)-(dot(p,y)>2?3.44f:0.f);
+            if(clearance<.001f||clearance>.04f||fabsf(dot(q-p,y))>.025f)return false;
+            if(len(q-p)<.003f)continue;
+            V heading=norm(q-p);
+            if(j&&len(last-p)<.01f&&dot(heading,prev)<.94f)return false;
+            last=q;prev=heading;
+        }
+    }
+    return true;
+}
+
 int main(){
-    bool ok=true;
+    bool ok=signs();
+    if(!ok)std::printf("Route left the surface or folded at a turn\n");
     PanelCuts cuts;
     for(float angle:{0.f,.314f,1.39f,2.773f}){
         Basis b=Basis{}.turn(Y,angle).turn(X,-.31f*angle);

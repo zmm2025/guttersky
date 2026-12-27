@@ -1014,7 +1014,22 @@ void main(){
         for(int i=0;i<markCount;i++){
             vec4 at=mark[3*i],side=mark[3*i+1],top=mark[3*i+2];
             vec3 d=p-at.xyz;
-            vec3 q=abs(vec3(dot(d,side.xyz),dot(d,top.xyz),dot(d,cross(side.xyz,top.xyz))));
+            vec3 localMark=vec3(dot(d,side.xyz),dot(d,top.xyz),dot(d,cross(side.xyz,top.xyz)));
+            vec3 q=abs(localMark);
+            if(at.w<0.){
+                if(q.x>-at.w||q.y>top.w||q.z>side.w)continue;
+                // Follow the actual print surface, including the raised
+                // interchange dots. Keep the stop names legible.
+                float height=localMark.y+top.w;
+                float tip=abs(height-(top.w*2.-.17)+q.x*.46);
+                float launch=abs(height-.88+q.x*.51);
+                float arrows=(1.-smoothstep(.021,.046,min(tip,launch)))*(1.-smoothstep(.203,.315,q.x));
+                float dash=(1.-smoothstep(.042,.063,q.x))*(1.-smoothstep(.102,.134,abs(fract(height*2.44)-.5)*.41));
+                float pulse=smoothstep(.73,.99,cos(height*3.41-clockTime*5.));
+                vec3 dye=mix(vec3(.973,.092,.037),vec3(1.,.801,.422),pulse*.76);
+                color=mix(color,dye,max(arrows,dash)*smoothstep(.71,1.92,dist)*.94);
+                continue;
+            }
             if(q.y>top.w||q.x>at.w||q.z>side.w)continue;
             float tint=(1.-smoothstep(at.w*.57,at.w,q.x))*(1.-smoothstep(side.w*.68,side.w,q.z));
             vec3 paint=vec3(1.,.156,.066)*(.79+.62*dot(color,vec3(.32,.51,.17)));

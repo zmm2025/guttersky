@@ -52,6 +52,9 @@ struct Check {
                 // The point of support rolls from the heel to the ball.
                 V toe=heel+l.along*.148f;
                 float slip=std::min(len(heel-foot.at),len(toe-foot.at-foot.along*.148f));
+                // On the wall the toe takes the pressure and the heel
+                // swings free around that smaller contact.
+                if(foot.surface==Support::Climb)slip=len(heel+l.along*.216f-foot.at);
                 shoeError=std::max(shoeError,slip);
                 feet++;
                 if(r.groundKind==Kind::Stair&&foot.surface==Support::Floor)treads++;
@@ -169,6 +172,97 @@ int actual(Route route,bool flying=false){
         if(!climbed||c.ledge<4||r.p.y<4.f||yield<.016f||drive<.38f)c.errors++;
     }
     return c.result(names[route]);
+}
+
+// Jump on each part of the stride, including the gap between supports.
+// The collision path can leave the ground early. The shoe and camera must
+// still finish the push, with the same foot carrying it until release.
+int runningJumps(){
+    Solid floor({0,-1,0},{150,2,160});
+    Scene scene(&floor,1);
+    int invalid=0,plants[2]{};
+    float slip=0,shoe=0,wrist=0,hinge=0,eye=0;
+    auto angle=[](V a,V b){return acosf(std::clamp(dot(norm(a),norm(b)),-1.f,1.f))/rad;};
+    for(int start:{0,48,240})for(int phase=0;phase<50;phase++){
+        Runner r;Events ev;PoseTrack rig;
+        r.p={0,.001f,25};
+        int jump=start+phase+3;
+        bool pressed=false,landed=false;
+        float prevEye=0;
+        for(int j=0;j<jump+156;j++){
+            Input in;
+            in.advance=(j>=3&&(start||j>=jump)&&j<=jump+58);
+            in.jump=j==jump;
+            r.tick(scene,{},in,ev);
+            rig.advance(r,scene,j*tick);
+            float h=eyes(r,74,1).p.y;
+            if(j>=jump){
+                eye=std::max(eye,fabsf(h-prevEye)/tick);
+                if(j==jump&&r.grounded)invalid++;
+                if(r.grounded)landed=true;
+                for(int s=0;s<2;s++){
+                    auto& a=rig.now.arms[s];auto& l=rig.now.legs[s];
+                    auto& b=rig.last.arms[s];auto& m=rig.last.legs[s];
+                    for(auto pair:{std::pair{&a,&b},std::pair{&l,&m}}){
+                        auto& [u,v]=pair;
+                        hinge=std::max({hinge,angle(u->joint-u->root,v->joint-v->root),
+                            angle(u->end-u->joint,v->end-v->joint)});
+                    }
+                    wrist=std::max(wrist,angle(a.end-a.joint,a.along));
+                    shoe=std::max(shoe,angle(l.along,m.along));
+                    V heel=l.end-l.normal*Posture::sole;
+                    V ball=heel+l.along*.148f;
+                    if(std::min(heel.y,ball.y)<-.003f)invalid++;
+                    auto& t=r.takeoff;
+                    if(s==(r.kickOff>0)&&t.contact()>.99f&&t.age<=t.lift){
+                        slip=std::max(slip,len(ball-t.sole.at-t.sole.along*.148f));
+                        if(!pressed)plants[s]++;
+                        pressed=true;
+                    }
+                }
+            }
+            prevEye=h;
+        }
+        if(!pressed||!landed||r.speed()>.01f||r.takeoff.sole.fixed)invalid++;
+    }
+    printf("Running jumps %d left %d right, toe %.4f, shoe %.1f, limb %.1f, wrist %.1f, eye %.2f, %d invalid\n",
+           plants[0],plants[1],slip,shoe,hinge,wrist,eye,invalid);
+    return invalid||!plants[0]||!plants[1]||slip>.005f||shoe>19.f||hinge>19.f||wrist>29.f||eye>10.5f;
+}
+
+// The inside forearm must pass around the waist during a hard turn.
+int runCorners(){
+    Solid floor({0,-1,0},{240,2,250});
+    Scene scene(&floor,1);
+    int invalid=0;
+    float low=1.f,coast=0;
+    for(float side:{-1.f,0.f,1.f})for(int phase=0;phase<50;phase++){
+        Runner r;Events e;PoseTrack rig;
+        r.p={0,.001f,30};
+        int begin=229+phase,release=begin+76;
+        V stop{};float distance=0;
+        for(int k=0;k<release+103;k++){
+            Input in;
+            in.advance=k<release;
+            if(k>=begin&&k<begin+32)in.lookX=side*pi/64;
+            if(k==release){stop=r.p;distance=r.coast();}
+            r.tick(scene,{},in,e);
+            rig.advance(r,scene,k*tick);
+            if(k<begin-26)continue;
+            auto& body=rig.now;
+            V up=norm(body.chest-body.pelvis);
+            for(auto& a:body.arms)for(int j=0;j<=9;j++){
+                V p=j>6?a.end+a.along*((j-6)*.043f):lerp(a.joint,a.end,j/6.f);
+                V d=p-body.pelvis;
+                if(dot(d,up)<-.061f||dot(d,up)>.482f)continue;
+                low=std::min(low,len(reject(d,up)));
+            }
+        }
+        coast=std::max(coast,fabsf(distance-len(r.p-stop)));
+        if(r.speed()>.02f||distance<2.1f||distance>3.1f||r.brakeLoad>.1f)invalid++;
+    }
+    printf("Running turns radius %.3f, braking error %.3f, %d invalid\n",low,coast,invalid);
+    return invalid||low<.199f||coast>.091f;
 }
 
 // A sustained run can cross a second hand plant on a different part
@@ -772,7 +866,7 @@ int movingLip(){
 }
 }
 int main(){
-    int failed=wallHands()+transfers()+slideBanks()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
+    int failed=runningJumps()+runCorners()+wallHands()+transfers()+slideBanks()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
         failed+=inclined(s,angle,Basis{}.turn(Y,s*.3f).turn(X,1.237f*s));
