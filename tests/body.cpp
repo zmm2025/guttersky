@@ -521,6 +521,49 @@ int pillars(){
     return errors!=0;
 }
 
+// Sample both an oblique crossing and a straight one on each bank.
+// Start on different strides and continue through the first running step.
+int slideBanks(){
+    int cases=0,invalid=0;
+    float glove=0,heel=0,knee=0;
+    for(float slope:{0.f,.274f,-.236f,.466f})for(float turn:{0.f,.67f})for(int phase=0;phase<40;phase++){
+        auto b=Basis{}.turn(X,-slope);
+        Solid floor(-b.y,{40,2,100},b);
+        Scene scene(&floor,1);
+        Runner r;Events e;PoseTrack track;
+        r.p=Y*.003f;r.forward=rotate(-Z,Y,turn);
+        r.v=norm(reject(r.forward,b.y))*11.9f;
+        for(int j=-31-phase;j<=106;j++){
+            V before=r.p;
+            r.tick(scene,{},Input{.advance=1,.duck=j>=0&&j<73},e);
+            track.advance(r,scene,j*tick);
+            if(j<0)continue;
+            const auto& pose=track.now;
+            if(len(eyes(r,74,1).p-pose.chest)>.35f)invalid++;
+            for(int i=0;i<2;i++){
+                const auto& leg=pose.legs[i];
+                V d=leg.joint-track.last.legs[i].joint-(r.p-before);
+                knee=std::max(knee,len(d));
+                if(j<26||j>=73)continue;
+                V sole=leg.end-leg.normal*Posture::sole;
+                float contact=dot(sole,b.y)+std::min(-.068f*dot(leg.along,b.y),.187f*dot(leg.along,b.y))
+                              -.043f*fabsf(dot(cross(leg.along,leg.normal),b.y));
+                heel=std::max(heel,fabsf(contact));
+                if(i&&len(leg.end-leg.root)<.848f)invalid++;
+            }
+            if(j>=26&&j<73){
+                const auto& arm=pose.arms[0];
+                V pad=arm.end+arm.along*.061f-arm.normal*Posture::palm;
+                glove=std::max(glove,fabsf(dot(pad,b.y)));
+                if(!r.slide||!r.grounded||fabsf(dot(pose.pelvis,b.y)-.18f)>.035f)invalid++;
+            }
+        }
+        cases++;
+    }
+    printf("Slide %d starts, glove %.3f heel %.3f knee %.3f, %d invalid\n",cases,glove,heel,knee,invalid);
+    return invalid||glove>.016f||heel>.015f||knee>.18f;
+}
+
 int counters(){
     int passed=0,total=0;
     float low=100,peak=0;
@@ -613,7 +656,7 @@ int movingLip(){
 }
 }
 int main(){
-    int failed=counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
+    int failed=slideBanks()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
         failed+=inclined(s,angle,Basis{}.turn(Y,s*.3f).turn(X,1.237f*s));

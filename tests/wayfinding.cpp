@@ -598,6 +598,45 @@ bool millLift(){
     }
     return true;
 }
+bool coverStep(Cell id,V start,V goal){
+    // Begin off the line. On a curved street the shoulder can otherwise
+    // make first contact, and the step has to cope with a change of up.
+    Game g;
+    V up=Weir::read(id,start,homeSeed).axes.y;
+    V along=norm(reject(goal-start,up));
+    g.restart(homeSeed,{id,start,along,up});
+    Atlas map(Request{id,homeSeed,start,{},along});
+    const auto& cover=map.page(id).entrance.cover;
+    for(const auto& s:map.page(id).pieces)if(s.kind==Kind::Lamp){
+        auto d=abs3(s.c-cover.edge);
+        if(d.z<.37f&&d.x<2.54f)return false;
+    }
+    auto path=Plot(map).find(start,{goal,map.vertical(goal,id),id,true,goal});
+    if(!path.arrived)return false;
+    int walls=0;
+    for(auto& s:path.steps)if(s.move==Move::Ascent){
+        if(len(s.edge-cover.edge)>.82f||fabsf(dot(s.side,cover.out))>.001f)return false;
+        walls++;
+    }
+    if(walls!=1)return false;
+    SurveyRun walk;
+    int jumps=0,steps=0,palms=0,landed=0;
+    for(int i=0;i<960;i++){
+        auto input=g.clock>.91f?walk.input(g,path):Input{};
+        jumps+=input.jump;
+        g.step(input);
+        g.events.sounds.clear();
+        auto& r=g.r;
+        V shoe=Fold::frame(id,g.city.origin).point(r.p);
+        if(g.resetFlash>0||jumps>1)return false;
+        steps+=r.scramble.active;
+        palms+=r.reach.high&&r.reach.left>0&&r.palms[0].fixed&&r.palms[1].fixed;
+        if(r.grounded&&len(shoe-goal)<2.f&&fabsf(shoe.y-goal.y)<.34f){
+            if(++landed>=5)return jumps==1&&steps>0&&palms>0;
+        }else landed=0;
+    }
+    return false;
+}
 bool schedule(){
     Game g;
     g.restart(homeSeed,{CX,{-16.8f,KiteCourt::floor,-.67f},-X});
@@ -625,6 +664,9 @@ int main(){
     check(rail(g,guide),"Highlight the actual railing picked from the spawn roof");
     check(directory(g,guide),"Choose a destination without moving the runner");
     check(controls(g,guide),"Hold to cancel an active request, tap for arrival");
+    check(coverStep({8,0,-7},{-2.36f,-15.75f,40.64f},{-12.69f,-12.56f,34.29f})&&
+          coverStep({3,0,-2},{-21.17f,-15.96f,37.28f},{-5.59f,-12.56f,29.6f}),
+          "Turn off a curved street, brace both hands and land on the shelter");
     check(schedule(),"Board, wait and step out follow the car's clock");
     check(millLinks(),"Support the fire stair in both blocks and keep upstairs routes above the street");
     check(millLift(),"Wait, board and leave the mill lift in both directions");

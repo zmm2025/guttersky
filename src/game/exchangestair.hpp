@@ -195,6 +195,21 @@ struct ExchangeStair {
             }
         }
         if(!spread)return;
+        // A weatherproof back for the street directory. Its coping
+        // is flush with the shelter, with clear pavement for a wall step.
+        if(high==street){
+            float width=4.573f;
+            V wall=p(spread*.548f,street-.197f,half+.385f);
+            // Keep the pavement lights beside the map, clear of its
+            // handhold and the space needed for a shoulder on either side.
+            for(auto& post:b.ch.shapes)if(post.kind==Kind::Lamp&&
+                    fabsf(post.c.z-wall.z)<.11f&&fabsf(post.c.x-wall.x)<width*.5f+.413f)
+                post.c.x=wall.x+turn*3.184f;
+            float y=street+PublicStair::rise;
+            b.block(wall,{width,y-wall.y,.338f},Kind::Wall,Climb|Station,streetFace);
+            stair.cover={p(spread*.5f,y),{(spread+pad+1.21f)*.5f,0,half+.215f},
+                         p(spread*.548f,y,half+.554f),streetFace.z};
+        }
         // A pierced screen on the return side, outside the guardrail.
         // Furnace stairs are open to shed heat. The water plant uses
         // blue glass to keep spray off its landings.

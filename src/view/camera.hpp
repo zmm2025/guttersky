@@ -68,6 +68,13 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     // Keep it inside the horizontal radius used by the collision capsule.
     float down=ease(.35f,1.38f,-r.pitch);
     p+=r.forward*(.079f+.187f*down+.034f*r.vaultPose+.121f*r.pushOff*(1.f-down));
+    if(r.skid>0){
+        float seat=smooth(r.skid);
+        V along=norm(reject(r.v,r.up),r.forward);
+        p-=along*(.129f*seat*(1.f-down));
+        p-=r.right()*(.052f*seat);
+        bank+=r.skid*.053f*motion;
+    }
     float vault=0;
     if(!r.reach.high&&r.reachArm>.001f){
         // The feet tuck over a rail well above the initial floor. The
@@ -104,7 +111,10 @@ inline Lens eyes(const Runner& r,float fov,float motion){
         p+=out*std::max(0.f,.113f-dot(delta,out))*keep;
     }
     p-=r.forward*(r.ascent*.107f*(1.f-down));
-    float tilt=(r.ascent*.253f*(1-set)+set*lerp(.463f,-.417f,ease(.261f,.596f,r.reach.phase()))*ease(1.111f,.704f,r.reach.phase()))*
+    // With the eyes already level with the lip a second upward nod
+    // loses both gloves. A high catch still leads with the eyes.
+    float catchAngle=lerp(.034f,.421f,ease(1.48f,2.066f,r.reach.rise));
+    float tilt=(r.ascent*.194f*(1-set)+set*lerp(catchAngle,-.428f,ease(.217f,.582f,r.reach.phase()))*ease(1.111f,.704f,r.reach.phase()))*
                ease(1.12f,.29f,fabsf(r.pitch));
     if(vault>0){
         float gap=dot(r.reach.hand-r.p,r.reach.dir);

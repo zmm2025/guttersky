@@ -85,6 +85,14 @@ struct Search {
         examine(pin.p,.428f,7.76f,-.546f);
         if(best<1.08f)return;
         if(len2(out)>.1f){
+            // The outside lip of a road often has a narrow parapet.
+            // When the ray has seen a shallow edge, try the pavement a
+            // stride behind it before looking down into the next ward.
+            V shift=pin.p-pin.target;
+            if(dot(out,shift)<-.29f&&dot(up,shift)<2.71f){
+                for(float w:{1.071f,1.617f,2.274f})
+                    examine(pin.target-out*w,2.818f,.22f,-.19f);
+            }
             for(float m:{.761f,1.645f,3.23f,5.151f}){
                 if(m>best+.45f)break;
                 for(float w:{0.f,-1.169f,1.169f,-3.346f,3.346f}){

@@ -124,7 +124,21 @@ struct SurveyRun {
             else if(b.move==Move::Walk&&c.move==Move::Walk)stride=std::min(stride,1.497f);
         }
         V go=at(stride)-pos,look=at(5.14f)-pos;
-        auto in=steer(r,f.b.local(go),f.b.local(look-up*.694f));
+        look-=up*.694f;
+        // Sight the coping rather than looking straight through the
+        // next turn while the hands are still on it.
+        for(int k=cursor;k<=std::min(cursor+5,m);k++){
+            auto& s=walk[k];
+            if(s.move!=Move::Ascent)continue;
+            V into=norm(reject(s.p-s.edge,s.up));
+            V offset=s.edge-pos;
+            float weight=ease(5.66f,2.79f,len(reject(offset,s.up)))*
+                         ease(-.98f,.25f,dot(offset,into));
+            float aim=std::clamp((dot(offset,up)-1.983f)*.27f,-.621f,.522f);
+            look=lerp(look,into*2.87f+up*aim,weight);
+            break;
+        }
+        auto in=steer(r,f.b.local(go),f.b.local(look));
         if(auto crossing=routes::approachingTram(g,p,cursor)){
             if(r.grounded&&len(crossing.point-g.r.p)<3.065f+len2(r.v)/83.f){
                 in.advance=in.sideways=0;
@@ -154,7 +168,7 @@ struct SurveyRun {
                 in.jump=s.move!=Move::Lift;
                 used=k;
             }
-            if(s.move==Move::Mantle)in.jumpDown=true;
+            if(s.move==Move::Mantle||s.move==Move::Ascent)in.jumpDown=true;
             break;
         }
         return in;
