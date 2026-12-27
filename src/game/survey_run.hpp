@@ -23,10 +23,10 @@ struct SurveyRun {
         auto up=f.b*r.up;
         int m=int(walk.size())-1;
         float best=1.e8f;
-        if(p.transfer>0&&cursor<p.transfer){
-            if(auto line=routes::crossing(g,p);line&&(!line.tram||line.aboard||cursor>=p.transfer-5)){
+        if(auto ride=p.next(cursor)){
+            if(auto line=routes::crossing(g,p,cursor);line&&(!line.tram||line.aboard||cursor>=ride.step-5)){
                 if(line.tram){
-                    const auto& route=p.tram;
+                    const auto& route=ride.tram;
                     if(line.aboard){
                         if(line.ready)return steer(r,line.island-r.p,line.island-r.p-r.up*.37f,.79f);
                         // Stay over the middle of the deck. Let the car
@@ -59,7 +59,7 @@ struct SurveyRun {
                     if(line.aboard){
                         auto t=Siphon::trip(g.haulTime,line.lane);
                         auto car=Siphon::pose(g.city.origin,t.distance,t.lane);
-                        forward=car.b*V{0,-.018f,-p.steps[p.transfer].width};
+                        forward=car.b*V{0,-.018f,-p.steps[ride.step].width};
                         if(gap<1.84f||!t.stopped())drive=0;
                     }else forward=norm(line.deck-r.p)-r.up*.224f;
                     return steer(r,d,forward,drive);

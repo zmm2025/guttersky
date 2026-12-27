@@ -343,7 +343,7 @@ struct Plot {
     }
     // Only use the express if its approach, actual wait and ride make
     // sense together. A sprint to the next corner should stay a sprint.
-    Path express(V from,Pin pin,int budget){
+    Path express(V from,Pin pin,int budget,float limit=0){
         if(atlas.clock<0||Siphon::car(atlas.aboard))return {};
         auto seed=atlas.seed;
         Cell origin=atlas.origin;
@@ -367,7 +367,7 @@ struct Plot {
         }
         int sign=there<here?1:-1;
         float direct=hypotf(pin.p.x-from.x,float(there-here)*span.z);
-        float best=pin.ticket||seated?1.e8f:direct/10.9f+1.82f;
+        float best=pin.ticket||seated?1.e8f:limit>0?limit:direct/10.9f+1.82f;
         StreetRide service;
         auto nearest=[](double z){return i64(std::round(z/Tramway::stationInterval))*Tramway::stationInterval;};
         i64 middle=floorDiv((a.x+b.x)/2+2,5)*5;
@@ -425,10 +425,7 @@ struct Plot {
         };
         if(seated)append({from,seated->frame.b.y});
         else if(!section(from,start)||len2(course.steps.back().p-start.p)>sq(.63f))return {};
-        course.tram=service;
-        course.transfer=int(course.steps.size());
-        course.steps.push_back({exit.p,exit.up,Move::Ride,start.p,X,float(service.to),Kind::Carrier});
-        course.length+=service.span();
+        course.board({exit.p,exit.up,Move::Ride,start.p,X,float(service.to),Kind::Carrier},service);
         if(std::abs(service.exit.z-origin.z)>7){
             auto f=Fold::frame(origin,service.exit);
             Atlas arrival({service.exit,seed,{},{},{},{},atlas.generation},atlas.serial);
@@ -443,18 +440,13 @@ struct Plot {
     // boarding index back to the player's coordinates. A route can pass
     // through both sides of the same arch in a single request.
     bool extend(const Path& leg,Frame3 f){
-        if(!leg.arrived||leg.steps.empty()||(leg.transfer>0&&course.transfer>0))return false;
+        if(!leg.arrived||leg.steps.empty())return false;
         for(int i=0;i<int(leg.steps.size());i++){
             auto s=leg.steps[i];
             s.p=f.point(s.p);s.up=f.b*s.up;
             s.edge=f.point(s.edge);s.side=f.b*s.side;
-            if(i!=leg.transfer)append(s);
-            else{
-                course.transfer=int(course.steps.size());
-                course.tram=leg.tram;
-                course.length+=leg.rideLength();
-                course.steps.push_back(s);
-            }
+            if(s.move==Move::Ride)course.board(s,leg.next(i-1).tram);
+            else append(s);
         }
         return true;
     }
@@ -524,11 +516,11 @@ struct Plot {
         course={atlas.origin,pin,{},atlas.generation};
         auto streetLeg=[&](Cell chart,Pin goal){
             auto f=Fold::frame(atlas.origin,chart);
-            double time=atlas.clock<0||course.transfer>=0?-1.:atlas.clock+course.length/10.7;
+            double time=atlas.clock<0||!course.rides.empty()?-1.:atlas.clock+course.length/10.7;
             Atlas world({chart,atlas.seed,{},{},{},{},atlas.generation,time},atlas.serial);
             Plot line(world);
             Pin door=goal.local(f);
-            auto part=course.transfer>=0?line.walk(f.local(from),door,budget):line.street(f.local(from),door,budget);
+            auto part=!course.rides.empty()?line.walk(f.local(from),door,budget):line.street(f.local(from),door,budget);
             visited+=line.visited;
             if(!extend(part,f))return false;
             from=course.steps.back().p;
@@ -550,16 +542,29 @@ struct Plot {
     // longer than the path across the weir. Compare actual walking
     // distances, allowing for the platform clock at the end of the approach.
     float seconds(const Path& path)const{
-        if(!path.arrived)return 1.e10f;
+        return path.arrived?duration(path,atlas.clock):1.e10f;
+    }
+    float duration(const Path& path,double clock)const{
         constexpr float speed=10.7f;
-        if(path.transfer<=0)return path.length/speed;
-        float walk=(path.length-path.rideLength())/speed;
-        if(!path.tram)return walk+float(Siphon::period);
-        float toDoor=0;
-        for(int i=1;i<path.transfer;i++)toDoor+=len(path.steps[i].p-path.steps[i-1].p);
-        float age=Tramway::age(path.tram.enter.x,atlas.clock+toDoor/speed,atlas.seed);
-        float wait=age<Tramway::dwell-.95f?-age:float(Tramway::leg)-age;
-        return walk+wait+float(Tramway::leg)*path.tram.count()+1.f;
+        if(path.rides.empty())return path.length/speed;
+        float elapsed=0;
+        for(int i=1;i<int(path.steps.size());++i){
+            if(path.steps[i].move!=Move::Ride){
+                elapsed+=path.extent(i)/speed;
+                continue;
+            }
+            auto tram=path.next(i-1).tram;
+            if(!tram){
+                auto t=Siphon::next(clock+elapsed,path.steps[i].width>0?1:-1);
+                bool ready=t.stopped()&&t.remaining()>.81;
+                elapsed+=float((ready?Siphon::period:2*Siphon::period)-t.age)+1.f;
+                continue;
+            }
+            float age=Tramway::age(tram.enter.x,clock+elapsed,atlas.seed);
+            float wait=age<Tramway::dwell-.95f?-age:float(Tramway::leg)-age;
+            elapsed+=wait+float(Tramway::leg)*tram.count()+1.f;
+        }
+        return elapsed;
     }
     // Approach a marked riverbank from the same side of the fold as
     // the runner, before following the bends to the marked strip.
@@ -657,8 +662,19 @@ struct Plot {
             Plot segment(atlas);
             auto part=segment.walk(from,destination,budget);
             visited+=segment.visited;
-            for(auto& s:part.steps)append(s);
-            if(!part.arrived||course.steps.empty())return false;
+            // Time the foot of the stairs and the last street after
+            // the cable separately. On a long approach a local tram
+            // can also beat running to the other end of the arcade.
+            if(atlas.clock>=0&&!atlas.stopped()&&part.arrived&&part.length>248.f){
+                double at=atlas.clock+duration(course,atlas.clock);
+                Atlas district({atlas.origin,atlas.seed,from,{},{},{},atlas.generation,at},atlas.serial);
+                Plot onward(district);
+                float cost=duration(part,at);
+                auto service=onward.express(from,destination,budget,cost);
+                visited+=onward.visited;
+                if(service.arrived&&duration(service,at)+.8f<cost)part=std::move(service);
+            }
+            if(!extend(part,{})||course.steps.empty())return false;
             from=course.steps.back().p;
             return true;
         };
@@ -686,9 +702,7 @@ struct Plot {
             if(!aboard&&(!approach(start,a)||!section(board)))return false;
             append({board.p,board.up});
             Pin exit=door(finish,{0,Siphon::deck,0});
-            course.transfer=int(course.steps.size());
-            course.length+=Siphon::spanLength;
-            course.steps.push_back({exit.p,exit.up,Move::Ride,board.p,X,float(end),Kind::Carrier});
+            course.board({exit.p,exit.up,Move::Ride,board.p,X,float(end),Kind::Carrier});
             from=exit.p;
             return approach(finish,b)&&section(pin);
         };

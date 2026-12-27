@@ -114,7 +114,7 @@ struct Guide {
     };
     Arrival lift(const Game& g)const{
         auto to=local(g);
-        if(auto line=crossing(g,path)){
+        if(auto line=crossing(g,path,first)){
             if(line.tram){
                 V target=line.aboard?line.island:line.ready?line.deck:line.island;
                 return {target,line.deck,line.seconds,line.aboard,line.ready,false,false,true};
@@ -151,8 +151,9 @@ struct Guide {
         auto& line=path.steps;
         int n=int(line.size());
         if(!path.arrived||first+1>=n)return len(path.pin.p-p);
-        float d=first+1==path.transfer?len(line[first].p-p)+path.rideLength():len(line[first+1].p-p);
-        for(int i=first+2;i<n;i++)d+=i==path.transfer?path.rideLength():len(line[i].p-line[i-1].p);
+        int i=first+1;
+        float d=line[i].move==Move::Ride?len(line[first].p-p)+path.extent(i):len(line[i].p-p);
+        for(++i;i<n;++i)d+=path.extent(i);
         return d;
     }
     float nearest(V p){
@@ -161,7 +162,7 @@ struct Guide {
         float best=1.e9f;
         for(int i=0;i<count;i++){
             V a=path.steps[i].p;
-            V step=i+1<count&&i+1!=path.transfer?path.steps[i+1].p-a:zero;
+            V step=i+1<count&&path.steps[i+1].move!=Move::Ride?path.steps[i+1].p-a:zero;
             float t=sat(dot(p-a,step)/std::max(.0001f,len2(step)));
             float dist=len2(p-a-step*t);
             if(dist<best){best=dist;index=i;}
@@ -182,19 +183,25 @@ struct Guide {
         if(!path.pin.valid)return;
         auto to=local(g);
         V p=to.local(g.r.p);
+        // While aboard, the closest step can already be on the far
+        // platform. Keep the current exit signal until we step off.
+        auto ride=path.next(first);
+        if(g.r.carrier&&ride&&crossing(g,path,first).aboard){
+            first=ride.step-1;gapTime=0;return;
+        }
         float gap=nearest(p);
         if(busy)return;
-        if(path.arrived&&!(path.tram&&g.r.carrier)&&len2(p-path.pin.p)<sq(2.05f)&&
+        if(path.arrived&&!g.r.carrier&&len2(p-path.pin.p)<sq(2.05f)&&
            fabsf(dot(p-path.pin.p,path.pin.up))<1.35f){
             reached=.86f;
-            path.steps.clear();path.transfer=-1;path.tram={};first=0;return;
+            path.steps.clear();path.rides.clear();first=0;return;
         }
         cooldown=std::max(0.f,cooldown-dt);
-        if(auto line=crossing(g,path)){
-            if(line.aboard)first=path.transfer-1;
+        if(auto line=crossing(g,path,first)){
+            if(line.aboard)first=path.next(first).step-1;
             if(line.aboard||len2(g.r.p-line.island)<sq(8.46f)){gapTime=0;return;}
         }
-        if(path.tram&&g.r.carrier){
+        if(!path.rides.empty()&&g.r.carrier){
             for(auto& car:g.city.cars)if(car.key==g.r.carrier){
                 // A rider who stayed on past the intended stop needs the
                 // next reachable platform, even inside the old arrival radius.
