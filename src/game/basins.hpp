@@ -4,6 +4,41 @@
 namespace gs {
 
 
+// Reserve a strip for the eaves and the supply riser as well as the
+// building. The same footprint works on a quay turned away from the grid.
+// Buildings can still stack when their floors are at different heights.
+struct BankLots {
+    const Chunk& ch;
+    bool vacant(V p,V r,Basis f={},bool shaftsOnly=false)const{
+        auto touches=[&](V q,V half,Basis local){
+            V d=q-p;
+            if(fabsf(d.y)>=half.y+r.y)return false;
+            auto separate=[&](V axis){
+                float gap=fabsf(dot(axis,d))-dot(abs3(f.local(axis)),r);
+                return gap>=dot(abs3(local.local(axis)),half);
+            };
+            return !(separate(f.x)||separate(f.z)||separate(local.x)||separate(local.z));
+        };
+        for(auto& lift:ch.lifts){
+            // Include the headstock, the bearings below the lower stop
+            // and the full return stroke of the weight on the back rail.
+            V mid=lift.foot+lift.face.z*.86f+Y*(lift.rise*.5f+2.f);
+            if(touches(mid,{2.32f,lift.rise*.5f+7.12f,3.18f},lift.face))return false;
+        }
+        if(shaftsOnly)return true;
+        for(auto& s:ch.shapes){
+            if(s.form!=Solid::Form::Box)continue;
+            switch(s.kind){
+                case Kind::Housing:case Kind::Store:case Kind::Workshop:
+                    if(touches(s.c,s.r,s.b))return false;
+                    break;
+                default:break;
+            }
+        }
+        return true;
+    }
+};
+
 inline void Fabric::undercity(){
     Cell id=ch.id;
     Rng plan{ch.key+16474};
@@ -65,14 +100,29 @@ inline void Fabric::undercity(){
         if(top-y<1.1f)continue;
         Basis front=Basis{}.turn(Y,plan.range(-.311f,.311f));
         float low=std::max(bottom+4.f,apron-50.8f);
-        // Project the turned block and its projecting intake onto the lot.
-        // Adjacent roofs can share a water level, never a patch of paving.
-        V reach=abs3(front.x)*(.5f*w+1.38f)+abs3(front.z)*(.5f*depth+.496f);
+        // Keep the corner address. Try either side of its cross street
+        // and then a narrower plot before giving it back to the alley.
         float verge=Loom::ward(id-CX)?37.63f:39.93f;
-        x=std::clamp(x,reach.x-verge,39.93f-reach.x);
         float bank=std::min(Fold::side(id,end,low),Fold::side(id,end,top+1.5f));
-        z=end*std::max(0.f,std::min(fabsf(z),bank-reach.z-.16f));
-        V q={x,y,z};
+        V q{};
+        auto locate=[&](){
+            V reserve{.5f*w+1.413f,.5f*(top+1.61f-low),.5f*depth+.59f};
+            V reach=abs3(front.x)*reserve.x+abs3(front.z)*reserve.z;
+            float limit=bank-reach.z-.16f;
+            if(limit<reach.z*.45f)return false;
+            for(V d:{zero,Z*(end*5.63f),-Z*(end*6.2f),-X*(side*8.74f),
+                    X*(side*7.14f),-X*(side*6.2f)+Z*(end*7.67f)}){
+                q={std::clamp(x+d.x,reach.x-verge,39.93f-reach.x),y,
+                   end*std::clamp((z+d.z)*end,reach.z*.45f,limit)};
+                if(BankLots{ch}.vacant({q.x,low+reserve.y,q.z},reserve,front))return true;
+            }
+            return false;
+        };
+        if(!locate()){
+            w*=.77f;depth*=.64f;
+            if(!locate())continue;
+        }
+        x=q.x;z=q.z;
         V cap={x,top,z};
         block({x,low,z},{w,top-low,depth},i%2?Kind::Housing:Kind::Workshop,i==2?Steam:Spine,front);
         if(far())continue;
@@ -91,14 +141,32 @@ inline void Fabric::undercity(){
         float top=std::min(at.y-1.64f,-21.2f);
         // The stair towers bring shafts and cross braces down to the bank.
         float span=top-apron+3.5f;
-        if(span>3){
-            block({verge,apron-3.5f,at.z},{4.8f,span,13.8f},Kind::Store,Climb);
-            brace({verge,top-6.f,at.z},at+X*(s*(anchor-2.f))-Y*1.4f,1.98f);
+        // Fit the stair tower against the service floor. Keep a passage
+        // past the lift and its counterweight.
+        float base=apron-3.5f;
+        auto fits=[&](float x,float height){
+            return BankLots{ch}.vacant({x,base+.5f*height,at.z},{3.067f,.5f*height+.347f,7.41f});
+        };
+        if(span<=3)return;
+        if(!fits(verge,span)){
+            float outer=std::clamp(verge+s*6.9f,-35.34f,35.34f);
+            if(fits(outer,span))verge=outer;
+            else{
+                verge=outer;
+                while(span>4&&!fits(verge,span))span-=3.38f;
+                if(span<=4)return;
+                top=base+span;
+            }
         }
+        block({verge,base,at.z},{4.8f,span,13.8f},Kind::Store,Climb);
+        V anchorPoint=at+X*(s*(anchor-2.f))-Y*1.4f;
+        if(BankLots{ch}.vacant((anchorPoint+V{verge,top-6.f,at.z})*.5f,
+                {.5f*fabsf(anchorPoint.x-verge)+1.15f,.5f*fabsf(top-6.f-anchorPoint.y)+1.15f,1.16f},{},true))
+            brace({verge,top-6.f,at.z},anchorPoint,1.98f);
         if(!broad()&&span>6){
             float x=verge+s*4.61f;
             V b={x,apron,at.z};
-            if(fabsf(x)<30&&fabsf(at.z)<6.f){
+            if(fabsf(x)<30&&fabsf(at.z)<6.f&&BankLots{ch}.vacant(b+Y*(span*.5f),{2.27f,span*.5f+5.88f,2.65f},{},true)){
                 blower(b+Y*.23f,1.96f,std::min(60.f,at.y-apron+6.f));
                 for(int k:{-1,1}){
                     V p=b-X*s*2.f+Z*(k*2.f);
@@ -141,6 +209,10 @@ inline void Fabric::bank(){
         float crown=std::max(-18.3f,crest);
         float y=std::max(apron-18.f,-74.f);
         V foot={x,y,z};
+        float height=crown;
+        if(housing&&nearWall&&grade-crown>16.f)height+=(grade-crown)*.86f;
+        float halfRise=.5f*(height+3.681f-y);
+        if(!BankLots{ch}.vacant(foot+Y*halfRise,{.5f*w+.834f,halfRise,.5f*depth+.787f},b))continue;
         block(foot,{w,crown-y,depth},housing?Kind::Housing:Kind::Store,Bay,b);
         if(housing&&nearWall&&grade-crown>16.f){
             float upper=(grade-crown)*.86f;

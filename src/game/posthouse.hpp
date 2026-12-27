@@ -16,7 +16,7 @@ struct PostHouse:Stonework {
         b.clad({.5f*(l+r),level-depth,.5f*(n+s)},{r-l,depth,s-n},ink);
     }
     void freight(){
-        if(b.level<3)b.volume(15.86f,29.1f,3.7f,27.6f,Borough::base,pavement-2.7f,Kind::Workshop,Spine);
+        b.volume(15.86f,29.1f,3.7f,27.6f,Borough::base,pavement-2.7f,Kind::Workshop,Spine);
         // Leave a through opening over the drum. Both sides of the shaft
         // are accessible from the street, with headroom under the return.
         pad(15.86f,29.1f,3.7f,12.24f,ground,.782f,Finish::Stucco);

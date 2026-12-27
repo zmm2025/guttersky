@@ -189,8 +189,27 @@ int moving(){
     return errors;
 }
 }
+int planters(){
+    int trees=0,floating=0;
+    for(int detail:{0,1,2,3})for(Cell id:{Cell{},Cell{-7,0,-3},Cell{-7,0,-2},Cell{-2,0,4}}){
+        auto ch=City::build(id,homeSeed,detail<2?0:detail);
+        std::vector<V> roots;
+        for(auto& s:ch.shapes)if(s.kind==Kind::Trunk)roots.push_back(s.c-s.b.z*s.r.z);
+        for(V p:roots){
+            bool anchored=false;
+            for(auto& s:ch.shapes){
+                if(s.kind==Kind::Trunk||!Architecture::retained(s,roots,detail))continue;
+                auto hit=ray(p+Y*.419f,-Y,.459f,Scene{&s,1});
+                if(hit&&hit.normal.y>.46f){anchored=true;break;}
+            }
+            trees++;floating+=!anchored;
+        }
+    }
+    printf("%d tree roots, %d missing supports after culling\n",trees,floating);
+    return floating||trees<42;
+}
 int main(){
-    int errors=moving();
+    int errors=moving()+planters();
     for(int level:{0,1,2,3})errors+=inspect({Cell{},-CZ,CX-CZ,CX},level);
     for(int level:{0,1,2,3})errors+=inspect({Cell{},CZ,CZ+CZ},level);
     for(int level:{0,1,2}){
@@ -236,6 +255,7 @@ int main(){
     for(int z:{-16,-79,-80}){
         for(int i:{0,1})errors+=inspect({{i,0,z},{i,0,z-1}},0,1);
     }
+    for(int level:{0,1,2,3})errors+=inspect({{-1,0,-1},{-1,0,-2}},level,(level+1)%4);
     auto weir=Weir::plan(0,0,homeSeed);
     errors+=inspect({-CX-CX,weir.tile(0,0),weir.tile(0,1)},0,1);
     errors+=inspect({weir.tile(3,0),weir.tile(4,0)},1,2);

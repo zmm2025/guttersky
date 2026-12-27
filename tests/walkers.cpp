@@ -6,7 +6,50 @@ void check(bool value,const char* what){
     printf("%s  %s\n",value?"PASS":"FAIL",what);
     failures+=!value;
 }
+void berthClearance(){
+    int samples=0;
+    float house=100,gap=100,deck=100,retracted=100;
+    bool settled=true;
+    for(int i=0;i<192;i++){
+        auto path=Borough::worker(i?Cell{i/10,0,i%10}:-CZ,hash64(i)%100000);
+        for(int k=0;k<=220;k++){
+            double t=path.tempo*k/220.-path.delay;
+            V p=path.at(t);
+            deck=std::min(deck,25.78f-fabsf(p.z)-path.length());
+            for(float side:{1.f,-1.f}){
+                V back{};
+                for(int j=0;j<path.legs;j++){
+                    auto leg=path.linkage(t,j,side);
+                    auto pad=path.foot(t,j,side);
+                    // Clear the visible end of the rubber shoe and the
+                    // knuckle on each hinge, even at full extension.
+                    if(j)gap=std::min(gap,pad.p.z-back.z-3.18f);
+                    if(!k||k==220){
+                        settled&=pad.planted;
+                        auto opposite=path.foot(k?-path.delay:path.tempo-path.delay,j,side);
+                        settled&=fabsf(fabsf(pad.p.z-opposite.p.z)-31.f)<.001f;
+                    }
+                    house=std::min(house,25.78f-std::max({fabsf(leg.knee.z)+1.07f,
+                        fabsf(pad.p.z)+1.59f,fabsf(leg.hip.z)+1.12f}));
+                    for(int sign:{-1,1}){
+                        auto valve=Solid::cylinder({Hauler::manifold,path.rise-3.98f,sign*15.5f},
+                            {14.57f,path.rise-3.98f,sign*15.5f},2.14f,Kind::Pipe);
+                        V delta=valve.b.local(leg.knee-valve.c);
+                        retracted=std::min(retracted,len(delta-capped(delta,valve.r))-1.07f);
+                    }
+                    back=pad.p;
+                    samples++;
+                }
+            }
+        }
+    }
+    printf("%d poses, min berth %.3f, step %.3f, deck %.3f, socket %.3f m\n",
+        samples,house,gap,deck,retracted);
+    check(house>.61f&&gap>.18f&&deck>.66f&&retracted>.12f&&settled,
+        "Both feet and elbow caps clear the berths, pipe collar and next shoe");
+}
 int main(){
+    berthClearance();
     Game g;g.restart(homeSeed);
     g.city.reset(homeSeed,-CZ);
     Hauler load=Borough::worker(-CZ,homeSeed);

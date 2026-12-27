@@ -29,22 +29,28 @@ struct Hauler {
     float length()const{return 7.95f*gauge;}
     float width()const{return 4.42f*gauge;}
     float rail()const{return 7.68f*gauge;}
+    // The coupling stays retracted behind the sweep of the elbows
+    // until the locomotive settles over the transfer bed.
+    static constexpr float manifold=12.09f;
     struct Foot {
         V p;
         float phase;
         bool planted;
     };
     Foot foot(double t,int j,float side)const{
-        float steps=7.f;
-        float stride=31.f/steps;
-        float cycle=advance(t)/stride;
-        float stagger=((j+(side>0))%2)*.5f+.061f*j;
-        float part=cycle+stagger;
+        // Alternate the two banks. The first and last half strides
+        // end on the same stop lines even when the car reverses.
+        constexpr float stride=31.f/9.f;
+        float stagger=((j+(side>0))%2)*.5f;
+        // Half a cycle of lead lets one side settle before the other.
+        float part=advance(t)*(9.5f/31.f)+stagger-.248f+.012f*j;
         float q=part-floorf(part);
-        float swing=ease(.19f,.51f,q);
-        float height=1.93f*4*swing*(1-swing);
-        float center=(j-.5f*(legs-1))*6.27f;
-        float travel=(floorf(part)+swing-stagger)*stride;
+        float swing=ease(.302f,.702f,q);
+        float center=(j-.5f*(legs-1))*(legs==4?5.184f:6.38f);
+        float start=(floorf(part)-stagger)*stride;
+        float a=std::clamp(start,0.f,31.f),b=std::clamp(start+stride,0.f,31.f);
+        float travel=lerp(a,b,swing);
+        float height=.857f*4*swing*(1-swing)*sqrtf((b-a)/stride);
         V p=local(side*rail(),bed+height,-20.f+center-travel);
         return {p,q,swing==0||swing==1};
     }
@@ -54,12 +60,12 @@ struct Hauler {
         float lane=(j-.5f*(legs-1))/(legs-1);
         V socket=at(sec)+X*(side*width()*.78f)-Y*(4.28f+.29f*sinf(j*1.48f))+Z*(lane*length()*1.55f);
         float L=sqrtf(sq((rise-bed-4.6f)*.5f)+sq(4.5f)+2.3f);
-        V knee=hinge(socket,ankle,X*side+Z*(lane*.52f),L*.91f,L*1.12f);
+        V knee=hinge(socket,ankle,X*side+Z*(lane*.31f),L*.91f,L*1.12f);
         return {socket,knee,ankle};
     }
     V connector(double sec)const{
         float s=progress(sec);
-        return local(9.56f,rise-3.98f,s<.5f?-20.f:-51.f);
+        return local(manifold,rise-3.98f,s<.5f?-20.f:-51.f);
     }
     float charge(double sec)const{
         double phase=fmod((sec+delay)/tempo,2.);

@@ -47,12 +47,17 @@ inline void Borough::airway(){
 inline void Borough::nursery(){
     Basis east=Basis::along(X);
     Basis west=Basis::along(-X);
+    auto planter=[&](V p,float width,float depth,float h,Basis facing,float trail,float size){
+        trough(p,width,depth,h,facing,broad()?0:trail,broad()?0:size);
+    };
+    planter({-4.82f,0,-3.45f},3.14f,1.27f,.684f,east,0,.52f);
     if(!broad()){
-        trough({-4.82f,0,-3.45f},3.14f,1.27f,.684f,east,0,.52f);
         trough({-7.54f,0,-10.78f},4.08f,.73f,.73f,Basis::along(-Z),2.3f,.56f);
         trough({5.96f,0,-6.03f},2.29f,.91f,.716f,west,0,.64f);
-        trough({7.31f,5.72f,9.08f},2.63f,1.32f,.68f,west,0,.73f);
-        trough({-8.21f,0,8.49f},6.01f,1.72f,.58f,{},0,.83f);
+    }
+    planter({7.31f,5.72f,9.08f},2.63f,1.32f,.68f,west,0,.73f);
+    planter({-8.21f,0,8.49f},6.01f,1.72f,.58f,{},0,.83f);
+    if(!broad()){
         trough({-4.361f,0,13.64f},3.37f,1.44f,.88f,Basis::along(Z),3.22f,.51f);
         // A narrow irrigation header with a maintenance step.
         clad({-7.48f,0,6.34f},{8.95f,.448f,1.19f},Finish::Glazed);
@@ -63,10 +68,10 @@ inline void Borough::nursery(){
         trough({-10.32f,4.32f,-.54f},4.63f,.84f,.47f,Basis::along(-Z),2.38f,.39f);
         trough({-9.46f,4.32f,4.21f},3.62f,.86f,.42f,{},1.41f,.39f);
         trough({-12.23f,-1.12f,-22.57f},8.8f,1.49f,.77f,west,4.34f,.65f);
-        trough({-5.14f,-1.12f,-16.45f},5.02f,1.14f,.73f,{},2.86f,.611f);
-        trough({4.65f,-1.12f,-30.27f},5.72f,1.24f,.59f,Basis::along(-Z),2.76f,.571f);
-        trough({-6.88f,3.24f,-20.62f},8.45f,1.23f,.49f,{},3.07f,.77f);
     }
+    planter({-5.14f,-1.12f,-16.45f},5.02f,1.14f,.73f,{},2.86f,.611f);
+    if(!broad())trough({4.65f,-1.12f,-30.27f},5.72f,1.24f,.59f,Basis::along(-Z),2.76f,.571f);
+    planter({-6.88f,3.24f,-20.62f},8.45f,1.23f,.49f,{},3.07f,.77f);
     tree({-4.82f,.646f,-3.48f},4.86f,false);
     tree({-8.07f,.53f,8.58f},6.96f,true);
     tree({7.31f,6.31f,9.41f},5.51f,false);

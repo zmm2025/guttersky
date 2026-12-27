@@ -808,7 +808,25 @@ struct Architecture {
             m.box(p,r*2,s.key&Spine?DarkPlate:s.key&Bay?Steel:Slate,s.b);
         }
     }
+    // Thin planter boxes often drop below the distant size threshold
+    // before the tree does. Keep the paving and soil directly below a
+    // surviving trunk, including on the inverted gardens.
+    static bool supportsTree(const Solid& s,std::span<const V> roots){
+        for(V p:roots){
+            V d=abs3(s.b.local(p-s.c))-s.r;
+            if(s.form==Solid::Form::Cylinder){
+                if(d.x<.04f&&d.y<.04f&&d.z<.08f)return true;
+            }else if(d.x<.06f&&d.z<.06f&&d.y<1.34f)return true;
+        }
+        return false;
+    }
+    static bool retained(const Solid& s,std::span<const V> roots,int level){
+        return level<2||s.kind==Kind::Trunk||s.form==Solid::Form::Face||
+               std::max({s.r.x,s.r.y,s.r.z})>=(level>2?3.71f:1.85f)||supportsTree(s,roots);
+    }
     void build(const Chunk &ch){
+        std::vector<V> roots;
+        if(lod>1)for(auto& s:ch.shapes)if(s.kind==Kind::Trunk)roots.push_back(s.c-s.b.z*s.r.z);
         size_t wash=0;
         for(const Solid &s:ch.shapes){
             if(s.form==Solid::Form::Face){
@@ -826,7 +844,7 @@ struct Architecture {
                 }
                 continue;
             }
-            if(lod>1&&s.kind!=Kind::Trunk&&std::max({s.r.x,s.r.y,s.r.z})<(lod>2?3.71f:1.85f))continue;
+            if(!retained(s,roots,lod))continue;
             if(s.form==Solid::Form::Cylinder){round(s);continue;}
             switch(s.kind){
                 case Kind::Cladding:case Kind::Garden:case Kind::Channel:planted(s);break;
