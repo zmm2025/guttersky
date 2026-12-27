@@ -60,6 +60,21 @@ struct Reach {
     float approach=0,allowance=0,eyeHeight=0,incoming=0,inset=0;
     bool spring=false;
     V edge=X,normal=Y;
+    // Offsets from the hand travel in the frame of the moving sill.
+    std::array<V,2> foothold{},press{};
+    V stepOn{};
+    Kind coping=Kind::Concrete;
+    Tread topTread=Tread::Default;
+    float shortPull()const{return ease(1.918f,1.168f,rise);}
+    float plantTime()const{return .808f-.078f*shortPull();}
+    V out()const{return norm(cross(edge,normal),-dir);}
+    float seatTime(int handIndex)const{return (handIndex==(lead>0))?.519f:.612f;}
+    V rollPalm(int handIndex,V up)const{
+        if(len2(press[handIndex])<.001f)return {};
+        float start=seatTime(handIndex);
+        float f=ease(start,start+.094f,phase());
+        return press[handIndex]*f+up*(.042f*4.f*f*(1.f-f));
+    }
     float phase()const{return sat(1.f-left/duration);}
     V lip()const{return hand-dir*inset;}
     // Height of the hips relative to the sill. The incoming rise dies in
@@ -126,7 +141,7 @@ struct Runner {
     float recoil=0,recoilV=0,turnLean=0,strike=0,twist=0,fovSpeed=0,dropMeter=0;
     float wallSide=0,jumpAge=8,clearance=height;
     float drive=0,focus=0,underFor=0,vaultPose=0;
-    float pushOff=0;
+    float pushOff=0,stepping=0;
     // Force falls as the stride opens out. Apply most of the change
     // during the loaded part of each step, including the very first one.
     float acceleration(float pace)const{
@@ -162,6 +177,9 @@ struct Runner {
     float held=0,spring=0,ascent=0,bound=0;
     V right() const{return norm(cross(forward,up),X);}
     V facing() const{return forward*cosf(pitch)+up*sinf(pitch);}
+    float vaultLoad(float gap)const{
+        return ease(.08f,.9f,reachArm)*ease(2.12f,.29f,gap)*ease(-1.59f,-.26f,gap);
+    }
     float speed() const{return len(reject(v,grounded?floorN:up));}
     bool moving()const{return len2(v)>1.f;}
     void look(float yaw,float tilt){
@@ -177,6 +195,9 @@ struct Runner {
         for(auto &foot:soles)foot.rebase(f);
         for(auto &hand:palms)hand.rebase(f);
         reach.edge=f.b*reach.edge;reach.normal=f.b*reach.normal;
+        for(auto& q:reach.foothold)q=f.b*q;
+        for(auto& q:reach.press)q=f.b*q;
+        reach.stepOn=f.b*reach.stepOn;
         grip.pivot=f.point(grip.pivot);grip.along=f.b*grip.along;grip.pole=f.b*grip.pole;
         scramble.out=f.b*scramble.out;scramble.contact=f.point(scramble.contact);
         reach.from=f.point(reach.from);reach.to=f.point(reach.to);reach.hand=f.point(reach.hand);reach.dir=f.b*reach.dir;
@@ -255,6 +276,7 @@ struct Runner {
         }
         if(!clear(p+up*(rise+.055f),up,crouched+.12f,radius,scene))return false;
         reach={seconds,seconds,rise,carry,p,target,top.point,dir,high};
+        reach.coping=top.hit->kind;reach.topTread=footing(*top.hit);
         reach.inset=bar?.046f:.12f;
         reach.lead=dot(right(),dir)<-.043f?1.f:-1.f;
         reach.edge=norm(cross(top.normal,face.normal),right());
@@ -263,12 +285,62 @@ struct Runner {
             // On a wall the heel of the palm belongs at the coping.
             // Farther in, a low elbow would pass through the parapet.
             V at=reach.hand+reach.edge*(i?.22f:-.22f);
-            if(high&&!bar)at-=dir*.081f;
+            if(high&&!bar)at-=dir*.099f;
             auto hold=ray(at+reach.normal*.136f,-reach.normal,.244f,scene);
+            // Close the grip on a post narrower than the shoulders.
+            // Keep the near edge available to the fingertips on tall sills.
+            if(top.hit->form==Solid::Form::Box||top.hit->form==Solid::Form::Cylinder){
+                auto fit=fitPad(top,at,.052f);
+                if(!hold||hold.hit==top.hit){
+                    if(fit&&len2(fit.point-at)<sq(.474f)){
+                        V point=at+reach.edge*dot(fit.point-at,reach.edge);
+                        hold=ray(point+reach.normal*.136f,-reach.normal,.244f,Scene(top.hit,1));
+                        if(!hold)hold=fit;
+                    }
+                }
+            }
             palms[i]={};
             if(hold&&dot(reach.normal,hold.normal)>.79f){
-                palms[i].place(hold,norm(cross(hold.normal,reach.edge),dir),Support::Ledge);
+                V along=norm(cross(hold.normal,reach.edge),dir);
+                palms[i].place(hold,along,Support::Ledge);
+                if(high&&!bar){
+                    // After the initial finger catch, the heel of the palm
+                    // needs room farther in. A thin sill may have none.
+                    auto next=ray(hold.point+along*.106f+hold.normal*.083f,-hold.normal,.141f,scene);
+                    if(next&&next.hit==hold.hit&&dot(next.normal,hold.normal)>.97f)
+                        reach.press[i]=next.point-hold.point;
+                }
             }
+            if(!high||bar)continue;
+            float side=i?1.f:-1.f;
+            bool lead=side==reach.lead;
+            V across=reach.edge*(side*.157f);
+            V out=reach.out();
+            // Find a real purchase for each shoe. A lip can project out
+            // over air or belong to a wall with an open panel below it.
+            if(rise>1.37f){
+                float depth=std::min(rise-(lead?.818f:.514f),lead?1.004f:1.317f);
+                V tip=reach.lip()+across-up*depth;
+                auto shoe=ray(tip+out*.174f,-out,.31f,scene);
+                if(shoe&&dot(shoe.normal,out)>.956f&&
+                   (shoe.hit==top.hit||(top.hit->kind!=Kind::Carrier&&shoe.hit->kind!=Kind::Carrier)))
+                    reach.foothold[i]=shoe.point-reach.hand;
+            }
+            if(lead){
+                V step=reach.hand+across*.773f-out*std::clamp(over*.68f-.106f,.106f,.463f);
+                auto sole=ray(step+up*.174f,-up,.338f,scene);
+                if(sole&&sole.hit==top.hit&&dot(sole.normal,up)>.88f)
+                    reach.stepOn=sole.point-reach.hand;
+            }
+        }
+        if(high&&palms[0].fixed&&palms[1].fixed&&len2(palms[0].at-palms[1].at)<sq(.099f)){
+            // Only one glove fits over the cap. Brace the other hand
+            // against the face below it during the pull.
+            int other=reach.lead<0;
+            auto brace=fitPad(face,reach.lip()-up*.228f+reach.edge*(other?.164f:-.164f),.05f);
+            palms[other]={};
+            if(rise>1.61f&&brace&&len2(brace.point-reach.lip())<sq(.469f))
+                palms[other].place(brace,up,Support::Climb);
         }
         if(!high){
             if(!palms[reach.lead>0].fixed&&palms[reach.lead<0].fixed)reach.lead=-reach.lead;
@@ -305,6 +377,7 @@ struct Runner {
             };
             float a=std::min(reach.allowance,distance*.77f),b=distance-a;
             float f=std::clamp(.682f+.063f*(reach.rise-1.55f),.627f,.754f);
+            f-=.101f*reach.shortPull();
             float da=reach.duration*f,db=reach.duration-da;
             float mid=std::min(.77f,1.34f*a/da);
             if(t<f){
@@ -317,12 +390,19 @@ struct Runner {
             else travel=a+b*hermite((t-f)/(1.f-f),mid*db/b,std::min(2.48f,reach.carry*db/b));
             // The runner draws the knees in as the chest rises past the edge.
             float first=std::min(.32f*y,std::max(0.f,reach.incoming)*reach.duration*.117f+.042f);
+            // A tall lip needs a hop before the hands can load. Raise
+            // the feet with the hip so the eye stays above the collar.
+            first=std::max(first,reach.rise+reach.hips(.239f)-.986f);
             float catchAt=.213f;
             if(t<catchAt)vertical=first*hermite(t/catchAt,std::clamp(reach.incoming*reach.duration*catchAt/std::max(first,.001f),-.89f,2.3f),0.f);
             else vertical=lerp(first,y,ease(catchAt,f,t))+.045f*sq(sinf(pi*(t-catchAt)/(1-catchAt)));
-            if(t>=.328f&&t-dt/reach.duration<.328f)ev.emit(Cue::Effort,1);
-            if(t>=.467f&&t-dt/reach.duration<.467f)ev.emit(Cue::Step,.68f,-reach.lead*.39f,Kind::Wall);
-            if(t>=.759f&&t-dt/reach.duration<.759f)ev.emit(Cue::Plant,.54f,reach.lead*.31f);
+            auto passed=[&](float at){return t>=at&&t-dt/reach.duration<at;};
+            int loaded=reach.lead>0;
+            if(passed(.234f)&&len2(reach.foothold[loaded])>.001f)ev.emit(Cue::Step,.68f,reach.lead*.39f,Kind::Wall);
+            if(passed(.328f))ev.emit(Cue::Effort,1);
+            if(passed(reach.seatTime(loaded)+.094f)&&len2(reach.press[loaded])>.001f)ev.emit(Cue::Plant,.56f,reach.lead*.31f);
+            if(passed(reach.plantTime())&&len2(reach.stepOn)>.001f)
+                ev.emit(Cue::Step,.79f,reach.lead*.24f,reach.coping,reach.topTread);
         }
         V q=reach.from+flat*(travel/distance)+up*vertical;
         for(int j=0;j<3;j++)for(auto &s:scene){
@@ -348,6 +428,13 @@ struct Runner {
             }
         }
         if(reach.left<=0){
+            if(reach.high){
+                // Leave with the foot that actually bore the weight on
+                // the sill under the hip, ready for the opposite knee.
+                float behind=dot(p-reach.hand-reach.stepOn,reach.dir);
+                float phase=std::clamp(.054f+behind/strideLength(),.067f,.227f);
+                stride=tau*phase+(reach.lead>0?0.f:pi);
+            }
             v+=up*(reach.high?.11f:1.5f);
             plant=reach.high?.028f:.11f;airTime=0;jumpAge=.17f;
         }
@@ -777,7 +864,7 @@ struct Runner {
             else dropMeter=0;
         }
     }
-    void footprints(Scene scene,float dt,Events& ev);
+    void footprints(Scene scene,float dt,Events& ev,bool pushing);
     void tickState(float dt,Input input){
         float pace=speed();
         bool onFeet=(grounded||wall)&&!slide&&roll<=0;
@@ -789,7 +876,16 @@ struct Runner {
         }
         best=std::max(best,pace);
         runTime=damp(runTime,onFeet?weight:0.f,12,dt);
-        bob=damp(bob,(sinf(2*stride-.37f)*.029f+.009f*cosf(4*stride))*runTime,38,dt);
+        // Feet leave the ground well before reaching full speed. In
+        // particular the free knee comes through on the first push.
+        float gait=onFeet?ease(.13f,2.24f,pace):0.f;
+        stepping=damp(stepping,gait,gait>stepping?20.f:15.f,dt);
+        // The head follows the compression of the stance leg. The heel
+        // lands at phase zero, with the eyes lowest a few ticks later.
+        float load=2.f*stride-1.08f;
+        float support=.011f*stepping+.016f*runTime;
+        float follow=-cosf(load)*support-.003f*runTime*cosf(load*2.f+.47f);
+        bob=damp(bob,follow,42,dt);
         recoilV+=(-355*recoil-29*recoilV)*dt;recoil+=recoilV*dt;
         recoil=std::clamp(recoil,-.25f,.15f);
         float desired=h-.17f-pushOff*.128f;
@@ -865,6 +961,9 @@ struct Runner {
             if(s.kind!=Kind::Carrier||s.key!=reach.carrier)continue;
             reach.hand=s.carry(reach.hand,dt);reach.to=s.carry(reach.to,dt);
             if(carrier==reach.carrier)reach.from=s.carry(reach.from,dt);
+            for(auto& q:reach.foothold)q=s.turnWith(q,dt);
+            for(auto& q:reach.press)q=s.turnWith(q,dt);
+            reach.stepOn=s.turnWith(reach.stepOn,dt);
             reach.normal=s.turnWith(reach.normal,dt);
             reach.edge=s.turnWith(reach.edge,dt);
             reach.dir=norm(reject(s.turnWith(reach.dir,dt),up),reach.dir);
@@ -879,7 +978,7 @@ struct Runner {
         if(wall&&!onWall)stride=wallSide>0?0.f:pi;
         path+=len(p-prev);
         tickState(dt,in);
-        footprints(scene,dt,ev);
+        footprints(scene,dt,ev,in.advance>.245f);
         clearance=height;
         if(h<height-.001f){
             auto roof=ray(p+up*.29f,up,height-.28f,scene);

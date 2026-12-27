@@ -18,6 +18,8 @@ struct Check {
             if(fabsf(upper-a)>.055f||fabsf(lower-b)>.055f)errors++;
             return;
         }
+        // Protect the hinge from folding back into the thigh or biceps.
+        if(dot(l.joint-l.root,l.end-l.joint)<-.87f*upper*lower)errors++;
         lengthError=std::max({lengthError,fabsf(upper-a),fabsf(lower-b)});
         rootStep=std::max(rootStep,len(l.root-old.root));
         hingeStep=std::max(hingeStep,len(l.joint-old.joint));
@@ -106,6 +108,13 @@ int actual(Route route,bool flying=false){
         for(auto s:g.events.sounds)if(s.type==Cue::Kick)kick=true;
         g.events.sounds.clear();
         c.sample(r,g.city.near);
+        if(route==RailVault||route==Kiosk||route==Gallery){
+            for(auto& arm:c.track.now.arms){
+                V forearm=norm(arm.end-arm.joint);
+                if(dot(forearm,arm.along)<cosf(87.f*rad)||
+                   fabsf(dot(forearm,cross(arm.along,arm.normal)))>sinf(34.f*rad))c.errors++;
+            }
+        }
         if(route==Kiosk&&r.reach.high&&r.reach.left>0){
             const auto& pose=c.track.now;
             V edge=r.reach.lip(),out=norm(cross(r.reach.edge,r.reach.normal));
@@ -246,6 +255,53 @@ int printRun(){
     return c.result("silk");
 }
 
+// Approach off centre and in a turned gravity frame. A hand projected
+// onto an infinite plane would miss these posts by a full palm width.
+int pillars(){
+    int contacts=0,grips=0,errors=0;
+    for(float width:{.10f,.23f,.395f})for(float offset:{-.033f,.021f})for(int mode=0;mode<4;mode++){
+        float h=mode==2?1.95f:mode==3?3.47f:9.f;
+        Frame3 frame{{7.f,14.f,31.f},Basis{}.turn(Y,.481f).turn(X,-1.71f)};
+        Solid s=mode==1?Solid::cylinder({offset,0,-width*.5f},{offset,h,-width*.5f},width*.5f,Kind::Support):
+            Solid({offset,h*.5f,-.625f},{width,h,1.25f},{},Kind::Wall);
+        Solid ground({0,-.25f,0},{40,.5f,40});
+        Solid scene[]={ground.placed(frame),s.placed(frame)};
+        Runner r;Events events;PoseTrack track;
+        r.p=V{0,.003f,5};r.v=-Z*10.8f;
+        r.rebase(frame);
+        int touches[2]{};
+        bool brushed=false;
+        for(int k=0;k<132;k++){
+            r.tick(scene,{},Input{.advance=1,.jump=mode>=2&&k==32,.jumpDown=mode>=2&&k>=32},
+                   events,tick,frame.b.y);
+            track.advance(r,scene,k*tick);
+            for(int j=0;j<2;j++){
+                auto& pad=r.palms[j];auto& arm=track.now.arms[j];
+                if(!pad.fixed)continue;
+                V p=frame.b.local(pad.at-frame.point(zero));
+                brushed=true;
+                bool ledge=pad.surface==Support::Ledge&&r.reach.high&&
+                    r.reach.phase()>.25f&&r.reach.phase()<.45f;
+                bool face=pad.surface==Support::Climb&&pad.weight>.99f;
+                if(!face&&!ledge)continue;
+                if(fabsf(p.x-offset)>width*.5f+.001f||p.y>h+.001f)errors++;
+                if(ledge&&fabsf(p.y-h)>.001f)errors++;
+                V heel=arm.end+arm.along*.061f-arm.normal*Posture::palm;
+                if(len(heel-pad.at)>.019f)errors++;
+                touches[j]++;
+                contacts+=face;grips+=ledge;
+            }
+        }
+        if(mode<2){
+            V end=frame.b.local(r.p-frame.point(zero));
+            // A glancing blow on a thin, round column can carry us past it.
+            if(!brushed||(end.z>0.f&&(touches[0]<55||touches[1]<55)))errors++;
+        }else if(touches[0]+touches[1]<5)errors++;
+    }
+    printf("Pillars %d braces, %d catches, %d missed contacts\n",contacts,grips,errors);
+    return errors!=0;
+}
+
 int movingLip(){
     Runner r;Events e;Check c;
     r.p={0,0,.45f};r.v=-Z*9.f;
@@ -277,7 +333,7 @@ int movingLip(){
 }
 }
 int main(){
-    int failed=carrier()+movingLip()+printRun()+actual(Gallery,true);
+    int failed=pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
         failed+=inclined(s,angle,Basis{}.turn(Y,s*.3f).turn(X,1.237f*s));

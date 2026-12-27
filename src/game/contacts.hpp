@@ -35,7 +35,7 @@ struct Footfall {
     }
 };
 
-inline void Runner::footprints(Scene scene,float dt,Events& ev){
+inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
     const float pace=speed();
     V direction=norm(reject(v,up),forward);
     gait=norm(reject(damp(gait,direction,18.f,dt),up),direction);
@@ -55,6 +55,24 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev){
         }
     }
     landingSoon=damp(landingSoon,contact,contact>landingSoon?41.f:20.f,dt);
+    // Set both hands against the post when a forward stride stops.
+    // A second arm can be higher on a narrow face, as on a ladder.
+    RayHit front;
+    if(grounded&&pushing&&h>1.57f&&!slide&&roll<=0&&reach.left<=0){
+        float ahead=.416f+std::min(.259f,std::max(0.f,dot(v,forward))*.036f);
+        V chest=p+up*1.39f;
+        // Sense with the same width as the runner. The centre ray
+        // can pass beside a round post which is still blocking a shoulder.
+        for(const auto& s:scene){
+            if(s.kind==Kind::Rail||s.kind==Kind::Carrier||!s.near(chest,ahead))continue;
+            auto hit=collide(chest-up*radius,up,2*radius,radius,s,ahead-radius);
+            if(!hit||dot(hit.n,forward)>-.65f||fabsf(dot(hit.n,up))>.28f)continue;
+            auto face=ray(chest,-hit.n,ahead+.005f,Scene(&s,1));
+            if(!face||dot(face.normal,forward)>-.59f||fabsf(dot(face.normal,up))>.28f)continue;
+            front=face;ahead=std::max(radius,face.t);
+        }
+    }else if(scramble.active)
+        front=ray(p+up*.29f,-scramble.out,.829f,scene);
     Footfall stridePath(*this);
     for(int i=0;i<2;i++){
         const float side=i?1.f:-1.f;
@@ -70,7 +88,11 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev){
                 return;
             }
             if(!loaded||pad.fixed||pad.weight>.01f)return;
-            auto touch=ray(target+n*.189f,-n,.36f,scene);
+            RayHit touch;
+            if(front&&surface==Support::Climb){
+                touch=fitPad(front,target,.06f);
+                if(!touch||len2(touch.point-target)>sq(.415f))return;
+            }else touch=ray(target+n*.189f,-n,.36f,scene);
             if(touch&&dot(n,touch.normal)>.92f&&touch.hit->kind!=Kind::Rail){
                 pad.place(touch,along,surface);
                 pad.weight=0;
@@ -101,7 +123,8 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev){
             float travel=std::max(4.5f,dot(climb,v));
             V stance=base+across*(side*.154f)+climb*.628f;
             brace(foot,stance,n,climb,Support::Climb,clock<.448f/travel,.55f);
-            V press=base+across*(side*.266f)+climb*1.762f;
+            float stagger=side*.077f;
+            V press=base+across*(side*.266f)+climb*(1.762f+stagger);
             brace(hand,press,n,climb,Support::Climb,fmodf(clock+.161f,.322f)<.462f/travel,.528f);
         }else{
             if(!landed||foot.surface!=Support::Floor||foot.carrier!=carrier||
@@ -114,7 +137,15 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev){
                     foot.place(hit,toe,Support::Floor);
                 }
             }
-            hand.fixed=hand.surface==Support::Ledge&&reach.left>0;
+            if(front){
+                V across=norm(cross(up,front.normal),right());
+                V climb=norm(reject(up,front.normal),up);
+                V wish=front.point+across*(side*.231f)+climb*(side*.096f);
+                if(hand.fixed&&len2(hand.at-wish)>sq(.425f))hand.fixed=false;
+                brace(hand,wish,front.normal,climb,Support::Climb,true,.426f);
+            }else if(reach.left>0&&hand.surface==Support::Climb)
+                hand.fixed=reach.phase()<.429f;
+            else hand.fixed=hand.surface==Support::Ledge&&reach.left>0;
         }
         if(foot.fixed&&phase<dt*.5f*cadence()&&strike<.115f&&!scramble.active&&
            (!wall||wallTime>.038f)){

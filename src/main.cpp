@@ -664,7 +664,11 @@ struct App {
         if(!photo&&!preview&&(active||live||watching)){
             Posture runner=watching?take.body:rig.live?rig.sample(sat(float(accumulator/tick))):Posture(r,game.city.near,game.clock);
             bool outside=watching?(!firstPerson&&follow.external):len2(track)>1.e-4f||(captureChase&&follow.external);
-            draw.shadowOnly=courier.draw(draw.dynamic,runner,r,watching?take.clock:game.clock,!outside,draw.cast);
+            draw.shadowOnly=courier.draw(draw.dynamic,runner,r,watching?take.clock:game.clock,
+                                         !outside,draw.cast,camera.p,camera.fov);
+            draw.runnerCount=courier.count();
+            draw.runnerEnd=int(draw.dynamic.data.size());
+            draw.runnerCenter=runner.pelvis;
             for(int i=0;i<2;i++){
                 const auto& l=runner.legs[i];
                 const auto& a=runner.arms[i];

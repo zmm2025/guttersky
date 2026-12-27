@@ -47,14 +47,18 @@ struct Skeleton {
             bool thumb=digit==4;
             float wrap=curl*(1.03f-.053f*digit);
             float relaxed=hold?0.f:ease(.08f,.46f,open)*ease(1.f,.935f,open);
-            wrap=lerp(wrap,curl*(1.07f-.207f*digit),relaxed);
+            wrap=lerp(wrap,curl*(1.034f-.091f*digit),relaxed);
             float flex[3]={.941f,1.56f,.847f};
+            if(!hold){
+                flex[0]-=.235f*relaxed;
+                flex[1]+=.16f*relaxed;
+            }
             if(hold){
                 flex[0]=1.28f;
                 flex[1]=1.03f;
                 flex[2]=.831f;
             }
-            float oppose[3]={.943f,.48f,.338f};
+            float oppose[3]={.914f,.459f,.434f};
             Basis prev=palm;
             for(int j=0;j<3;j++){
                 int k=first+j;
@@ -62,13 +66,13 @@ struct Skeleton {
                 auto relative=[&](V v){return prev*rest[parent].b.local(v);};
                 Basis b{relative(axis.x),relative(axis.y),relative(axis.z)};
                 if(thumb){
-                    float tuck=lerp(curl,.282f+.514f*curl,relaxed);
+                    float tuck=lerp(curl,.05f+.331f*curl,relaxed);
                     b=b.turn(palm.x,-oppose[j]*tuck);
                     // A flat brace opens the thumb beside the palm.
-                    if(!j&&!hold)b=b.turn(palm.z,side*.241f*ease(.91f,1.f,open));
-                    b=b.turn(palm.y,(j==0?.26f:-.222f)*side*tuck);
+                    if(!j&&!hold)b=b.turn(palm.z,side*(.241f*ease(.91f,1.f,open)+.054f*relaxed));
+                    b=b.turn(palm.y,(j==0?.359f:-.315f)*side*tuck);
                 }else{
-                    float splay=(1.48f-digit)*(.052f*(open-.52f)-.089f*relaxed);
+                    float splay=(1.48f-digit)*(.052f*(open-.52f)-.093f*relaxed);
                     if(!j)b=b.turn(palm.x,-splay);
                     b=b.turn(palm.z,-side*flex[j]*wrap);
                 }

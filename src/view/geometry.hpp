@@ -138,9 +138,10 @@ public:
         }else rlUpdateVertexBuffer(vbo,src.data.data(),total,0);
         count=int(src.data.size());
     }
-    void draw(int first=0) const{
-        if(count<=first)return;
-        rlEnableVertexArray(vao);rlDrawVertexArray(first,count-first);rlDisableVertexArray();
+    void draw(int first=0,int end=-1) const{
+        int last=end<0?count:std::min(count,end);
+        if(last<=first)return;
+        rlEnableVertexArray(vao);rlDrawVertexArray(first,last-first);rlDisableVertexArray();
     }
     int vertices()const{return count;}
 };
