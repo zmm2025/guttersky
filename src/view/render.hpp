@@ -1,5 +1,6 @@
 #pragma once
 #include "works.hpp"
+#include "clothesline.hpp"
 #include "lamps.hpp"
 #include "transit.hpp"
 #include "air.hpp"
@@ -66,6 +67,9 @@ struct Program {
     bool low=false;
     void load(Bundle &files,std::string name,bool fragment=false){
         std::string vs=fragment?"":files.text(name+".vert"),fs=files.text(name+".frag");
+        constexpr char cue[]="#include \"breeze.vert\"";
+        if(auto where=vs.find(cue);where!=std::string::npos)
+            vs.replace(where,sizeof(cue)-1,files.text("breeze.vert"));
         program=LoadShaderFromMemory(fragment?nullptr:vs.c_str(),fs.c_str());
         if(!program.id||program.id==rlGetShaderIdDefault()){
             std::fprintf(stderr,"Could not compile %s\n",name.c_str());std::exit(3);
@@ -146,6 +150,7 @@ struct Stream {
     std::vector<Visible> draws;
     struct Dial {Site site;Frame3 pose;double offset;};
     std::vector<Dial> clocks;
+    std::vector<Placed<Site>> washing;
     std::vector<Placed<Site>> fans;
     std::vector<Placed<Hauler>> freight;
     std::vector<Placed<Scout>> scouts;
@@ -167,7 +172,7 @@ struct Stream {
     float nearestGap=0;
     Cell atGap{};
     void update(City &city,Lens cam,float aspect,float range,bool prime){
-        draws.clear();clocks.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();order.clear();
+        draws.clear();clocks.clear();washing.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();order.clear();
         if(city.seed!=seed){seed=city.seed;stage.cancel();tiles.clear();}
         Cell mid=Fold::nearest(city.origin,cam.p);
         V x=cam.right(),y=norm(cross(x,cam.dir));
@@ -287,9 +292,11 @@ struct Stream {
                 for(auto& chain:ch.spindles)spindles.emplace_back(chain,n.pose);
                 for(auto& chain:ch.sorters)sorters.emplace_back(chain,n.pose);
                 for(auto& car:ch.lifts)lifts.emplace_back(car,n.pose);
-                if(ch.hasScout)scouts.emplace_back(makeScout(ch.hub,n.id,city.seed),n.pose);
+                if(ch.inspector)scouts.emplace_back(ch.inspector,n.pose);
                 if(ch.activeFreight)freight.emplace_back(ch.route,n.pose);
                 for(Site site:ch.sites){
+                    if(site.type==Monument::Drying)
+                        washing.emplace_back(site,n.pose);
                     if(site.type==Monument::Roundel)
                         clocks.push_back({site,n.pose,Tramway::clockOffset(n.id,seed)});
                 }
@@ -335,6 +342,36 @@ struct Renderer {
     Batch dynamic;
     int shadowOnly=0,runnerEnd=0,runnerCount=0;
     V runnerCenter{};
+    Clothesline lines;
+    // Four poses form a short damped trail of the shoulders, hips, hands
+    // and shoes. Rebase it across seams just like the runner's skeleton.
+    struct Motion {
+        V joints[24]{};
+        double clock=-1.;
+        Cell frame{};
+        void advance(const Drape::Body& runner,const Vector4 *contact,City& city,double t){
+            auto xyz=[](Vector4 a){return V{a.x,a.y,a.z};};
+            V current[]={runner.head,runner.hip,xyz(contact[2]),xyz(contact[5]),xyz(contact[0]),xyz(contact[3])};
+            float dt=float(t-clock);
+            bool reset=clock<0.||dt<0.f||dt>.213f;
+            if(!reset&&frame!=city.origin){
+                Frame3 next=placement(city.origin,frame,city.seed);
+                for(V& p:joints)p=next.point(p);
+            }
+            reset|=len2(current[1]-joints[1])>sq(4.8f);
+            int steps=reset?1:std::clamp(int(ceilf(dt*120)),1,26);
+            float blend=reset?1.f:1.f-expf(-dt/(steps*.079f));
+            for(int k=0;k<steps;k++){
+                for(int i=0;i<6;i++)joints[i]=lerp(joints[i],current[i],1.f/(steps-k));
+                for(int i=6;i<24;i++)joints[i]=lerp(joints[i],joints[i-6],blend);
+            }
+            clock=t;frame=city.origin;
+        }
+        void apply(Program& pass){
+            pass.set("brushing",clock<0.?0.f:1.f);
+            if(clock>=0.)rlSetUniform(pass.loc("motion[0]"),joints,RL_SHADER_UNIFORM_VEC3,24);
+        }
+    } motion;
     Ribbon ribbon;
     Vector4 contact[6]{};
     void imprint(int i,V ankle,V toe,V sole,V hand){
@@ -460,6 +497,10 @@ struct Renderer {
             }else if(s.kind==Kind::Power&&(s.key&Reverse))add(s.c,-4.65f);
         }
         for(auto &f:city.fields)if(!f.type)add(f.at+Y*.78f,-4.3f);
+        for(auto& inspector:stream.scouts){
+            auto pose=inspector.at(travel);
+            if(pose.scan>.03f)add(inspector.pose.point(pose.look+Y*.493f),-2.96f*pose.scan);
+        }
         Vector4 positions[10]{};
         for(int i=0;i<count;i++){
             auto &p=lamps[i];
@@ -483,10 +524,17 @@ struct Renderer {
                 auto &v=dynamic.data[i];v.pos=pose.point(v.pos);v.normal=pose.b*v.normal;
             }
         };
+        if(runnerCount)motion.advance(lines.body,contact,city,travel);
+        else motion.clock=-1.;
+        lines.draw(dynamic,stream.washing,camera.p,travel,runnerCount!=0);
         for(auto &s:stream.clocks)place(s.pose,[&]{
             MarketArt(dynamic,s.site,0).hands(Tramway::phase(travel,s.offset));
         });
         for(auto &s:stream.fans)place(s.pose,[&]{
+            if(s.type==Monument::Exhaust){
+                Architecture::rotor(dynamic,s,travel);
+                return;
+            }
             float t=time*(.12f+float(s.key%200)*.001f);
             float d=len(s.pose.point(s.at)-camera.p)/detail;
             int lod=d<65.f?0:d<201.f?1:2;
@@ -582,6 +630,7 @@ struct Renderer {
             BeginTextureMode(shadow.t);
             ClearBackground(WHITE);
             depth.begin();depth.set("lightVP",light);depth.set("clockTime",time);
+            motion.apply(depth);
             stream.draw(depth,true);
             depth.at(zero);live.draw(runnerEnd);
             rlDisableShader();EndTextureMode();
@@ -601,6 +650,7 @@ struct Renderer {
         viewDepth.begin();
         ClearBackground(pal.air());
         paint.begin();
+        motion.apply(paint);
         lamps(city,camera);
         rlSetUniform(paint.loc("markCount"),&ribbon.count,RL_SHADER_UNIFORM_INT,1);
         if(ribbon.count)rlSetUniform(paint.loc("mark[0]"),ribbon.contact.data(),RL_SHADER_UNIFORM_VEC4,3*ribbon.count);

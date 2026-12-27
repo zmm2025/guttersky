@@ -18,8 +18,10 @@ inline void Fabric::elevator(V floor,float height,Basis face,float delay,float g
             for(float x:{-1.f,1.f})block(q+side*k*.441f+cross*(x*1.47f),
                 {.13f,line,.18f},Kind::Girder,Bay,face);
         }
-        V support=floor+side*(2.38f*k);
-        brace(support-Y*.74f,support+cross*4.33f-Y*.74f,.52f);
+        // Center the landing beam in the 55.5 cm gap between the
+        // back of the car and the passing counterweight.
+        V support=floor+side*(2.4475f*k);
+        brace(support-Y*.74f,support+cross*4.33f-Y*.74f,.431f);
         // Brace the landing from below. A strut from the head frame
         // through the platform cuts across the turn onto the balcony.
         V seat=support+up*height;

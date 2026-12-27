@@ -204,6 +204,19 @@ struct RailRun {
     }
 };
 
+struct WashRun {
+    static Anchor start(u64 seed){
+        return {stops[11].anchor(seed).cell,{8.445f,6.21f,-4.427f},-Z,Y};
+    }
+    Input input(const Game& g)const{
+        const auto& r=g.r;
+        float along=ease(-10.064f,-8.57f,r.p.z);
+        auto in=steer(r,-Z,-Z+X*(.117f+.187f*along)+Y*.117f,along);
+        in.walk=r.p.z< -7.35f;
+        return in;
+    }
+};
+
 struct RoofRun {
     bool jumped=false;
     static V approach(bool plant){return norm(plant?X+Z*.143f:-X-Z*.435f);}

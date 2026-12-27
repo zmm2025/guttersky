@@ -27,6 +27,12 @@ struct TileGeometry {
             s.key=hashCell(housing,ch.key);
             rotors.push_back(s);
         }
+        if(!lod)for(auto& s:ch.shapes)if(s.kind==Kind::Vent&&s.form==Solid::Form::Box){
+            Architecture::blowers(s,[&](V p,float radius){
+                Cell key{i64(roundf(p.x*8)),i64(roundf(p.y*8)),i64(roundf(p.z*8))};
+                rotors.push_back({Monument::Exhaust,p,s.b,radius,hashCell(key,ch.key)});
+            });
+        }
         Architecture{mesh,Rng{ch.key},lod,ch.district}.build(ch);
         if(!ch.id.y)TransitArt{mesh}.tracks(ch.id,seed,lod);
         cuts.solve(mesh);

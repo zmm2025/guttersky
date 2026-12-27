@@ -12,6 +12,9 @@ enum Ink:u8 {
     Verdigris, Bronze, Madder, Peacock, Marigold, Violet, Skylight, Terrazzo, Fired, Plaster, Zinc, Shale, Plank,
     RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion, SwiftSilk, Transom
 };
+// The upper bit marks a flexible surface. The blue channel measures
+// how far a vertex is from the pinned seam or the root of the plant.
+constexpr u8 flexible=128;
 struct Vertex { V pos,normal;Color rgba; };
 struct Batch {
     std::vector<Vertex> data;

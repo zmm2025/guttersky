@@ -725,6 +725,15 @@ struct Posture {
                 l.open=lerp(l.open,.848f,w);
             }
         }
+        if(r.brush>0&&side==r.sweep&&press<.87f){
+            float w=r.brush*(1-press)*(1-r.reachArm);
+            float roll=r.sweepPast;
+            V target=l.root+f*(.486f-.174f*roll)+x*side*(.283f*roll-.079f)+y*(.045f+.109f*roll);
+            l.toward(target,f*(.468f-.174f*roll)+y+x*side*.59f,-f-x*side*.626f,w);
+            l.open=lerp(l.open,.947f,w);
+            pole=lerp(pole,-y+x*side*.307f-f*.415f,w);
+            press=std::max(press,w*.596f);
+        }
         if(r.seated>.001f){
             if(side<0){
                 V rest=r.p-y*r.seat.clearance(y)-r.seat.axis*.354f;

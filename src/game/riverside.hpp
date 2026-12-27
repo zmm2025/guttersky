@@ -197,29 +197,84 @@ struct Quay:Stonework {
         }
     }
     void planting(float z,float shift){
-        // The top edges are different lobes of one retaining wall. The
-        // ledges on its two sides step down to the covered sorting floor.
-        float w=shift>0?18.68f:17.02f;
-        for(int i=0;i<3;++i){
-            float y=i*1.154f,t=2.61f*i;
-            float side=sign(z);
-            auto outline=[&](float u){
-                float d=lerp(9.4f+t,40.19f-t,u);
-                float scallop=2.89f*sinf(1.43f*pi*u+shift);
-                float outer=z+side*(w-t+scallop);
-                float inner=z+side*(t+1.31f*cosf(pi*u+shift));
-                return std::pair{at(d,0,outer),at(d,0,inner)};
+        // Measure the gardens from the quay. Only the exposed bench
+        // between two retaining walls is tiled. Interior caps would show
+        // through the tier above them from the opposite bank.
+        float side=sign(z);
+        Rng garden{b.ch.key+73843};
+        int levels=garden.chance(.31f)?2:3;
+        float lift=garden.range(.87f,1.176f);
+        float retreat=garden.range(2.31f,2.674f);
+        float width=garden.range(18.37f,19.31f);
+        float half=1.437f;
+        float path=z+side*(width*.5f+garden.range(-.257f,.215f));
+        float phase=garden.range(-.87f,.87f);
+        float rise=levels*lift;
+        int segments=b.broad()?9:18;
+        auto lip=[&](int tier,float d,float flank){
+            float u=(d-11.32f)/22.97f;
+            float wave=flank>0?1.68f*sinf(1.45f*pi*u+shift):1.13f*cosf(pi*u+phase);
+            float halfSpan=width*.5f-tier*retreat;
+            return z+side*(width*.5f+flank*halfSpan+wave);
+        };
+        auto bed=[&](V a,V c,V d,V e,F finish){
+            if(dot(cross(c-a,d-a),Y)>0)quad(a,c,d,e,finish);
+            else quad(e,d,c,a,finish);
+        };
+        auto face=[&](V a,V c,V outward,F skin){
+            V step=Y*lift;
+            if(dot(cross(c-a,Y),outward)<0)std::swap(a,c);
+            quad(a-step,c-step,c,a,skin);
+        };
+        auto end=[&](int tier,int k){return k>0?34.29f-retreat*tier:11.32f+retreat*tier;};
+        for(int i=0;i<levels;i++){
+            float h=(i+1)*lift;
+            bool last=i==levels-1;
+            auto edge=[&](int t,int j,float flank){
+                float d=lerp(end(t,-1),end(t,1),float(j)/segments);
+                return at(d,h,lip(t,d,flank));
             };
-            gallery(b.broad()?6:15,outline,y+1.154f,1.154f,Finish::Leafage,
-                    i==2?Finish::Glazed:Finish::Warm);
+            F trim=i==0?F::Warm:port.upper?F::Glazed:F::Plaster;
+            for(int j=0;j<segments;j++){
+                for(float flank:{-1.f,1.f}){
+                    V a=edge(i,j,flank),c=edge(i,j+1,flank);
+                    face(a,c,Z*(flank*side),trim);
+                    if(!last)bed(a,c,edge(i+1,j+1,flank),edge(i+1,j,flank),
+                                  i?F::Leafage:F::Terrazzo);
+                }
+                if(last)bed(edge(i,j,1),edge(i,j+1,1),edge(i,j+1,-1),edge(i,j,-1),F::Leafage);
+            }
+            // The two continuous stair flights occupy their own cuts
+            // through the ledges, with a clear crossing over the crest.
+            for(int k:{-1,1})for(float flank:{-1.f,1.f}){
+                int j=k>0?segments:0;
+                V a=edge(i,j,flank);
+                V c=at(end(i,k),h,path+side*flank*half);
+                face(a,c,inland()*float(k),trim);
+                if(last)continue;
+                V foot=at(end(i+1,k),h,c.z);
+                bed(a,c,foot,edge(i+1,j,flank),F::Terrazzo);
+                face(foot,c,-Z*(side*flank),trim);
+            }
+        }
+        for(int k:{-1,1}){
+            V a=at(end(-1,k),0,path),c=at(end(levels-1,k),rise,path);
+            b.steps(a,c,2.f*half);
+            if(!b.broad()){
+                V offset=Z*(side*k*(half-.078f));
+                b.railing(a+offset,c+offset,.861f);
+            }
         }
         for(int i=0;i<3;++i){
-            float d=16.43f+8.31f*i;
-            V tree=at(d,3.382f,z+sign(z)*w*.49f);
-            b.tree(tree,(i==1?13.79f:8.64f)+shift,i==0);
+            float d=lerp(end(levels-1,-1),end(levels-1,1),.134f+i*.359f)+garden.range(-.362f,.324f);
+            float offset=i==1?-1.f:1.f;
+            float room=(lip(levels-1,d,offset)-path)*side*offset;
+            float center=path+side*offset*std::clamp(room-.718f,1.24f,2.527f);
+            V tree=at(d,rise-.027f,center);
+            b.tree(tree,garden.range(6.79f,9.141f)+(i==1?3.83f:0),i==0);
             if(!b.broad()){
-                b.prop(Monument::Reed,tree+Z*1.61f,{},1.17f);
-                b.prop(Monument::Reed,tree+X*.93f,{},.94f);
+                b.prop(Monument::Reed,tree-inland()*.918f,{},1.17f);
+                b.prop(Monument::Reed,tree+inland()*.953f,{},.94f);
             }
         }
     }
@@ -241,7 +296,9 @@ struct Quay:Stonework {
             }
         }
         int count=high?plan.integer(11,18):plan.integer(4,7);
-        float run=store?61.21f:plan.range(57.23f,62.14f);
+        // Leave a landing between the garden stair and the first
+        // switchback up the flats, including on the narrowest bank.
+        float run=store?61.21f:plan.range(59.16f,62.14f);
         float z=side*plan.range(14.62f,21.11f);
         rooms(run,z,count,plan.range(4.26f,4.71f),high);
         if(!b.broad()&&!store)b.lamp(at(53.12f,0,-side*10.259f),inland(),4.33f,7.84f);

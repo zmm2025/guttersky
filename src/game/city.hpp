@@ -1,5 +1,7 @@
 #pragma once
 #include "transit.hpp"
+#include "drying.hpp"
+#include "inspection.hpp"
 #include "sluice.hpp"
 #include "lamplighter.hpp"
 #include <unordered_map>
@@ -27,6 +29,7 @@ public:
     Cell origin{};
     std::unordered_map<Cell,Chunk,Hasher> chunks;
     std::vector<Solid> near,targets;
+    std::vector<Linen> linen;
     std::vector<Placed<Cradle>> shafts;
     std::vector<Placed<Hauler>> freight;
     std::vector<Placed<Scout>> scouts;
@@ -59,7 +62,10 @@ public:
     V sampled{1.e9f,0,0};
     static Chunk build(Cell p,u64 seed,int level=0){
         if(p.y<0)return Lantern(p,seed,level).make();
-        return p.y?Sluice(p,seed,level).make():Fabric(p,seed,level).make();
+        if(p.y)return Sluice(p,seed,level).make();
+        auto ch=Fabric(p,seed,level).make();
+        if(level<2)Inspection::assign(ch,seed);
+        return ch;
     }
     Chunk& get(Cell p){
         auto it=chunks.find(p);
@@ -67,7 +73,7 @@ public:
         return it->second;
     }
     void reset(u64 k,Cell base={}){
-        seed=k;origin=base;chunks.clear();near.clear();targets.clear();fields.clear();halls.clear();shafts.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
+        seed=k;origin=base;chunks.clear();near.clear();targets.clear();linen.clear();fields.clear();halls.clear();shafts.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
         cars.clear();staticNear=staticTargets=0;sampled={1.e9f,0,0};
     }
     void moving(V pos,double clock,double last){
@@ -109,13 +115,21 @@ public:
     void refresh(V pos,bool force=false){
         if(!force && len2(pos-sampled)<sq(4.f))return;
         sampled=pos;
-        near.clear();targets.clear();fields.clear();halls.clear();shafts.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
+        near.clear();targets.clear();linen.clear();fields.clear();halls.clear();shafts.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
         auto visit=[&](Cell id,Frame3 frame){
             V q=frame.local(pos);
             if(fabsf(q.x)>112||fabsf(q.z)>144)return;
             auto &ch=get(id);
+            for(const auto& s:ch.sites)if(s.type==Monument::Drying&&len2(s.at-q)<sq(s.size+s.dims.x+6.f)){
+                Linen::pieces(s,[&](Linen towel){
+                    if(len2(towel.pin.p-q)<sq(8.4f)){
+                        towel.pin=frame*towel.pin;
+                        linen.push_back(towel);
+                    }
+                });
+            }
             for(const auto& room:ch.halls)halls.emplace_back(room,frame);
-            if(ch.hasScout&&len2(ch.hub-q)<sq(48.f))scouts.emplace_back(makeScout(ch.hub,id,seed),frame);
+            if(ch.inspector&&len2(ch.inspector.middle()-q)<sq(51.f))scouts.emplace_back(ch.inspector,frame);
             for(const auto& mill:ch.cutters)cutters.emplace_back(mill,frame);
             for(const auto& chain:ch.spindles)spindles.emplace_back(chain,frame);
             for(const auto& chain:ch.sorters)sorters.emplace_back(chain,frame);

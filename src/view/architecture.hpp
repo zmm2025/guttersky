@@ -616,6 +616,29 @@ struct Architecture {
             }
         }
     }
+    template<class F>static void blowers(const Solid& s,F emit){
+        float radius=std::min(s.r.x,s.r.z)*.77f;
+        int count=std::max(1,int(s.r.z/(radius*1.32f)));
+        for(int i=0;i<count;i++){
+            V p=s.c+s.b.y*(s.r.y+.008f)+s.b.z*(s.r.z*((i+.5f)*2/count-1));
+            emit(p,radius);
+        }
+    }
+    static void rotor(Batch& m,const Site& s,double t){
+        V u=s.frame.x,w=s.frame.z;
+        V center=s.at+s.frame.y*.043f;
+        float rate=1.17f+.0081f*float(s.key%276);
+        float phase=float(fmod(t*rate,1.))*tau*float(s.key&1024?1:-1);
+        int n=6+int(s.key%3);
+        for(int j=0;j<n;j++){
+            float angle=phase+tau*j/n;
+            V d=(u*cosf(angle)-w*sinf(angle))*s.size;
+            V crossway=cross(s.frame.y,d);
+            m.quad(center+d*.137f-crossway*.053f,center+d*.863f-crossway*.184f,
+                   center+d*.934f+crossway*.041f,center+d*.15f+crossway*.066f,
+                   j==0?Metal:Steel,.86f);
+        }
+    }
     void asset(const Solid& s){
         auto [u,v,w]=s.b;
         V r=s.r,p=s.c,top=p+v*r.y;
@@ -661,18 +684,11 @@ struct Architecture {
                     m.rect(face+v*(r.y*.78f),u*(k*r.x*.63f),v*.044f,Yellow);
                     m.rect(p+u*(k*(r.x+.012f)),-w*(k*r.z*.85f),v*(r.y*.73f),Louver);
                 }
-                float rad=std::min(r.x,r.z)*.77f;
-                int count=std::max(1,int(r.z/(rad*1.32f)));
-                for(int k=0;k<count;k++){
-                    V q=top+v*.008f+w*(r.z*((k+.5f)*2/count-1));
+                blowers(s,[&](V q,float rad){
                     m.pipe(q,q+v*.033f,rad,rad,Carbon,16);
-                    for(int i=0;i<9;i++){
-                        float t=i*tau/9;
-                        V d=u*cosf(t)-w*sinf(t);
-                        m.rect(q+v*.042f+d*(rad*.53f),d*(rad*.39f),cross(v,d)*(.078f*rad),Steel);
-                    }
+                    m.pipe(q+v*.034f,q+v*.058f,rad*.176f,rad*.151f,Deep,12);
                     for(float l:{.46f,.69f,.89f})m.band(q+v*.054f,u,-w,rad*l,.019f,Deep,16);
-                }
+                });
             }
         }else if(s.kind==Kind::Load||s.kind==Kind::Counter){
             bool load=s.kind==Kind::Load;
@@ -721,7 +737,8 @@ struct Architecture {
                     for(int i=0;i<3;i++){
                         V q=face+u*(i*.61f-.68f)+w*.038f;
                         V end=q-v*(.51f+i*.11f)+w*.088f;
-                        m.quad(end-u*.239f,end+u*.239f,q+v*r.y+u*.26f,q+v*r.y-u*.26f,i==0?Canvas:i==1?Tint:Chalk);
+                        Ink fabric=Ink(flexible|(i==0?Canvas:i==1?Tint:Chalk));
+                        m.mapped(fabric,end-u*.239f,end+u*.239f,q+v*r.y+u*.26f,q+v*r.y-u*.26f);
                     }
                 }
             }
@@ -808,7 +825,25 @@ struct Architecture {
             m.box(p,r*2,s.key&Spine?DarkPlate:s.key&Bay?Steel:Slate,s.b);
         }
     }
+    // Thin planter boxes often drop below the distant size threshold
+    // before the tree does. Keep the paving and soil directly below a
+    // surviving trunk, including on the inverted gardens.
+    static bool supportsTree(const Solid& s,std::span<const V> roots){
+        for(V p:roots){
+            V d=abs3(s.b.local(p-s.c))-s.r;
+            if(s.form==Solid::Form::Cylinder){
+                if(d.x<.04f&&d.y<.04f&&d.z<.08f)return true;
+            }else if(d.x<.06f&&d.z<.06f&&d.y<1.34f)return true;
+        }
+        return false;
+    }
+    static bool retained(const Solid& s,std::span<const V> roots,int level){
+        return level<2||s.kind==Kind::Trunk||s.form==Solid::Form::Face||
+               std::max({s.r.x,s.r.y,s.r.z})>=(level>2?3.71f:1.85f)||supportsTree(s,roots);
+    }
     void build(const Chunk &ch){
+        std::vector<V> roots;
+        if(lod>1)for(auto& s:ch.shapes)if(s.kind==Kind::Trunk)roots.push_back(s.c-s.b.z*s.r.z);
         size_t wash=0;
         for(const Solid &s:ch.shapes){
             if(s.form==Solid::Form::Face){
@@ -826,7 +861,7 @@ struct Architecture {
                 }
                 continue;
             }
-            if(lod>1&&s.kind!=Kind::Trunk&&std::max({s.r.x,s.r.y,s.r.z})<(lod>2?3.71f:1.85f))continue;
+            if(!retained(s,roots,lod))continue;
             if(s.form==Solid::Form::Cylinder){round(s);continue;}
             switch(s.kind){
                 case Kind::Cladding:case Kind::Garden:case Kind::Channel:planted(s);break;

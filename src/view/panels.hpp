@@ -73,7 +73,7 @@ struct PanelCuts {
             Color ink=v->rgba;
             // Swaying leaves and varying dye on the river bank need their
             // original vertices for animation and interpolation.
-            if((ink.a>=Evergreen&&ink.a<=Bark)||!same(ink,v[1].rgba)||!same(ink,v[2].rgba))continue;
+            if((ink.a&flexible)||(ink.a>=Evergreen&&ink.a<=Bark)||!same(ink,v[1].rgba)||!same(ink,v[2].rgba))continue;
             V a=v[0].pos,b=v[1].pos,c=v[2].pos,n=v->normal;
             if(dot(cross(b-a,c-a),n)<1.e-7f||fabsf(dot(b-a,n))>tolerance||fabsf(dot(c-a,n))>tolerance)continue;
             V r=abs3(n);

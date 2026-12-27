@@ -65,23 +65,22 @@ struct Interior {
     }
     void washing(){
         if(lod>=2)return;
-        cut(0,h*.765f,.167f,w-.097f,.048f,.046f,Cinder);
+        // A pole with wall sockets carries the pegs. The cloth is drawn
+        // with the moving objects, so it casts the same folds it shows.
+        float y0=h*.767f;
+        cut(0,y0,.178f,w-.097f,.046f,.056f,Cinder);
+        if(lod)return;
+        for(float side:{-1.f,1.f}){
+            float edge=side*(.5f*w-.064f);
+            cut(edge,y0,.086f,.062f,.078f,.227f,Bronze);
+            cut(edge,y0,.027f,.137f,.206f,.059f,Fir);
+        }
         int n=std::max(1,int(w/.762f));
-        auto choose=rng.pick(5);
-        for(int i=0;i<n;++i){
-            float pitch=(w-.277f)/n;
-            float u=(i+.5f-.5f*n)*pitch;
-            constexpr Ink colors[]={SeaGlass,Hibiscus,Suncloth,Lime,Ultramarine};
-            Ink tint=colors[(choose+i)%5];
-            float length=rng.range(.737f,1.44f);
-            float v=h*.767f-length*.5f;
-            cut(u,v,.22f,pitch*.811f,length,.06f,tint);
-            if(!lod){
-                tile(u,v-length*.34f,.255f,pitch*.812f,.055f,tint==Lime?Enamel:Lime);
-                tile(u,v-length*.413f,.256f,pitch*.811f,.019f,tint==Lime?Enamel:Lime);
-                for(float side:{-1.f,1.f})
-                    cut(u+side*pitch*.314f,h*.763f,.263f,.039f,.167f,.043f,Fir);
-            }
+        float step=(w-.277f)/n;
+        for(int i=0;i<n;i++)for(float side:{-1.f,1.f}){
+            float u=(i+.5f-.5f*n+side*.314f)*step;
+            cut(u,y0+.012f,.222f,.038f,.158f,.041f,Fir);
+            cut(u,y0+.023f,.227f,.045f,.025f,.048f,Bronze);
         }
     }
     void crock(float u,float v,float d,float scale,int tint){
@@ -387,10 +386,6 @@ struct Interior {
             float zoff=sinf(a)*depth*(.26f+.74f*v)+.337f*v*v;
             return at((u-.5f)*w+.053f*w*sinf(v*3.61f),-sag*v,zoff);
         };
-        auto patch=[&](V a,V b,V c,V d,Ink col){
-            m.quad(a,b,c,d,col);
-            m.quad(d,c,b,a,col,.79f);
-        };
         constexpr float rows[]={0,.04f,.084f,.646f,.688f,.719f,.925f,.958f,1};
         int n=lod?7:14;
         Ink field=site.key%3==0?Hibiscus:site.key%3==1?Ultramarine:Enamel;
@@ -398,7 +393,11 @@ struct Interior {
             float t=i/float(n),u=(i+1)/float(n);
             for(int j=0;j<8;++j){
                 Ink ink=j==1||j==4||j==6?(j==4?Suncloth:Lime):field;
-                patch(point(t,rows[j]),point(t,rows[j+1]),point(u,rows[j+1]),point(u,rows[j]),ink);
+                V a=point(t,rows[j]),b=point(t,rows[j+1]);
+                V c=point(u,rows[j+1]),d=point(u,rows[j]);
+                ink=Ink(flexible|ink);
+                m.mapped(ink,b,c,d,a,t,u,rows[j],rows[j+1]);
+                m.mapped(ink,c,b,a,d,u,t,rows[j],rows[j+1],142);
             }
         }
     }

@@ -243,17 +243,18 @@ struct Foundry {
 struct Survey {
     Batch& m;
     void draw(Scout s,double t,V eye){
-        auto [p,look,lean,scan]=s.at(t);
+        auto pose=s.at(t);
+        V p=pose.p;
+        float scan=pose.scan;
         float d=len(eye-p);
         if(d>87.f)return;
         float a=s.size;
         Rng rng{s.key};
-        Basis frame=Basis::along(look).turn(look,lean);
+        Basis frame=pose.frame();
         V u=frame.x,v=frame.y,f=frame.z;
         Ink plate=rng.chance(.4f)?Yellow:Chalk;
         Ink trim=rng.chance()?Vermilion:Yellow;
         V center=p+v*.13f*a;
-        float pick=rng.range(.85f,1.2f);
         if(d>44){
             m.box(center,V{.65f,.64f,1.02f}*a,plate,frame);
             m.box(p,V{1.87f,.132f,.48f}*a,Carbon,frame);
@@ -269,13 +270,18 @@ struct Survey {
         m.pipe(lens+f*.12f*a,lens+f*.197f*a,.219f*a,.178f*a,Black,10);
         m.pipe(lens+f*.191f*a,lens+f*.206f*a,.146f*a,.142f*a,Ice,10);
         m.band(lens+f*.211f*a,u,v,.127f*a,.035f*a,Deep,12,1.44f+float(t),4.76f);
-        m.box(lens+f*.221f*a,V{.078f,.026f,.011f}*a,China,frame);
+        m.box(lens+f*.221f*a,V{.078f,.026f,.011f}*a,scan>.67f?Light:China,frame);
+        if(scan>.1f){
+            V across=norm(reject(s.to-s.from,Y));
+            V beam=cross(Y,across);
+            m.rect(pose.look,across*.021f,beam*(.34f*scan),Ice);
+            float phase=float(fmod(t*1.76,tau));
+            for(int i=0;i<2;i++)m.band(pose.look+Y*.014f,across,beam,.173f*scan,.023f,
+                                        Ice,11,phase+pi*i,2.19f);
+        }
         for(float k:{-1.f,1.f}){
             V pivot=center+u*(k*.39f*a)-f*(.12f*a);
-            float angle=k*(.09f+.39f*scan+.067f*sinf(6.3f*float(t)+k));
-            Basis wing=frame.turn(f,angle);
-            V out=wing.x*k;
-            V hub=pivot+out*(.62f*a*pick);
+            auto [hub,wing]=s.wing(pose,frame,k,t);
             m.bar(pivot,hub,.145f*a,.142f*a,Deep,1,f);
             m.pipe(hub-v*a*.11f,hub+v*a*.12f,.38f*a,.337f*a,DarkPlate,9);
             m.casing(hub,V{.63f,.33f,1.04f}*a,.115f*a,plate,wing);

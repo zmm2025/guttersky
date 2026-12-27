@@ -146,11 +146,9 @@ struct Borough : Planner {
         auto shell=[&](float a,float b,Kind k,unsigned tag=0,float dx=0,float dz=0){
             volume(x-w*.5f+dx,x+w*.5f-dx,z-d*.5f+dz,z+d*.5f-dz,a,b,k,tag,n);
         };
-        if(level<3){
-            shell(base,ground-2.7f,Kind::Workshop,Spine);
-            shell(ground,baseHeight,k==Kind::Workshop?Kind::Workshop:Kind::Store,Shop);
-        }
-        if(top>baseHeight+.02f)shell(level<3?baseHeight:base,top,k,v&1?Steam:Plain);
+        shell(base,ground-2.7f,Kind::Workshop,Spine);
+        shell(ground,baseHeight,k==Kind::Workshop?Kind::Workshop:Kind::Store,Shop);
+        if(top>baseHeight+.02f)shell(baseHeight,top,k,v&1?Steam:Plain);
         if(level>=3)return;
         if(w>4&&d>4){
             cornice(x,z,top,w,d,v&2?Steam:0u);
@@ -236,8 +234,9 @@ struct Borough : Planner {
             volume(14.56f,28.43f,z-8.76f,z+8.76f,base,top+3.27f,Kind::Workshop,Dock|Steam,-X);
             volume(-28.46f,-15.78f,z-8.76f,z+8.76f,base,top,Kind::Workshop,Dock,X);
             V socket={14.57f,h.rise-3.98f,z};
-            tube(socket,socket-X*4.15f,1.84f,Kind::Pipe,Dock);
-            tube(socket-X*4.f,socket-X*5.01f,2.14f,Kind::Pipe,Intake);
+            V collar={Hauler::manifold,socket.y,z};
+            tube(socket,collar+X*.94f,1.84f,Kind::Pipe,Dock);
+            tube(collar+X*1.04f,collar,2.14f,Kind::Pipe,Intake);
             for(int j=0;j<2;j++){
                 V q={24.27f,top+3.27f,z+sign*(2.64f-5.28f*j)};
                 tube(q,q+Y*(j?11.44f:9.1f),2.21f,Kind::Tank,Intake);

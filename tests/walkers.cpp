@@ -6,7 +6,84 @@ void check(bool value,const char* what){
     printf("%s  %s\n",value?"PASS":"FAIL",what);
     failures+=!value;
 }
+void inspectionRun(){
+    int flights=0,steps=0,misses=0;
+    for(u64 seed:{homeSeed,u64(19),u64(8337)})for(Cell id:{Cell{},-CZ}){
+        City city;
+        city.reset(seed,id);
+        auto scanner=city.get(id).inspector;
+        if(!scanner)continue;
+        flights++;
+        auto prev=scanner.at(0);
+        int drops=0;
+        for(int i=1;i<=164;i++){
+            double t=scanner.period*i/164.;
+            auto pose=scanner.at(t);
+            steps++;
+            if(dot(pose.dir,prev.dir)<.91f)misses++;
+            if(pose.scan>.95f&&prev.scan<=.95f)drops++;
+            city.refresh(pose.p);
+            for(auto& s:city.near){
+                float r=scanner.size*1.493f;
+                if(collide(pose.p-Y*r,Y,2*r,r,s))misses++;
+            }
+            if(pose.scan>.996f){
+                V v=pose.look-pose.p;
+                auto spot=ray(pose.p,norm(v),len(v)+1.f,city.near);
+                if(!spot||len(spot.point-pose.look)>.172f)misses++;
+            }
+            prev=pose;
+        }
+        if(drops!=2)misses++;
+    }
+    printf("%d inspection flights, %d samples, %d misses\n",flights,steps,misses);
+    check(flights>=5&&!misses,"Inspection units clear both berths and read two actual roof fixtures");
+}
+void berthClearance(){
+    int samples=0;
+    float house=100,gap=100,deck=100,retracted=100;
+    bool settled=true;
+    for(int i=0;i<192;i++){
+        auto path=Borough::worker(i?Cell{i/10,0,i%10}:-CZ,hash64(i)%100000);
+        for(int k=0;k<=220;k++){
+            double t=path.tempo*k/220.-path.delay;
+            V p=path.at(t);
+            deck=std::min(deck,25.78f-fabsf(p.z)-path.length());
+            for(float side:{1.f,-1.f}){
+                V back{};
+                for(int j=0;j<path.legs;j++){
+                    auto leg=path.linkage(t,j,side);
+                    auto pad=path.foot(t,j,side);
+                    // Clear the visible end of the rubber shoe and the
+                    // knuckle on each hinge, even at full extension.
+                    if(j)gap=std::min(gap,pad.p.z-back.z-3.18f);
+                    if(!k||k==220){
+                        settled&=pad.planted;
+                        auto opposite=path.foot(k?-path.delay:path.tempo-path.delay,j,side);
+                        settled&=fabsf(fabsf(pad.p.z-opposite.p.z)-31.f)<.001f;
+                    }
+                    house=std::min(house,25.78f-std::max({fabsf(leg.knee.z)+1.07f,
+                        fabsf(pad.p.z)+1.59f,fabsf(leg.hip.z)+1.12f}));
+                    for(int sign:{-1,1}){
+                        auto valve=Solid::cylinder({Hauler::manifold,path.rise-3.98f,sign*15.5f},
+                            {14.57f,path.rise-3.98f,sign*15.5f},2.14f,Kind::Pipe);
+                        V delta=valve.b.local(leg.knee-valve.c);
+                        retracted=std::min(retracted,len(delta-capped(delta,valve.r))-1.07f);
+                    }
+                    back=pad.p;
+                    samples++;
+                }
+            }
+        }
+    }
+    printf("%d poses, min berth %.3f, step %.3f, deck %.3f, socket %.3f m\n",
+        samples,house,gap,deck,retracted);
+    check(house>.61f&&gap>.18f&&deck>.66f&&retracted>.12f&&settled,
+        "Both feet and elbow caps clear the berths, pipe collar and next shoe");
+}
 int main(){
+    berthClearance();
+    inspectionRun();
     Game g;g.restart(homeSeed);
     g.city.reset(homeSeed,-CZ);
     Hauler load=Borough::worker(-CZ,homeSeed);

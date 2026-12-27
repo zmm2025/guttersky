@@ -18,7 +18,7 @@ enum Mark : unsigned {
 struct Field { V at; float radius, height; unsigned type; V axis=Y; float core=.72f; bool silk=false; };
 enum class Monument:unsigned { Turbine, Fig, Flowering, Reed, Vine, Citrus, HerbBox, Sunshade, Shutter, Drying, FishShop, Glasshouse, BathSign, PantrySign, Aperture, OrchardSign, Pantry, Cuttings, PostBoxes, Express, DyeWorks, Bunting, Cataract, IntakeHall, Gazette, TypeCase, Letterpress, SaltSign,
     Selvedge, Skein, Banner, WeaveShop, Creel, Pinion, Pattern, Jacquard, Proof, DryingBed,
-    Grocer, Lightwell, Gable, Roundel, Lantern, Spillway, Landing, Furnace, Kite, Chase, Tenement, Counter, Registry, Loft };
+    Grocer, Lightwell, Gable, Roundel, Lantern, Spillway, Landing, Furnace, Kite, Chase, Tenement, Counter, Registry, Loft, Exhaust };
 enum class Finish:unsigned { Stucco, Glazed, Indigo, Wood, Onyx, Warm, Straw, Salt, Brick, Leafage, Tile, Clear, Basalt, Halite, StoneCap, CastIron, Copper, Skylight, Terrazzo, Fired, Plaster, Zinc, Shale, Plank, RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion };
 struct Site {
     Monument type;V at;Basis frame;float size;u64 key;V dims{};
@@ -78,7 +78,7 @@ struct Chunk {
     std::vector<Road> roads;
     std::vector<Line> cables;
     bool activeFreight=false;
-    bool hasScout=false;
+    Scout inspector{};
     Hauler route{};
     V hub{};
     int district{};
@@ -214,6 +214,10 @@ struct Planner {
     }
     void prop(Monument style,V base,Basis b,float height,V dimensions={}){
         trim(style,base,b,height,dimensions);
+        if(style==Monument::Drying){
+            V pole=base+b*V{0,height*.767f,.178f};
+            ch.fittings.emplace_back(pole,V{dimensions.x-.097f,.055f,.064f},b,Kind::Wall);
+        }
         if(style==Monument::Creel)panel(base,b,dimensions.x,height,Site::guard);
         if(style==Monument::Shutter)panel(base,b,dimensions.x,height-.215f,Site::sash);
     }

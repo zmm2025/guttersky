@@ -18,7 +18,7 @@ struct SeedHouse:Stonework {
         constexpr float grade=Borough::street+.13f;
         // The retail level wraps a real packing hall. Leave an opening
         // in the slab for both the stair and the view to the street.
-        if(b.level<3)b.volume(-33.2f,-18.42f,6.41f,roof,Borough::base,grade-2.7f,Kind::Workshop,Spine);
+        b.volume(-33.2f,-18.42f,6.41f,roof,Borough::base,grade-2.7f,Kind::Workshop,Spine);
         pad(-33.2f,-27.88f,6.41f,roof,floor,.518f,Finish::Stucco);
         pad(-27.88f,-24.43f,13.13f,roof,floor,.518f,Finish::Stucco);
         pad(-24.43f,-18.42f,6.41f,roof,floor,.518f,Finish::Stucco);
