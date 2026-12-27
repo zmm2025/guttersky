@@ -54,7 +54,7 @@ struct SurveyRun {
                 V forward=norm(reject(line.island-r.p,r.up),r.forward);
                 if(!line.aboard||!line.ready){
                     float gap=len(d);
-                    float brake=len2(r.v)*.012f;
+                    float brake=r.coast();
                     float drive=ease(.228f,2.985f,gap-brake*.65f);
                     if(line.aboard){
                         auto t=Siphon::trip(g.haulTime,line.lane);
@@ -140,7 +140,7 @@ struct SurveyRun {
         }
         auto in=steer(r,f.b.local(go),f.b.local(look));
         if(auto crossing=routes::approachingTram(g,p,cursor)){
-            if(r.grounded&&len(crossing.point-g.r.p)<3.065f+len2(r.v)/83.f){
+            if(r.grounded&&len(crossing.point-g.r.p)<3.065f+r.coast()){
                 in.advance=in.sideways=0;
                 return in;
             }
