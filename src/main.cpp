@@ -182,6 +182,7 @@ struct App {
     RoofRun roof;
     CornerRun corner;
     RailRun brass;
+    MarqueeRun marquee;
     GardenRun gardens;
     ArcadeRun hall;
     Cell market{};
@@ -310,6 +311,10 @@ struct App {
             }
             if(cap.take=="laundry"){
                 game.restart(game.city.seed,WashRun::start(game.city.seed));
+                pose=previous=game.r;
+            }
+            if(cap.take=="marquee"){
+                game.restart(game.city.seed,MarqueeRun::start());
                 pose=previous=game.r;
             }
             if(cap.take=="banister"){
@@ -578,6 +583,7 @@ struct App {
                     }
                     else if(cap.take=="crossarm"||cap.take=="wallstep")in=roof.input(game,cap.take=="crossarm");
                     else if(cap.take=="laundry")in=WashRun{}.input(game);
+                    else if(cap.take=="marquee")in=marquee.input(game);
                     else if(cap.take=="banister")in=brass.input(game);
                     else if(cap.take=="corner")in=corner.input(game);
                     else if(cap.take=="wallpass")in=WallPass{}.input(game);

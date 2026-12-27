@@ -135,7 +135,7 @@ bool nightPost(){
         guide.destination(game,{to,target});
         if(!settle(guide,game)||!guide.path.arrived||!guide.path.tram||
            guide.path.tram.exit!=to||guide.path.tram.enter!=from)return false;
-        if(fabsf(guide.distance(game.r.p)-2*Tramway::spacing)>.14)return false;
+        if(std::abs(guide.distance(game.r.p)-2*Tramway::spacing)>.14)return false;
         auto entry=guide.lift(game);
         if(!entry.tram||entry.aboard||entry.ready!=(phase<Tramway::dwell))return false;
         if(phase<Tramway::dwell){
@@ -256,6 +256,26 @@ bool chandlery(){
            trip(furnace,street,"Along the folded substation apron")&&
            trip(street,furnace,"Return to the Furnaces");
 }
+bool upperPorches(){
+    int visited=0;
+    for(Cell id: {Cell{-2,0,-10},Cell{-6,0,-13},Cell{8,0,-1}}){
+        auto lot=City::build(id,homeSeed);
+        Atlas atlas(Request{id,homeSeed});
+        for(auto& step:lot.shapes){
+            if(step.kind!=Kind::Cornice||step.key!=Main)continue;
+            V porch=step.c+step.b.y*step.r.y;
+            if(fabsf(porch.y-lot.hub.y-13.52f)>.01f)continue;
+            for(bool up:{false,true}){
+                V start=up?lot.hub:porch,end=up?porch:lot.hub;
+                Path path=Plot(atlas).find(start,Pin{end,atlas.vertical(end),id,true,end},9600);
+                if(!path.arrived||len(path.pin.p-end)>.74f)return false;
+                if(!follow(path,homeSeed,"Wash floor")&&!follow(path,homeSeed,"Wash floor",1.36f))return false;
+                ++visited;
+            }
+        }
+    }
+    return visited==12;
+}
 bool wallMark(){
     auto a=stops[17].anchor(homeSeed);
     Atlas map(Request{a.cell,homeSeed});
@@ -317,6 +337,7 @@ int main(){
     check(signalTiming(),"The rail crossing follows the timetable, including a train at rest");
     check(chandlery(),"Both directions at the cloth roof, dock and canal");
     check(replaced(),"A shorter replacement route starts at the current feet");
+    check(upperPorches(),"Climb to both upper galleries and descend to the courtyard");
     check(wallMark(),"Offer a nearby approach only for a wall hit");
     check(neighborhoods(),"Run into and out of four trades from every side");
     Atlas atlas(Request{});

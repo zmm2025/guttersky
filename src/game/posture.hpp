@@ -259,8 +259,8 @@ struct Posture {
             float lean=.139f+.174f*ease(5,16,r.speed());
             V anchor=top+r.seat.normal*.129f+r.seat.axis*.019f;
             pelvis=lerp(pelvis,anchor,r.seated);
-            spine=lerp(spine,y-f*lean-x*.138f,r.seated);
-            twist+=.296f*r.seated;
+            spine=lerp(spine,y-f*lean+x*(.174f*r.seat.bank-.138f),r.seated);
+            twist+=(.296f-.121f*r.seat.bank)*r.seated;
         }
         if(r.swing>.01f){
             V to=r.grip.pivot-pelvis;
@@ -448,8 +448,9 @@ struct Posture {
             V across=norm(cross(r.seat.axis,y),x);
             // Keep a foot each side. The low foot leads, the other
             // knee stays bent ready for the push off the end.
-            V boot=l.root+r.seat.axis*(side>0?.622f:.327f)
-                   -y*(side>0?.218f:.401f)+across*(.143f*side);
+            float load=side*r.seat.bank;
+            V boot=l.root+r.seat.axis*((side>0?.622f:.327f)-.111f*load)
+                   -y*((side>0?.218f:.401f)-.063f*load)+across*((.143f+.049f*load)*side);
             float toe=side>0?.24f:.019f;
             l.toward(boot,rotate(f,x,toe),rotate(y,x,toe),r.seated);
             legPole=lerp(legPole,f+across*(side*.411f)+y*.418f,r.seated);
@@ -743,10 +744,13 @@ struct Posture {
                 l.open=lerp(l.open,.951f,r.seated);
                 press=r.seated;
             }else{
-                float flare=ease(.34f,.08f,r.seat.age)+ease(.75f,.927f,r.seat.line/std::max(.1f,r.seat.length));
-                V balance=l.root+f*(.364f-.164f*flare)+x*(.427f+.052f*flare)
-                        -y*(.153f-.241f*flare+.046f*sinf(clock*6.317f));
-                l.toward(balance,f+x*.484f+y*.014f,y+x*.276f,r.seated);
+                float flare=ease(.34f,.08f,r.seat.age);
+                if(!(r.seat.mark&Branch))flare+=ease(.75f,.927f,r.seat.line/std::max(.1f,r.seat.length));
+                float counter=r.seat.bank;
+                float breathe=sinf(clock*4.68f+.61f);
+                V balance=l.root+f*(.347f-.119f*flare+.154f*counter)+x*(.351f+.071f*flare-.102f*counter)
+                        -y*(.138f-.215f*flare+.039f*breathe+.132f*counter);
+                l.toward(balance,f+x*(.437f-.152f*counter)-y*.088f,y+x*.216f,r.seated);
                 l.open=lerp(l.open,.778f,r.seated);
             }
         }
