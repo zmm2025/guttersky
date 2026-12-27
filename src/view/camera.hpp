@@ -42,6 +42,7 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
     }
     if(next.wallTime>prev.wallTime)r.wallTime=lerp(prev.wallTime,next.wallTime,f);
     if(next.scramble.age>prev.scramble.age)r.scramble.age=lerp(prev.scramble.age,next.scramble.age,f);
+    if(next.slideTime>prev.slideTime)r.slideTime=lerp(prev.slideTime,next.slideTime,f);
     if(next.grip.active&&prev.grip.active)r.grip.angle=lerp(prev.grip.angle,next.grip.angle,f);
     r.takeoff.lower=lerp(prev.takeoff.lower,next.takeoff.lower,f);
     float delta=next.stride-prev.stride;
@@ -72,14 +73,23 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     p+=r.forward*(.079f+.187f*down+.034f*r.vaultPose+.121f*r.pushOff*(1.f-down));
     p+=r.gait*((.141f*r.landing+.073f*r.landingSoon-.116f*r.brakeLoad)*(1.f-down)*motion);
     if(r.skid>0){
-        float seat=smooth(r.skid);
-        V along=norm(reject(r.v,r.up),r.forward);
-        p-=along*(.129f*seat*(1.f-down));
-        p-=r.right()*(.052f*seat*r.slideLead);
-        float drive=r.slideDrive();
-        p+=along*(drive*(.291f-.072f*down));
-        p-=r.up*(drive*.102f);
-        bank+=(r.skid*.053f-drive*.035f)*motion*r.slideLead;
+        float drive=r.slideDrive(),sit=r.slideSeat(),load=r.slideLoad();
+        V n=r.floorN;
+        V along=norm(reject(r.gait,n),r.forward);
+        V across=norm(cross(along,n),r.right());
+        V spine=rotate(n,across,r.slideTilt());
+        V low=r.p+(r.up-n)*radius+n*.307f+spine*.481f;
+        low+=along*(.01f+.058f*load+.182f*drive);
+        low-=across*(r.slideLead*(.083f+.055f*load));
+        low+=r.forward*(.121f+.186f*down);
+        float crouch=ease(.15f,.862f,r.compression-smooth(r.skid));
+        V high=r.p+r.up*(1.626f-.168f*smooth(r.skid)-.714f*crouch)+r.forward*(.089f+.16f*down);
+        V roll=lerp(high,low,sit);
+        roll+=along*(.099f*drive);
+        roll-=r.up*(.156f*drive+r.takeoff.lower);
+        p=lerp(p,roll,ease(.0f,.358f,r.skid));
+        p-=r.up*std::max(0.f,dot(p-r.p,r.up)-r.clearance+.084f);
+        bank+=(sit*(.076f+.055f*load)-drive*.041f)*motion*r.slideLead;
     }
     float vault=0;
     if(!r.reach.high&&r.reachArm>.001f){

@@ -265,9 +265,25 @@ struct Mixer {
                 if(steel)play(index,.29f,rnd.range(.94f,1.08f));
                 break;
             case Cue::Land:play(Land+variant(2,3),.78f*gain,rnd.range(.85f,1.04f)-.105f*gain);break;
-            case Cue::Skid:play(Skid+variant(3,3),.61f,rnd.range(.96f,1.21f),-.24f);break;
+            case Cue::Skid:{
+                int sound=variant(3,3);
+                if(e.surface==Kind::Rail){
+                    play(Skid+sound,.61f,rnd.range(.96f,1.21f),-.24f);
+                    break;
+                }
+                // Each recording has a different run-up to the first
+                // scrape. Put that transient under the hip, not the step.
+                constexpr float onset[]={.159f,.451f,.684f};
+                constexpr float level[]={.56f,.388f,.673f};
+                float pitch=rnd.range(.873f,1.042f)+.061f*drive;
+                portion(Skid+sound,level[sound]*gain,pitch,pan,onset[sound],onset[sound]+.689f,.159f);
+                if(sound==2||wet||steel)fabric(true,.217f*gain);
+                if(!wet)play(index,(hollow?.176f:steel?.092f:.16f)*gain,.74f,pan);
+                break;
+            }
             case Cue::Vault:play(Push+variant(5,6),.26f,1.1f);play(Air,.31f,1.22f);break;
             case Cue::Brush:fabric(true,.537f*gain);break;
+            case Cue::Rustle:fabric(true,.202f*gain);break;
             case Cue::Effort:exhale(false);break;
             case Cue::Plant:fabric(false,.23f*gain);play(Glove+variant(4,2),.48f*gain,rnd.range(.86f,1.14f),pan);break;
             case Cue::Grip:play(Clasp+variant(9,6),.68f*gain,rnd.range(.84f,1.08f),pan);break;

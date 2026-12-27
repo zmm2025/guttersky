@@ -125,8 +125,10 @@ struct Skeleton {
         V throat=pose[Ribs].p+spine*.077f+ribs.z*.008f;
         float look=r.reach.high?r.reachArm*ease(.0f,.163f,r.reach.phase()):0;
         float tilt=lerp(r.ascent*.243f,r.reach.gaze(),look);
+        if(r.skid>0)tilt+=r.slideSeat()*(.077f+.121f*r.slideLoad()-.214f*r.slideDrive());
         V face=rotate(r.forward,r.right(),std::clamp(r.pitch*.64f+tilt,-1.153f,.719f));
         Basis head{r.right(),norm(cross(r.right(),face),p.y),-face};
+        if(r.skid>0)head=head.turn(face,r.slideLead*.078f*r.slideSeat());
         if(r.roll>0){
             head=upright(p.waist,p.balance);
             head=head.turn(head.x,-1.198f*p.tuck);
@@ -177,7 +179,9 @@ struct Skeleton {
             auto& hand=r.palms[i];
             auto& arm=p.arms[i];
             bool holding=r.grip.active&&(r.grip.overhead||i==(r.grip.hand>0));
-            if(!holding&&hand.surface!=Support::None&&hand.weight>.001f){
+            if(r.slidePalm()>.49f&&r.grounded&&i==(r.slideLead<0)){
+                contact[i]=ease(.492f,.883f,r.slidePalm())*ease(.71f,.987f,dot(arm.normal,r.floorN));
+            }else if(!holding&&hand.surface!=Support::None&&hand.weight>.001f){
                 float height=dot(arm.end-hand.at,hand.normal);
                 contact[i]=hand.weight*ease(.762f,.987f,dot(arm.normal,hand.normal))*
                            ease(.146f,.052f,fabsf(height))*ease(.69f,.99f,arm.open);

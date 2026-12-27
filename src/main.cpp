@@ -347,7 +347,7 @@ struct App {
                 game.restart(game.city.seed,CornerRun::start());
                 pose=previous=game.r;
             }
-            if(cap.take=="footwork"){
+            if(cap.take=="footwork"||cap.take=="glide"){
                 game.restart(game.city.seed,Footwork::start());
                 pose=previous=game.r;
             }
@@ -614,7 +614,7 @@ struct App {
                     else if(cap.take=="marquee")in=marquee.input(game);
                     else if(cap.take=="banister")in=brass.input(game);
                     else if(cap.take=="corner")in=corner.input(game);
-                    else if(cap.take=="footwork")in=Footwork{}.input(game);
+                    else if(cap.take=="footwork"||cap.take=="glide")in=Footwork{}.input(game,cap.take=="glide");
                     else if(cap.take=="wallpass")in=WallPass{}.input(game);
                     else if(cap.take=="siphon")in=cable.input(game);
                     else if(cap.take=="swift")in=silk.input(game);
