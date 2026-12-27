@@ -250,17 +250,17 @@ struct MarketArt:Interior {
             m.band(glass+n*.037f,u,y,h*.848f,h*.187f,Enamel,11,pi*.5f-float(tau*Tramway::dwell/Tramway::period),
                    float(tau*Tramway::dwell/Tramway::period));
             m.band(glass+n*.029f,u,y,h*.401f,.036f,Bronze,count);
-            for(int t=0;t<=50;++t){
-                bool tens=t%10==0;
-                if(!tens&&lod)continue;
+            for(int t=0;t<int(Tramway::period);++t){
+                bool major=t%5==0;
+                if(!major&&lod)continue;
                 float a=float(tau*t/Tramway::period);
                 V spoke=y*cosf(a)-u*sinf(a),normal=u*cosf(a)+y*sinf(a);
-                V mark=glass+spoke*(h*(tens?.754f:.797f));
-                m.rect(mark+n*.064f,normal*(tens?.071f:.023f),spoke*(tens?.292f:.111f),Cinder);
-                if(!tens)continue;
+                V mark=glass+spoke*(h*(major?.754f:.797f));
+                m.rect(mark+n*.064f,normal*(major?.071f:.023f),spoke*(major?.292f:.111f),Cinder);
+                if(!major)continue;
                 V label=glass+n*.072f+spoke*(h*.539f);
-                if(t)numeral(m,label-u*.196f,u,y,.473f,t/10,Cinder);
-                numeral(m,label+u*(t?.196f:0.f),u,y,.473f,0,Cinder);
+                if(t>=10)numeral(m,label-u*.196f,u,y,.473f,t/10,Cinder);
+                numeral(m,label+u*(t>=10?.196f:0.f),u,y,.473f,t%10,Cinder);
             }
             lettering(m,glass+n*.061f+y*.783f,u,y,.327f,"NEXT",Cinder);
             lettering(m,glass+n*.062f-y*.619f,u,y,.327f,"TRAM",Cinder);

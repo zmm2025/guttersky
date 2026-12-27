@@ -2,6 +2,7 @@
 #include "catchment.hpp"
 #include "headgate.hpp"
 #include "riverside.hpp"
+#include "tideglass.hpp"
 #include "seedhouse.hpp"
 #include "exchange.hpp"
 #include "posthouse.hpp"
@@ -725,7 +726,14 @@ struct Fabric : Borough {
             CableWorks{*this}.scaleHouse();
             return std::move(ch);
         }
-        if(land.empty){serviceStreet();return std::move(ch);}
+        if(land.empty){
+            serviceStreet();
+            if(Tideglass::stop(ch.id,seed)){
+                bool west=Land::thoroughfare(ch.id.x);
+                Tideglass{{*this},west?-1.f:1.f,avenueWidth(west?ch.id:ch.id-CX)}.make();
+            }
+            return std::move(ch);
+        }
         bool settled=false;
         auto seam=SaltCut::measure(ch.id,seed);
         bool mill=Loom::ward(ch.id);

@@ -29,6 +29,7 @@ struct Tramway {
         return line==0?0.:double(hashCell({line,0,0},seed+501)%5241)*.01;
     }
     static double clockOffset(Cell station,u64 seed){
+        if(imod(station.x,5)==1&&Tideglass::stop(station,seed))station=station-CX;
         return offset(station.x,seed);
     }
     static float phase(double t,double shift){

@@ -11,7 +11,11 @@ struct Pin {
     V target{},face{};
     bool fixed=false,ticket=false;
     bool facade()const{return len2(face)>.61f&&dot(up,face)<.55f;}
-    bool nearby()const{return facade()&&len2(target-p)>sq(2.68f);}
+    bool surveyed()const{return len2(face)>.61f;}
+    bool nearby()const{return surveyed()&&len2(target-p)>sq(2.68f);}
+    Pin local(Frame3 f)const{
+        return {f.local(p),f.b.local(up),owner,valid,f.local(target),f.b.local(face),fixed,ticket};
+    }
 };
 struct Request {
     Cell origin{};
@@ -256,6 +260,13 @@ struct Atlas {
     }
     static V center(Cell c,float size){return {(float(c.x)+.5f)*size,(float(c.y)+.5f)*size,(float(c.z)+.5f)*size};}
     V vertical(V p)const{return Weir::read(origin,p,seed).axes.y;}
+    // A ray can hit the far side of a fold before the nearer street.
+    // Start the gravity lookup in the block that actually caught the ray.
+    V vertical(V p,Cell owner)const{
+        if(owner.y)return vertical(p);
+        auto f=Fold::frame(origin,owner);
+        return f.b*Weir::read(owner,f.local(p),seed).axes.y;
+    }
     const Page& page(Cell id){return pages.try_emplace(id,origin,id,seed).first->second;}
     const Group& around(V pos){
         auto key=tile(pos,24.f);
@@ -367,7 +378,7 @@ struct Atlas {
             if(ferry.valid)return ferry;
         }
         if(!hit)return {};
-        V up=vertical(hit.point);
+        V up=vertical(hit.point,owner);
         V target=hit.point;
         if(dot(hit.normal,up)<.55f){
             const auto& s=*hit.hit;

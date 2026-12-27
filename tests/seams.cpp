@@ -302,6 +302,9 @@ int main(){
         for(int i=0;i<4;i++)
             errors+=inspect({dock,dock+CX,dock==Siphon::head?dock-CZ:dock+CZ},i,(i+1)%4);
     }
+    auto high=Weir::plan(0,0,homeSeed).crown();
+    for(int i=0;i<4;i++)
+        errors+=inspect({high-CX,high,high+CX,high+CX+CX},i,(i+1)%4);
     auto shaft=Cradle::plan(0,0,homeSeed);
     for(int level:{0,1,2,3}){
         int next=(level+1)%4;

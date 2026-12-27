@@ -26,6 +26,9 @@ struct Catchment {
     }
 
     static bool cut(Cell id,u64 seed){
+        // Reserve both ends of the crossing from the first quay to the
+        // ventilation works, including on a freshly rolled survey.
+        if(id.z==-24&&(id.x==0||id.x==1))return true;
         if(Weir::claims(id,seed))return true;
         if(Cradle::foundation(id,seed))return false;
         if(Weir::landing(id,seed))return false;

@@ -42,7 +42,7 @@ struct Plot {
                 Atlas world({here,atlas.seed,{},{},{},{},atlas.generation},atlas.serial);
                 Plot segment(world);
                 bool good=segment.reach(f.local(start),
-                    {f.local(pin.p),f.b.local(pin.up),pin.owner,true,f.local(pin.target),f.b.local(pin.face),pin.fixed},budget);
+                    pin.local(f),budget);
                 for(auto s:segment.course.steps){
                     s.p=f.point(s.p);s.up=f.b*s.up;
                     s.edge=f.point(s.edge);s.side=f.b*s.side;
@@ -213,6 +213,13 @@ struct Plot {
         at=course.steps.back().p;
         return true;
     }
+    Cell district(Pin pin)const{
+        if(!pin.owner.y){
+            auto p=abs3(Fold::frame(atlas.origin,pin.owner).local(pin.p));
+            if(pin.surveyed()||pin.ticket||(p.x<102.f&&p.y<319.f&&p.z<127.f))return pin.owner;
+        }
+        return Weir::read(atlas.origin,pin.p,atlas.seed).cell;
+    }
     // Only use the express if its approach, actual wait and ride make
     // sense together. A sprint to the next corner should stay a sprint.
     Path express(V from,Pin pin,int budget){
@@ -226,8 +233,8 @@ struct Plot {
             });
         }
         auto a=Weir::read(origin,from,seed).cell;
-        auto b=Weir::read(origin,pin.p,seed).cell;
-        if(pin.ticket||(!pin.owner.y&&len2(pin.face)>.5f))b=pin.owner;
+        auto b=district(pin);
+        if(!pin.ticket&&!seated&&(bank(pin.p).direction||bank(from).direction))return {};
         auto stationDistance=[&](Cell c,V p){
             return double(c.z)+double(Fold::frame(origin,c).local(p).z)/span.z;
         };
@@ -301,18 +308,192 @@ struct Plot {
         course.transfer=int(course.steps.size());
         course.steps.push_back({exit.p,exit.up,Move::Ride,start.p,X,float(service.to),Kind::Carrier});
         course.length+=service.span();
-        if(!section(exit.p,pin))return {};
-        course.arrived=true;
-        course.pin.p=course.steps.back().p;
-        course.pin.up=course.steps.back().up;
+        if(std::abs(service.exit.z-origin.z)>7){
+            auto f=Fold::frame(origin,service.exit);
+            Atlas arrival({service.exit,seed,{},{},{},{},atlas.generation},atlas.serial);
+            Plot last(arrival);
+            auto exitLeg=last.walk(f.local(exit.p),pin.local(f),std::min(23500,budget));
+            visited+=last.visited;
+            if(!extend(exitLeg,f))return {};
+        }else if(!section(exit.p,pin))return {};
+        return finish();
+    }
+    // Finish a leg in its own survey, then bring every contact and the
+    // boarding index back to the player's coordinates. A route can pass
+    // through both sides of the same arch in a single request.
+    bool extend(const Path& leg,Frame3 f){
+        if(!leg.arrived||leg.steps.empty()||(leg.transfer>0&&course.transfer>0))return false;
+        for(int i=0;i<int(leg.steps.size());i++){
+            auto s=leg.steps[i];
+            s.p=f.point(s.p);s.up=f.b*s.up;
+            s.edge=f.point(s.edge);s.side=f.b*s.side;
+            if(i!=leg.transfer)append(s);
+            else{
+                course.transfer=int(course.steps.size());
+                course.tram=leg.tram;
+                course.length+=leg.rideLength();
+                course.steps.push_back(s);
+            }
+        }
+        return true;
+    }
+    Path finish(){
+        if(!course.steps.empty()){
+            course.arrived=true;
+            course.pin.p=course.steps.back().p;
+            course.pin.up=course.steps.back().up;
+        }
         return std::move(course);
     }
-    Path find(V from,Pin pin,int budget=42500){
-        if(!pin.valid)return {};
+    // A view from a river can see both banks at once. Trying to find
+    // either pavement in the other one's gravity field loses the entire
+    // street behind the bend. Pick the exit by distance over the ground.
+    Path leaveRiver(V from,Pin pin,Bank a,int budget){
+        const auto& w=a.wall;
+        auto cost=[&](bool top){
+            Cell bank=top?w.crown():w.foot;
+            V p=Fold::frame(atlas.origin,bank).local(pin.p);
+            auto end=w.surface(top?w.length():0,-55);
+            float approach=top?w.length()-a.focus.distance:a.focus.distance;
+            float along=float(pin.owner.z-bank.z)*span.z;
+            float across=p.x-end.p.x;
+            return approach+hypotf(across,along);
+        };
+        bool top=cost(true)<cost(false);
+        float until=top?w.length()-6.f:6.f;
+        Cell bank=top?w.crown():w.foot;
+        auto f=Fold::frame(atlas.origin,bank);
+        course={atlas.origin,pin,{},atlas.generation};
+        if(!river(from,a,a.focus.distance,until,budget)||atlas.stopped())return {};
+        double leave=atlas.clock<0?-1.:atlas.clock+course.length/10.7;
+        Atlas world({bank,atlas.seed,{},{},{},{},atlas.generation,leave},atlas.serial);
+        Plot line(world);
+        auto part=line.street(f.local(from),pin.local(f),budget);
+        visited+=line.visited;
+        if(!extend(part,f))return {};
+        course.pin.fixed=true;
+        return finish();
+    }
+    // Opposing streets can be close as the crow flies and several
+    // districts apart on foot. Compare the developed banks on either end
+    // of the nearby dam, then plan each street in its own coordinates.
+    Path overDam(V from,Pin pin,Cell a,Cell b,int budget,float limit){
+        if(std::abs(a.z-b.z)<15||atlas.aboard||atlas.stopped()||pin.owner.y)return {};
+        std::optional<Weir> dam;
+        bool down=false;
+        float best=std::min(limit*10.7f,span.z*float(std::abs(a.z-b.z))+fabsf(from.x-pin.p.x)*.63f+192.f);
+        i64 group=floorDiv(a.x+b.x+Weir::stride,2*Weir::stride);
+        i64 cycle=floorDiv(a.z+b.z+Fold::repeat,2*Fold::repeat);
+        for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)for(int k:{0,46}){
+            auto w=Weir::plan(group+i,(cycle+j)*Fold::repeat-k,atlas.seed);
+            bool reverse=b.z>a.z;
+            Cell start=reverse?w.crown():w.foot,end=reverse?w.foot:w.crown();
+            if(std::abs(a.z-start.z)>13||std::abs(b.z-end.z)>13)continue;
+            float x=(w.foot.x-atlas.origin.x)*span.x+w.direction*Weir::berth;
+            float cost=w.length()+hypotf(from.x-x,float(a.z-start.z)*span.z)
+                     +hypotf(pin.p.x-x,float(b.z-end.z)*span.z);
+            if(cost<best){dam=w;best=cost;down=reverse;}
+        }
+        if(!dam)return {};
+        const auto& choice=*dam;
+        Cell start=down?choice.crown():choice.foot,end=down?choice.foot:choice.crown();
+        Frame3 base=Fold::frame(atlas.origin,choice.foot);
+        float near=down?choice.length()-6.f:6.f;
+        auto threshold=base*Wetland(choice,atlas.seed).place(near,-55.f);
+        course={atlas.origin,pin,{},atlas.generation};
+        auto streetLeg=[&](Cell chart,Pin goal){
+            auto f=Fold::frame(atlas.origin,chart);
+            double time=atlas.clock<0||course.transfer>=0?-1.:atlas.clock+course.length/10.7;
+            Atlas world({chart,atlas.seed,{},{},{},{},atlas.generation,time},atlas.serial);
+            Plot line(world);
+            Pin door=goal.local(f);
+            auto part=course.transfer>=0?line.walk(f.local(from),door,budget):line.street(f.local(from),door,budget);
+            visited+=line.visited;
+            if(!extend(part,f))return false;
+            from=course.steps.back().p;
+            return true;
+        };
+        if(!streetLeg(start,{threshold.p,threshold.b.y,start,true,threshold.p,{},true}))return {};
+        if(!river(from,{choice,base,{},1},near,choice.length()-near,budget))return {};
+        if(!streetLeg(end,pin))return {};
+        course.pin.fixed=true;
+        return finish();
+    }
+    Path street(V from,Pin pin,int budget){
         if(!pin.fixed){Search(atlas).address(pin);pin.fixed=true;}
         auto train=express(from,pin,budget);
         if(train.arrived||atlas.stopped())return train;
         return connect(from,pin,budget);
+    }
+    // A fast ride with a long approach or a long final walk can take
+    // longer than the path across the weir. Compare actual walking
+    // distances, allowing for the platform clock at the end of the approach.
+    float seconds(const Path& path)const{
+        if(!path.arrived)return 1.e10f;
+        constexpr float speed=10.7f;
+        if(path.transfer<=0)return path.length/speed;
+        float walk=(path.length-path.rideLength())/speed;
+        if(!path.tram)return walk+float(Siphon::period);
+        float toDoor=0;
+        for(int i=1;i<path.transfer;i++)toDoor+=len(path.steps[i].p-path.steps[i-1].p);
+        float age=Tramway::age(path.tram.enter.x,atlas.clock+toDoor/speed,atlas.seed);
+        float wait=age<Tramway::dwell-.95f?-age:float(Tramway::leg)-age;
+        return walk+wait+float(Tramway::leg)*path.tram.count()+1.f;
+    }
+    // Approach a marked riverbank from the same side of the fold as
+    // the runner, before following the bends to the marked strip.
+    Path enterRiver(V from,Pin pin,Cell a,Bank destination,int budget){
+        auto& w=destination.wall;
+        bool top=std::abs(a.z-w.crown().z)<std::abs(a.z-w.foot.z);
+        Cell gate=top?w.crown():w.foot;
+        if(std::abs(a.z-gate.z)>6)return {};
+        float start=top?w.length()-6.f:6.f;
+        float end=destination.focus.distance;
+        if(fabsf(start-end)<164.f)return {};
+        auto threshold=destination.base*Wetland(w,atlas.seed).place(start,-55.f);
+        course={atlas.origin,pin,{},atlas.generation};
+        Plot near(atlas);
+        auto part=near.street(from,{threshold.p,threshold.b.y,gate,true,threshold.p,{},true},budget);
+        visited+=near.visited;
+        if(!extend(part,Frame3{}))return {};
+        from=course.steps.back().p;
+        if(!river(from,destination,start,end,budget)||atlas.stopped()||
+           !reach(from,pin,budget))return {};
+        course.pin.fixed=true;
+        return finish();
+    }
+    Path chimney(V from,Pin pin,int budget);
+    Path find(V from,Pin pin,int budget=42500){
+        if(!pin.valid)return {};
+        if(pin.surveyed()&&!atlas.aboard&&pin.owner.y<0){
+            auto inside=chimney(from,pin,budget);
+            if(inside.arrived||atlas.stopped())return inside;
+        }
+        if(pin.surveyed()&&!atlas.aboard&&!pin.owner.y){
+            auto a=bank(from);
+            if(a.direction&&a.focus.distance>14.f&&a.focus.distance<a.wall.length()-14.f&&
+                !bank(pin.p).direction){
+                auto line=leaveRiver(from,pin,a,budget);
+                if(line.arrived||atlas.stopped())return line;
+            }
+        }
+        auto a=Weir::read(atlas.origin,from,atlas.seed).cell;
+        auto b=district(pin);
+        bool free=!atlas.aboard&&!pin.ticket&&!pin.owner.y;
+        if(free&&std::abs(a.z-b.z)>=15){
+            auto end=bank(pin.p);
+            if(end.direction&&!bank(from).direction){
+                auto cross=enterRiver(from,pin,a,end,budget);
+                if(cross.arrived||atlas.stopped())return cross;
+            }
+        }
+        auto line=street(from,pin,budget);
+        if(!free||atlas.stopped()||std::abs(a.z-b.z)<15||
+           (line.arrived&&(bank(from).direction||bank(pin.p).direction)))return line;
+        float limit=seconds(line);
+        auto pass=overDam(from,pin,a,b,budget,limit);
+        if(pass.arrived&&seconds(pass)<limit)return pass;
+        return line;
     }
     Path connect(V from,Pin pin,int budget){
         Cell a=Weir::read(atlas.origin,from,atlas.seed).cell;
@@ -434,3 +615,4 @@ struct Plot {
     }
 };
 } // namespace gs::routes
+#include "chimney_path.hpp"

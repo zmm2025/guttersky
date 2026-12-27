@@ -206,6 +206,27 @@ struct RailRun {
 
 // From the train canopy over the falling span, then right at the
 // fourth-floor landing and down through the apartment stairwell.
+struct TideRun {
+    static constexpr int stop=19;
+    bool off=false;
+    Input input(const Game& game){
+        auto& r=game.r;
+        auto f=Fold::frame(stops[stop].cell,game.city.origin);
+        V p=f.point(r.p);
+        float x=p.x;
+        float line=lerp(-1.54f,.693f,ease(22.f,39.f,x));
+        V dir=norm(X+Z*std::clamp((line-p.z)*.287f,-.33f,.31f));
+        float steps=ease(-6.f,9.f,x)*ease(23.f,15.f,x);
+        float train=ease(23.f,34.f,x)*ease(54.f,39.f,x);
+        float slide=ease(48.f,59.f,x)*ease(85.f,72.f,x);
+        V gaze=norm(dir+Z*(train*1.82f)-Y*(.044f-steps*.293f+train*1.11f+slide*.501f));
+        auto in=steer(r,f.b.local(dir),f.b.local(gaze),ease(111.f,105.f,x));
+        if(x>55.37f&&!off)in.duck=true;
+        if(x>71.64f&&r.seat.active&&!off){in.jump=true;off=true;}
+        return in;
+    }
+};
+
 struct MarqueeRun {
     static constexpr Cell roof{-2,0,-9};
     static Anchor start(){return {roof,{-3.821f,12.288f,3.987f},norm(-Z-X*.366f),Y};}
