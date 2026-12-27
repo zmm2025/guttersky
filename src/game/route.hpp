@@ -191,6 +191,91 @@ struct Plot {
         return true;
     }
     Path find(V from,Pin pin,int budget=42500){
+        if(!pin.valid)return {};
+        Cell a=Weir::read(atlas.origin,from,atlas.seed).cell;
+        Cell b=Weir::read(atlas.origin,pin.p,atlas.seed).cell;
+        int end=0;
+        bool aboard=Siphon::car(atlas.aboard);
+        // Take the cable where the extra travel to both termini still
+        // saves time over running around the inlet. Keep riverside and
+        // cross-town requests on foot when they are already closer.
+        auto roadSide=[](Cell c){
+            return c.z>=-9?1:c.z<=-15?-1:0;
+        };
+        if(roadSide(a)*roadSide(b)<0&&std::abs(a.x)+std::abs(b.x)<=9){
+            int side=roadSide(a);
+            if(Siphon::terminal(a)||Siphon::terminal(b)||
+               (std::abs(a.z-b.z)>=9&&std::abs(a.x+b.x+2)<=4))
+                end=side;
+        }
+        if(aboard){
+            // Set the desired exit, even when the car is travelling away
+            // from it or standing there. The signal follows the schedule.
+            end=b.z*2>Siphon::head.z+Siphon::tail.z?-1:1;
+        }
+        if(!end&&!Siphon::terminal(a)&&!Siphon::terminal(b))return walk(from,pin,budget);
+        course={atlas.origin,pin,{},atlas.generation};
+        // A long approach is split where the stair bridge actually joins
+        // the tram street. Each leg still uses the physical foot survey.
+        auto door=[&](Cell c,V p){
+            auto f=Fold::frame(atlas.origin,c);
+            V q=f.point(p);
+            return Pin{q,f.b.y,c,true,q};
+        };
+        auto road=[&](Cell c){return door(c+CX,{35.718f,Borough::street,28.163f});};
+        auto section=[&](Pin destination){
+            if(len2(from-destination.p)<sq(.88f)){
+                append({destination.p,destination.up});
+                from=destination.p;
+                return true;
+            }
+            Plot segment(atlas);
+            auto part=segment.walk(from,destination,budget);
+            visited+=segment.visited;
+            for(auto& s:part.steps)append(s);
+            if(!part.arrived||course.steps.empty())return false;
+            from=course.steps.back().p;
+            return true;
+        };
+        auto approach=[&](Cell c,Cell other){
+            if(c==other||other==c+CX)return true;
+            bool outward=other==b;
+            // Beyond the north end of the loft, the porters use the middle
+            // of the market. Join the tram side before the first unloading
+            // bay. It also gives the chimney stairs a level landing.
+            bool high=c==Siphon::head&&other.z>=-1&&
+                entrance(outward?pin.p:from,road(c).p).valid;
+            auto north=door({0,0,-3},{35.56f,Borough::street,13.f});
+            return (outward||!high||section(north))&&section(road(c))&&
+                (!outward||!high||section(north));
+        };
+        auto through=[&](){
+            if(!end){
+                if(Siphon::terminal(a)&&!approach(a,b))return false;
+                if(Siphon::terminal(b)&&!approach(b,a))return false;
+                return section(pin);
+            }
+            Cell start=end>0?Siphon::head:Siphon::tail;
+            Cell finish=end>0?Siphon::tail:Siphon::head;
+            Pin board=door(start,{0,Siphon::deck,0});
+            if(!aboard&&(!approach(start,a)||!section(board)))return false;
+            append({board.p,board.up});
+            Pin exit=door(finish,{0,Siphon::deck,0});
+            course.transfer=int(course.steps.size());
+            course.length+=Siphon::spanLength;
+            course.steps.push_back({exit.p,exit.up,Move::Ride,board.p,X,float(end),Kind::Carrier});
+            from=exit.p;
+            return approach(finish,b)&&section(pin);
+        };
+        course.arrived=through();
+        if(!course.arrived&&!atlas.stopped()&&!aboard)return walk(course.steps.empty()?from:course.steps.front().p,pin,budget);
+        if(course.arrived&&!course.steps.empty()){
+            course.pin.p=course.steps.back().p;
+            course.pin.up=course.steps.back().up;
+        }
+        return std::move(course);
+    }
+    Path walk(V from,Pin pin,int budget){
         course={atlas.origin,pin,{},atlas.generation};
         if(!pin.valid)return {};
         Bank a=bank(from),b=bank(pin.p);

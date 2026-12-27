@@ -127,6 +127,7 @@ struct Ui {
         if(traffic&&!won)label="TRAM";
         if(lift&&!won){
             if(lift.ready)label=lift.aboard?"EXIT":"BOARD";
+            else if(lift.cable)label=TextFormat(lift.aboard?"CROSSING  %d s":"SIPHON  %d s",int(ceilf(lift.seconds)));
             else if(lift.aboard)label=lift.leaving?"DESCENDING":"ASCENDING";
             else label=TextFormat("LIFT  %d s",int(ceilf(lift.seconds)));
         }
@@ -270,7 +271,7 @@ struct Ui {
     bool routeButton(){
         return hovered(w-518,h-105,220,62);
     }
-    static constexpr int stopSpace=32;
+    static constexpr int stopSpace=28;
     float stopTop(int i)const{return (h-720)*.5f+146+i*stopSpace;}
     bool stopRow(int i){return hovered(59,stopTop(i),335,stopSpace);}
     void starts(int selected,int shown,bool active,u64 seed){
@@ -282,20 +283,20 @@ struct Ui {
         marker(left,top+44,22,paper);
         digits(TextFormat("GUTTERSKY   /   S%05llu",seed),left+33,top+44,14,paper,0,1.1f);
         text(display,active?"Destinations":"Starting points",left-4,top+66,68,paper,0,-.6f);
-        box(left+9,stopTop(0)+16,3,stopSpace*(stopCount-1),alpha(fog,.55f));
+        box(left+9,stopTop(0)+14,3,stopSpace*(stopCount-1),alpha(fog,.55f));
         for(int i=0;i<stopCount;i++){
             float y=stopTop(i);
             bool pick=i==selected;
-            if(!pick&&stopRow(i))slash(left+38,y+1,263,31,8,alpha(paper,.19f));
-            DrawCircleV({s*(left+10.5f),s*(y+16)},(pick?10.f:6.5f)*s,pick?hot:paper);
-            DrawCircleV({s*(left+10.5f),s*(y+16)},(pick?4.5f:3.f)*s,dark);
+            if(!pick&&stopRow(i))slash(left+38,y+1,263,stopSpace-1,8,alpha(paper,.19f));
+            DrawCircleV({s*(left+10.5f),s*(y+14)},(pick?10.f:6.5f)*s,pick?hot:paper);
+            DrawCircleV({s*(left+10.5f),s*(y+14)},(pick?4.5f:3.f)*s,dark);
             if(pick){
-                box(left+19,y+14,29,4,hot);
-                slash(left+38,y+1,263,31,8,hot);
-                slash(left+306,y+1,5,31,8,paper);
+                box(left+19,y+12,29,4,hot);
+                slash(left+38,y+1,263,stopSpace-1,8,hot);
+                slash(left+306,y+1,5,stopSpace-1,8,paper);
             }
-            digits(TextFormat("%02d",i+1),left+61,y+8,14,pick?dark:fog);
-            text(plain,stops[i].title(seed),left+99,y+.5f,26,pick?dark:paper);
+            digits(TextFormat("%02d",i+1),left+61,y+6,14,pick?dark:fog);
+            text(plain,stops[i].title(seed),left+99,y-.6f,25,pick?dark:paper);
         }
         digits("ESC   BACK",left,h-82,16,hovered(45,h-104,174,62)?hot:paper,0,.8f);
         const auto &place=stops[shown];

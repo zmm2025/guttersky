@@ -642,4 +642,67 @@ struct SilkRun {
         return steer(r,dir,look);
     }
 };
+
+// Board as a running passenger. The stop clock and the fixed rails are
+// never adjusted by this take, including during acceleration and braking.
+struct CableRun {
+    static constexpr double begin=68.;
+    int stage=0;
+    Input input(const Game& g){
+        const Runner& r=g.r;
+        auto trip=Siphon::trip(g.haulTime,1);
+        auto car=Siphon::pose(g.city.origin,trip.distance,1);
+        V aim=car.b*V{0,-.083f,-1};
+        if(stage==0){
+            if(trip.from==1&&trip.age>.482)stage=1;
+            V look=lerp(V{.078f,.045f,-1.f},norm(car.p-r.p+Y*.298f),ease(.316f,1.94f,g.clock));
+            return steer(r,-Z,look,0);
+        }
+        if(stage==1){
+            V target=car.point({.51f,0,-.74f})-r.p;
+            V go=reject(target,r.up);
+            float gap=len(go);
+            if(gap<1.642f&&r.carrier)stage=2;
+            V look=lerp(norm(go)-Y*.31f,aim,ease(9.6f,1.5f,gap));
+            return steer(r,go,look,ease(.96f,4.47f,gap));
+        }
+        if(stage==2){
+            if(trip.from==-1&&trip.age>2.39)stage=3;
+            float t=g.clock;
+            auto glance=[&](float a,float b,float c,float d){
+                return ease(a,b,t)*ease(d,c,t);
+            };
+            float early=glance(4.28f,6.48f,7.18f,9.99f);
+            float valley=glance(12.63f,15.53f,16.73f,19.04f);
+            float passing=glance(21.18f,23.61f,23.99f,26.64f);
+            float arrival=glance(28.12f,30.05f,30.26f,33.14f);
+            float tower=glance(33.24f,36.32f,37.14f,39.22f);
+            float look=-1.09f*tower+1.071f*valley-1.726f*passing-.657f*early+.591f*arrival;
+            float up=.035f+early*.133f-.303f*valley-.087f*passing+.081f*arrival+.254f*tower;
+            aim=car.b*V{sinf(look),up,-cosf(look)};
+            aim=lerp(aim,car.b*V{1,-.255f,.331f},ease(37.397f,39.539f,t));
+            return steer(r,-Z,aim,0);
+        }
+        auto f=Fold::frame(g.city.origin,Siphon::tail);
+        auto p=f.local(r.p);
+        constexpr V course[]={{6.88f,Siphon::deck,0},{13.891f,Siphon::deck,1.664f},
+            {13.47f,Siphon::deck,28.112f},{34.98f,Borough::street,28.367f},
+            {56.79f,Borough::street,28.381f}};
+        int i=stage-2;
+        if(i>=int(std::size(course)))return {};
+        V delta=course[i]-p;
+        V tangent=norm(reject(course[i]-course[i-1],Y));
+        float left=dot(delta,tangent);
+        if(i==4&&left<2.114f)return steer(r,X,V{1,.15f,-.814f},0);
+        V next=i==4?tangent:norm(reject(course[i+1]-course[i],Y));
+        auto path=[&](float ahead){
+            V across=reject(reject(delta,Y),tangent);
+            return norm(across+tangent*std::clamp(left,0.f,ahead)+next*std::max(0.f,ahead-left));
+        };
+        float slope=-.168f-.38f*ease(9.34f,16.68f,p.x)*ease(38.f,31.f,p.x);
+        Input move=steer(r,f.b*path(2.58f),f.b*(path(5.648f)+Y*slope));
+        if(left<.693f)++stage;
+        return move;
+    }
+};
 } // namespace gs

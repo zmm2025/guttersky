@@ -24,6 +24,7 @@ uniform vec3 accent;
 uniform float clockTime;
 uniform float pressPhase;
 uniform float focusRange;
+uniform float lowBank;
 uniform float shadows;
 uniform int fixtureCount;
 uniform vec4 fixture[10];
@@ -1000,5 +1001,10 @@ void main(){
         }
     }
     color=max(color,vec3(.008,.016,.031));
-    finalColor=vec4(color,1.);
+    // The estuary below street level follows the foundations of each
+    // fold. Shafts, the courier, and the river above have separate datums.
+    // Pass depth in the mist to the final ink pass so that the silhouettes
+    // of the piles disappear with their colour, even when seen from above.
+    float basin=lowBank*smoothstep(45.,101.,-local.y)*smoothstep(16.,76.,dist);
+    finalColor=vec4(color,1.-basin);
 }

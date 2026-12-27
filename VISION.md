@@ -38,6 +38,10 @@ Make a wall worth looking at from both sides. In the mill the weavers can see th
 
 Give each neighborhood a recognizable trade and more than one front door. The space around a print shop should follow the paper from the receiving dock to the street. A runner who sees a river high on a wall should be able to get there. Keep guidance optional, let it touch the actual handrail, and leave the next crossing open to other ideas.
 
+Let the eye lead the climb. When the hands catch a ledge, let the shoulders give under the weight. A foot braces against the wall, then the chest comes over and the knees follow. Preserve that rhythm in the shortest climb a player will repeat.
+
+Keep some distances enormous. A crossing can take long enough to hear the cables change pitch and see the light on the next shore. A freight car needs a reason to make that trip even if nobody boards. Let a runner miss it, hear another one coming and decide whether to wait.
+
 Check the world in motion. The eye picks up a flickering spoke or a changing silhouette long before it picks up a tiny error in a still. Look at the painted triangles from several distances, including both sides of a change in detail. Listen from the next floor as well as beside the machine.
 
 Mirror’s Edge and Titanfall are movement references. BLAME!, Manifold Garden, industrial hive cities and hand-printed comics inform scale, rhythm, light and texture. The world, characters, routes, artwork and score should have their own identity.

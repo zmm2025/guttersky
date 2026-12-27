@@ -93,6 +93,9 @@ public:
             cars.push_back(car);
             add({},car.hull());
         });
+        Siphon::traffic(origin,pos,clock,last,36.f,[&](const Siphon::Coach& c){
+            add({},c.hull());
+        });
         for(const auto& chain:spindles)chain.parts(clock,last,[&](Solid s){add(chain.pose,s);});
         for(const auto& chain:sorters)chain.parts(clock,last,[&](Solid s){add(chain.pose,s);});
         for(const auto& press:presses)press.parts(clock,last,[&](Solid s){add(press.pose,s);});

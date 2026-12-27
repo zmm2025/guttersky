@@ -115,7 +115,11 @@ inline constexpr Departure stops[]={
     {"Sounding Well","A pressure main climbs out of the settling tanks.",
         {-1,0,3},{},{1,0,-.464f},.078f,{},{},false,-1,Quarter::Water},
     {"Paper Arcade","Follow the morning editions from press to freight car.",
-        {-4,0,3},{},X,-.042f,{},{},false,-1,Quarter::News}
+        {-4,0,3},{},X,-.042f,{},{},false,-1,Quarter::News},
+    {"Brine Station","Take the Siphon across the gorge to Springhead.",
+        Siphon::head,{0,Siphon::deck+.015f,8.26f},-Z,.121f,{-8.071f,2.03f,12.12f},{7.35f,-8.153f,0}},
+    {"Springhead","The return cable runs to Brine Station.",
+        Siphon::tail,{0,Siphon::deck+.015f,-8.26f},Z,.121f,{-.728f,-4.5f,-7.61f},{-15.62f,.88f,4.88f}}
 };
 constexpr int stopCount=int(std::size(stops));
 
@@ -127,6 +131,8 @@ struct Game {
     Cell checkpoint{};
     float clock=0,resetFlash=0,signal=0,delta=0;
     double time=0,firstTime=0,best=0,haulTime=0;
+    double boarded=-100.;
+    bool onCable=false;
     float machinery=0,enginePan=0,ventilation=0,fanPan=0;
     int ward=0,visits=0;
     float chamber=0,sense=0;
@@ -147,7 +153,7 @@ struct Game {
     void restart(u64 seed,Anchor from={}){
         double pb=city.seed==seed?best:0;
         city.reset(seed,from.cell);
-        transit={};garden={};ventilation=fanPan=0;events.sounds.clear();
+        transit={};garden={};boarded=-100.;onCable=false;ventilation=fanPan=0;events.sounds.clear();
         safe=from;r=Runner{};r.p=safe.at;r.forward=safe.dir;r.up=r.floorN=safe.up;
         checkpoint=from.cell;clock=resetFlash=signal=0;
         time=0;firstTime=0;chamber=0;machinery=enginePan=0;sense=0;visits=0;ward=0;running=false;finished=false;valid=true;best=pb;
@@ -427,6 +433,33 @@ struct Game {
     void listenToFreight(double last){
         machinery=0;ventilation=0;fanPan=0;
         transit={};
+        bool riding=Siphon::car(r.carrier);
+        if(riding&&!onCable&&haulTime-boarded>44.)boarded=haulTime;
+        onCable=riding;
+        // The orchestration begins under the first footfall on deck.
+        // Let the phrase resolve as the runner enters the other station.
+        float passage=float(haulTime-boarded);
+        if(passage>=0&&passage<45.f){
+            transit.passage=passage;
+            transit.crossing=ease(45.f,39.f,passage);
+        }
+        Siphon::traffic(city.origin,r.p,haulTime,last,119.f,[&](const Siphon::Coach& car){
+            V foot=car.frame.local(r.p);
+            V source=car.frame.point({0,-1.88f,std::clamp(foot.z,-6.61f,6.61f)})-r.p-r.up*1.43f;
+            float gain=ease(106.f,5.f,len(source));
+            if(gain<.001f)return;
+            float pan=dot(norm(source),r.right());
+            bool idle=car.trip.stopped();
+            if(Siphon::trip(last,car.trip.lane).stopped()!=idle)
+                events.emit(idle?Cue::Brake:Cue::Depart,(idle?.609f:.773f)*gain,pan);
+            float movement=fabsf(car.trip.rate)/float(Siphon::cruise);
+            float level=gain*(.064f+.936f*movement);
+            if(level>transit.rope){
+                float receding=dot(car.delta-r.supportVelocity,norm(source));
+                transit.rope=level;transit.ropePan=pan;
+                transit.ropePitch=std::clamp(.663f+.392f*movement-receding*.0029f,.61f,1.22f);
+            }
+        });
         for(const auto &car:city.cars){
             V source=car.frame.point({0,1.4f,0})-r.p-r.up*1.3f;
             float dist=len(source),gain=ease(78.f,4.6f,dist);

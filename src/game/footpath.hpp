@@ -175,6 +175,13 @@ struct Search {
         V a=at.step.p,up=at.step.up,q=a+dir*d;
         auto hit=drop(q,up,d*.835f+.11f,d*.835f+.12f);
         bool valid=!steep(hit,up);
+        // The grid lives in the starting survey. After the terrain bends,
+        // a whole forward stride can remain in its own bin on all three
+        // axes. Advance far enough to leave that bin, checking the intervening
+        // pavement as usual. Otherwise an entire clear avenue can dead-end.
+        if(valid&&d<1.72f&&key(hit.point)==key(a)){
+            move(id,at,dir,d+.693f);return;
+        }
         if(valid&&already(hit.point,at.cost+d+.06f))return;
         if(valid&&standing(hit,up)&&walk(a,hit.point,up)){
             V incoming=at.previous<0?dir:norm(a-nodes[at.previous].step.p,dir);
