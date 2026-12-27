@@ -49,7 +49,7 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
     for(auto member:{&Runner::eye,&Runner::h,&Runner::bob,&Runner::twist,&Runner::turnLean,
             &Runner::lean,&Runner::recoil,&Runner::landing,&Runner::reachArm,&Runner::compression,
             &Runner::airPose,&Runner::vaultPose,&Runner::fovSpeed,&Runner::runTime,&Runner::swing,&Runner::ascent,&Runner::clearance,
-            &Runner::skid,&Runner::stepping,&Runner::pushOff,&Runner::landingSoon})
+            &Runner::skid,&Runner::seated,&Runner::stepping,&Runner::pushOff,&Runner::landingSoon})
         r.*member=lerp(prev.*member,next.*member,f);
     if(len2(prev.up-next.up)>1.e-12f){
         r.up=norm(lerp(prev.up,next.up,f),next.up);
@@ -165,7 +165,7 @@ struct Chase {
         float pad=std::clamp(.058f*sqrtf(1.f+cone*cone*(1.f+aspect*aspect)),.123f,.24f);
         float shoulder=.367f-.413f*r.lean;
         V offset=-aim*(3.49f+.24f*r.fovSpeed*motion)+right*shoulder+
-                 high*(.122f-drop+.205f*r.skid);
+                 high*(.122f-drop+.205f*(r.skid+r.seated));
         V dir=norm(offset,-aim);
         float room=boom(pivot,dir,len(offset),pad,scene);
         distance=cut?room:std::min(room,damp(distance,room,7.4f,dt));

@@ -184,6 +184,26 @@ struct CornerRun {
     }
 };
 
+// The pitch of the steps changes from market to market. The rail and
+// eye both follow the real slope, including the sideways push off.
+struct RailRun {
+    static constexpr float split=-9.15f;
+    static Anchor start(){return {stops[1].cell,{-37.364f,14.735f,19.188f},X,Y};}
+    bool jumped=false;
+    Input input(Game& g){
+        auto& r=g.r;
+        float x=r.p.x;
+        float look=ease(split-6.11f,split+1.73f,x)*-.86f;
+        float tilt=ease(-37.f,-31.f,x)*ease(split+2.51f,split-2.37f,x);
+        V dir={cosf(look),0,sinf(look)};
+        V gaze=dir-Y*(.217f+.519f*tilt+.28f*ease(-25.f,-19.f,x)*ease(split-2,split-7,x));
+        auto in=steer(r,dir,gaze,ease(9.5f,.83f,x));
+        in.duck=x> -32.5f&&!jumped;
+        if(r.seat.active&&x>split&&!jumped){in.jump=true;jumped=true;}
+        return in;
+    }
+};
+
 struct RoofRun {
     bool jumped=false;
     static V approach(bool plant){return norm(plant?X+Z*.143f:-X-Z*.435f);}

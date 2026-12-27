@@ -54,6 +54,8 @@ struct Skeleton {
                 flex[1]+=.16f*relaxed;
             }
             if(hold){
+                // Let the index and middle fingers wrap farther on a wide post.
+                wrap=lerp(wrap,curl*(.866f+digit*.172f),ease(.33f,.60f,open));
                 flex[0]=1.28f;
                 flex[1]=1.03f;
                 flex[2]=.831f;

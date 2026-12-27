@@ -333,9 +333,10 @@ struct Ui {
             {"MIDDLE CLICK","Mark a destination. Hold to clear the route."},
             {"SPACE","Jump or kick off. Push off at the edge for more distance."},
             {"HOLD SPACE","Catch a ledge or spring off a low rail."},
-            {"SWING","Hold Space at a pole or crossbar. Release to let go."},
+            {"SWING","Hold Space beside a post or bar. Aim and let go."},
             {"WALL STEP","Jump straight at a wall at speed. Hold Space to pull up."},
-            {"SHIFT","Slide, duck, roll on impact or drop past a ledge."},
+            {"SHIFT","Duck, slide, roll on landing or drop past a ledge."},
+            {"HANDRAIL","Hold Shift along a downhill rail. Space jumps off."},
             {"GRAVITY","Follows the ground as the world curves. Jump in a fan draft to rise."},
             {"R  /  T","Recover on safe ground or return to the starting roof."},
             {"F1  /  F3","Toggle the display or performance details."},
@@ -346,7 +347,7 @@ struct Ui {
         for(auto [key,action]:bindings){
             digits(key,72,y+4,18,y<(h-720)*.5f+361?mint:fog);
             text(plain,action,253,y-3,26,paper);
-            y+=33;
+            y+=31;
         }
     }
     void credits(){

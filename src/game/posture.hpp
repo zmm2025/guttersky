@@ -252,6 +252,16 @@ struct Posture {
                 twist-=a.side*.131f*k;
             }
         }
+        if(r.seated>.001f){
+            // Sit on the crown, hips in line with the sloping rail.
+            // The free shoulder stays forward to balance the trailing hand.
+            V top=r.p-y*r.seat.clearance(y);
+            float lean=.139f+.174f*ease(5,16,r.speed());
+            V anchor=top+r.seat.normal*.129f+r.seat.axis*.019f;
+            pelvis=lerp(pelvis,anchor,r.seated);
+            spine=lerp(spine,y-f*lean-x*.138f,r.seated);
+            twist+=.296f*r.seated;
+        }
         if(r.swing>.01f){
             V to=r.grip.pivot-pelvis;
             if(r.grip.overhead){
@@ -433,6 +443,16 @@ struct Posture {
             float heel=side>0?1.078f:.566f;
             l.toward(skid,rotate(f,x,heel),rotate(y,x,heel),r.skid);
             legPole+=x*side*(side>0?.126f:.773f)*r.skid;
+        }
+        if(r.seated>.001f){
+            V across=norm(cross(r.seat.axis,y),x);
+            // Keep a foot each side. The low foot leads, the other
+            // knee stays bent ready for the push off the end.
+            V boot=l.root+r.seat.axis*(side>0?.622f:.327f)
+                   -y*(side>0?.218f:.401f)+across*(.143f*side);
+            float toe=side>0?.24f:.019f;
+            l.toward(boot,rotate(f,x,toe),rotate(y,x,toe),r.seated);
+            legPole=lerp(legPole,f+across*(side*.411f)+y*.418f,r.seated);
         }
         if(fabsf(r.lean)>.001f){
             V n=r.wallN;
@@ -705,12 +725,29 @@ struct Posture {
                 l.open=lerp(l.open,.848f,w);
             }
         }
+        if(r.seated>.001f){
+            if(side<0){
+                V rest=r.p-y*r.seat.clearance(y)-r.seat.axis*.354f;
+                V wrist=rest+r.seat.normal*.043f-r.seat.axis*.061f;
+                l.toward(wrist,r.seat.axis,r.seat.normal,r.seated);
+                pole=lerp(pole,-x*.713f-f*.824f-y*.103f,r.seated);
+                l.open=lerp(l.open,.951f,r.seated);
+                press=r.seated;
+            }else{
+                float flare=ease(.34f,.08f,r.seat.age)+ease(.75f,.927f,r.seat.line/std::max(.1f,r.seat.length));
+                V balance=l.root+f*(.364f-.164f*flare)+x*(.427f+.052f*flare)
+                        -y*(.153f-.241f*flare+.046f*sinf(clock*6.317f));
+                l.toward(balance,f+x*.484f+y*.014f,y+x*.276f,r.seated);
+                l.open=lerp(l.open,.778f,r.seated);
+            }
+        }
         if(r.swing>.001f&&(r.grip.overhead||side==r.grip.hand)){
             float w=r.grip.active?1.f:r.swing;
             V hold=r.grip.pivot;
             if(r.grip.overhead)hold+=r.grip.pole*(side*.218f);
             V reach=norm(hold-l.root,y);
             float extended=r.grip.active?0.f:ease(.664f,1.23f,len(hold-l.root));
+            if(!r.grip.overhead)extended*=ease(.937f,.449f,r.readyGrip);
             // Wrap around the actual diameter. The hand rolls with the
             // forearm about the bar as the hips pass beneath it.
             V hook,gripFace;
@@ -728,11 +765,11 @@ struct Posture {
                 pole=lerp(pole,radial*.66f-tangent*.281f-y*.616f,w);
             }
             hook=norm(lerp(hook,reach,extended),y);
-            V catchAt=hold+gripFace*(r.grip.radius+.027f)-hook*.071f;
+            V catchAt=hold+gripFace*r.grip.depth()-hook*.071f;
             V d=catchAt-l.root;
             l.root+=limit(d-limit(d,.614f),.115f)*w;
             l.toward(catchAt,hook,gripFace,w);
-            float open=r.grip.overhead?.081f:lerp(.213f,.512f,ease(.052f,.097f,r.grip.radius));
+            float open=r.grip.overhead?.081f:lerp(.628f,.833f,ease(.052f,.097f,r.grip.radius));
             l.open=lerp(l.open,open+(.937f-open)*extended,w);
             press=std::max(press,w);
         }
@@ -825,6 +862,11 @@ struct Posture {
     Posture(const Runner& r,Scene scene,float clock){
         y=balance=r.up;
         f=norm(reject(r.torso,y),r.forward);
+        if(r.seated>.001f){
+            V along=norm(reject(r.seat.axis,y),f);
+            float turn=Limb::yaw(along,f,y);
+            f=rotate(along,y,turn*(1.f-r.seated));
+        }
         x=norm(cross(f,y),r.right());
         float run=r.runTime,air=r.airPose;
         if(r.grounded)air*=1.f-ease(.176f,.106f,r.strike);
@@ -1221,15 +1263,26 @@ struct PoseTrack {
                 press=pad.weight*(r.reach.high?ease(.017f,.172f,t)*ease(i==(r.reach.lead>0)?.826f:.934f,.623f,t):
                        ease(1.21f,.64f,gap)*ease(-.251f,.159f,gap));
             }
-            if(i==0)press=std::max(press,r.skid);
+            if(i==0)press=std::max({press,r.skid,r.seated});
             if(r.grip.active&&(r.grip.overhead||i==(r.grip.hand>0))){
-                press=1;hook=r.grip.radius+.027f;
+                press=1;hook=r.grip.depth();
             }
             if(r.wall&&r.wallSide==(i?1:-1))press=std::max(press,.76f);
             if(r.scramble.active)press=std::max(press,r.ascent);
             turnPalm(a,last.arms[i],press,hook);
             wrist(a,press,hook);
+            if(i==0&&r.seat.active&&r.seated>.48f){
+                V n=r.seat.normal;
+                V rest=r.p-r.up*r.seat.clearance(r.up)-r.seat.axis*.354f;
+                V glove=rest+a.normal*.043f-a.along*.062f;
+                placeHand(a,lerp(a.end,glove,ease(.48f,.968f,r.seated)));
+                clearJoint(a,rest,n,.072f);
+            }
             if(hook>0&&!r.grip.overhead){
+                // Seat the width of the palm against the cylinder. Rolling
+                // past vertical would drive the thumb into the upright.
+                V outward=norm(reject(a.normal,r.grip.pole),a.normal);
+                a.aim(reject(a.along,outward),outward);
                 V end=r.grip.pivot-a.along*.071f+a.normal*hook;
                 placeHand(a,end);
             }

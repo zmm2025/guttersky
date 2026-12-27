@@ -182,9 +182,22 @@ struct Runner {
         float age=0,lock=0,angle=0,rate=0,vertical=0,length=0,hand=0,radius=.052f;
         V pivot{},along{},pole{},entry{};
         float lead=0,speed=0;
+        float depth()const{return radius+(overhead?.027f:.044f);}
     } grip;
     float swing=0,readyGrip=0;
     bool grab(Scene scene,Input input,Events& ev,float dt);
+    struct Seat {
+        V top{},from{},axis{},normal{};
+        float height=0,tall=0,duration=0,age=0,line=0,length=0,pace=0,lock=0;
+        bool active=false;
+        float clearance(V up)const{return radius/std::max(.62f,dot(normal,up))-radius+.018f;}
+        V arc(float t,V up)const{
+            V point=top+axis*line+up*clearance(up);
+            return lerp(from,point,t)+up*(height*4.f*t*(1.f-t));
+        }
+    } seat;
+    float seated=0;
+    bool rideRail(Scene scene,const Input& input,Events& ev,float dt);
     Reach reach;
     struct Scramble {
         bool active=false,used=false;
@@ -216,6 +229,8 @@ struct Runner {
         for(auto& q:reach.press)q=f.b*q;
         reach.stepOn=f.b*reach.stepOn;
         grip.pivot=f.point(grip.pivot);grip.along=f.b*grip.along;grip.pole=f.b*grip.pole;grip.entry=f.b*grip.entry;
+        seat.top=f.point(seat.top);seat.from=f.point(seat.from);
+        seat.axis=f.b*seat.axis;seat.normal=f.b*seat.normal;
         scramble.out=f.b*scramble.out;scramble.contact=f.point(scramble.contact);
         reach.from=f.point(reach.from);reach.to=f.point(reach.to);reach.hand=f.point(reach.hand);reach.dir=f.b*reach.dir;
     }
@@ -647,6 +662,8 @@ struct Runner {
         float effort=len(wish);
         V dir=norm(wish,forward);
         if(reach.left>0){doReach(scene,dt,ev,input);return;}
+        decay(seat.lock);
+        if(rideRail(scene,input,ev,dt))return;
         if(grab(scene,input,ev,dt))return;
         if(wallStep(scene,input,ev,dt,dir))return;
         bool down=input.duck||roll>0;
@@ -925,6 +942,7 @@ struct Runner {
         recoilV+=(-355*recoil-29*recoilV)*dt;recoil+=recoilV*dt;
         recoil=std::clamp(recoil,-.25f,.15f);
         float desired=h-.17f-pushOff*.128f;
+        if(seat.active)desired=lerp(desired,.829f+.016f*ease(7,12,seat.pace),seated);
         // Raising the knees to swing or vault shortens the collision shape
         // without making the head dive when the ankle clears the obstacle.
         if(grip.active&&grip.overhead)desired=std::clamp(dot(grip.pivot-p,up)-.426f,1.27f,1.674f);
@@ -952,7 +970,10 @@ struct Runner {
         // The foot stops first. The load reaches the hip as the knee
         // yields, then decays through the supporting step.
         landing=damp(landing,strike>.118f?impact:0.f,strike>.118f?30.f:12.f,dt);
-        skid=damp(skid,slide?1.f:0.f,slide?22.f:16.f,dt);
+        bool low=slide&&!seat.active;
+        skid=damp(skid,low?1.f:0.f,low?22.f:16.f,dt);
+        float target=seat.active?ease(0,seat.duration*.87f,seat.age):0;
+        seated=damp(seated,target,seat.active?36.f:15.f,dt);
         compression=damp(compression,sat((height-h)/(height-crouched)),18,dt);
         turnLean=damp(turnLean,0,10,dt);
         swing=damp(swing,grip.active?1.f:readyGrip,grip.active?68.f:readyGrip>0?39.f:18.f,dt);
@@ -965,7 +986,7 @@ struct Runner {
         twist=damp(twist,dot(v,right())*.048f+turnLean*1.8f,12,dt);
         fovSpeed=damp(fovSpeed,ease(3,19,pace)+(slide?.15f:0),6.8f,dt);
         action=reach.left>0?(reach.high?Action::Mantle:Action::Vault):
-            grip.active?Action::Swing:scramble.active?Action::Ascent:wall?Action::Wall:boost>0?Action::Updraft:roll>0?Action::Roll:
+            seat.active?Action::Slide:grip.active?Action::Swing:scramble.active?Action::Ascent:wall?Action::Wall:boost>0?Action::Updraft:roll>0?Action::Roll:
             grounded?(slide?Action::Slide:h<1.4f?Action::Duck:pace<.65f?Action::Idle:input.walk?Action::Walk:Action::Run):
             floating?Action::Float:dot(v,up)>0?Action::Jump:Action::Fall;
     }
@@ -1027,4 +1048,5 @@ struct Runner {
 } // namespace gs
 
 #include "grips.hpp"
+#include "banister.hpp"
 #include "contacts.hpp"
