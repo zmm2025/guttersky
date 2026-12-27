@@ -115,7 +115,6 @@ struct Chandlers:Drydock {
                     if(i>0)truss(a,V{a.x,high,q(float(i+(i<10?2:-2))/n).z},.121f,.116f,F::CastIron);
                 }
             }
-            V end=deck(k<0?.05f:.95f);
             if(main){
                 V a=deck(k<0?0:1),c=a+Z*(k*14.315f);
                 b.clad(c-Y*1.441f,{wide-.772f,1.423f,1.496f},F::CastIron);
@@ -124,7 +123,12 @@ struct Chandlers:Drydock {
                     b.prop(Monument::Registry,a+Y*3.384f+Z*.189f*k,Basis::along(k*Z),.864f,{0,3});
                 }
             }else{
-                post(end-Y*3.607f,.971f,high+.992f,F::Fired);
+                // The masonry feet sit under the two arch ribs. Leave
+                // a straight opening between them at each end.
+                for(float t:{.048f,.952f}){
+                    V end=deck(t)+X*(k*(wide*.5f-.137f));
+                    post(end-Y*3.607f,.819f,high+.992f,F::Fired);
+                }
                 rail(q(.126f)-Y*(rise*.392f),q(.874f)-Y*(rise*.392f),.446f);
             }
         }

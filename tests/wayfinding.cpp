@@ -174,8 +174,11 @@ bool chandlery(){
     };
     // The incline, upper landing and sail must join at running speed.
     Anchor canvas={{4,0,3},{-.514f,9.867f,0},Z};
+    Anchor stern={{2,0,2},{13.47f,-7.202f,-3.458f},Z};
     return trip(street,canvas,"Dye house to the middle of the sail",188.f)&&
            trip(canvas,street,"Back to the wharf",188.f)&&
+           trip(street,stern,"Up to the stern",203.f)&&
+           trip(stern,street,"Back through the gangway gate",215.f)&&
            trip(street,dock,"Through customs to the ferry")&&
            trip(dock,street,"From the dock to the canal")&&
            trip(furnace,street,"Along the folded substation apron")&&
@@ -198,6 +201,16 @@ bool wallMark(){
     // turn into the same suggested approach.
     V high=a.at+Y*150.f;
     return !Plot(map).find(a.at,Pin{high,Y,a.cell,true,high},256).arrived;
+}
+bool replaced(){
+    Game g;g.restart(homeSeed);
+    SurveyRun run;
+    run.used=run.cursor=81;run.done=true;
+    Path p;
+    p.steps={{g.r.p,Y},{g.r.p-Z*3,Y},{g.r.p-Z*6,Y}};
+    p.generation=2;
+    run.input(g,p);
+    return run.cursor==0&&run.used<0&&!run.done;
 }
 bool schedule(){
     Game g;
@@ -229,6 +242,7 @@ int main(){
     check(schedule(),"Board, wait and step out follow the car's clock");
     check(signalTiming(),"The rail crossing follows the timetable, including a train at rest");
     check(chandlery(),"Both directions at the cloth roof, dock and canal");
+    check(replaced(),"A shorter replacement route starts at the current feet");
     check(wallMark(),"Offer a nearby approach only for a wall hit");
     check(neighborhoods(),"Run into and out of four trades from every side");
     Atlas atlas(Request{});

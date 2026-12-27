@@ -6,10 +6,16 @@ namespace gs {
 // exactly the same controls and generated line as the player.
 struct SurveyRun {
     int cursor=0,used=-1;
+    u64 generation=0;
     bool done=false;
     Input input(const Game& g,const routes::Path& p,float lead=2.f){
         using routes::Move;
         auto& walk=p.steps;
+        // Replanning starts the new line at the current feet. The old
+        // landing index can be beyond the end of its replacement.
+        if(generation!=p.generation||cursor>=int(walk.size())){
+            cursor=0;used=-1;done=false;generation=p.generation;
+        }
         if(walk.size()<2||done)return {};
         const auto& r=g.r;
         auto f=Fold::frame(p.origin,g.city.origin);

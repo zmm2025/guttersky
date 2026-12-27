@@ -99,11 +99,21 @@ struct Plot {
                 break;
             }
             if(v[k].move==Move::Walk||v[k].move==Move::Lift)continue;
+            // A hand plant takes some of the approach speed. A long
+            // gap just beyond a low rail is easier as a running jump
+            // through the gate beside it.
+            if(v[k].move==Move::Vault&&len2(v[k].p-v[k].edge)>sq(3.64f)){
+                blind=true;break;
+            }
             if(int(k)-previousJump<4){blind=true;break;}
             previousJump=int(k);
             float in=k>=2?dot(tangent(k),tangent(k-1)):1.f;
             float out=k+1<v.size()?dot(tangent(k),tangent(k+1)):1.f;
-            if(in<.29f||out<.27f||(in<.77f&&out<.77f)){
+            // Two searches can meet right at the landing. A short step
+            // at the join must not hide a reversal onto the next stair.
+            bool returns=k+2<v.size()&&len2(v[k+1].p-v[k].p)<sq(1.24f)&&
+                         dot(tangent(k),tangent(k+2))<.23f;
+            if(in<.29f||out<.27f||(in<.77f&&out<.77f)||returns){
                 blind=true;break;
             }
         }
