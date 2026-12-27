@@ -146,7 +146,8 @@ struct Skeleton {
             float tip=asinf(std::clamp(-dot(l.along,sole.normal),0.f,.77f));
             float load=sole.surface==Support::Floor?sole.weight*tip:0.f;
             foot(start(i),l,p.pelvis,belt.x,load);
-            sleeve(start(i),p.arms[i],p.pelvis,ribs,i?1.f:-1.f,r.grip.active);
+            sleeve(start(i),p.arms[i],p.pelvis,ribs,i?1.f:-1.f,
+                   r.grip.active&&(r.grip.overhead||i==(r.grip.hand>0)));
         }
     }
 };

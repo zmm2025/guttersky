@@ -160,6 +160,30 @@ struct WallPass {
     }
 };
 
+
+// Jump beside one of the paired work lights on the Salt Cut landing.
+// Lead the exit with the head, then let go before the bay edge.
+struct CornerRun {
+    static constexpr V lamp={-2.875f,-5.6f,7.86f};
+    static Anchor start(){
+        return {stops[4].cell,lamp-X*.689f+Z*16.88f+Y*.012f,-Z,Y};
+    }
+    bool jumped=false,caught=false;
+    Input input(Game& g){
+        auto& r=g.r;
+        float z=r.p.z-lamp.z;
+        if(r.grip.active)caught=true;
+        bool out=caught&&!r.grip.active;
+        float corner=out?1.f:(caught?.961f+.067f*ease(.0f,.12f,r.grip.age):.961f*ease(6.63f,-.951f,z));
+        float a=.5f*pi*corner;
+        V aim={sinf(a),-.112f-.193f*sinf(pi*corner),-cosf(a)};
+        auto in=steer(r,out?X:-Z,aim,out?ease(9.377f,5.311f,r.p.x-lamp.x):caught?0.f:1.f);
+        if(!jumped&&z<5.17f){in.jump=true;jumped=true;}
+        in.jumpDown=jumped&&!out;
+        return in;
+    }
+};
+
 struct RoofRun {
     bool jumped=false;
     static V approach(bool plant){return norm(plant?X+Z*.143f:-X-Z*.435f);}

@@ -214,6 +214,79 @@ int carrier(){
 
 // The same pair of shoes has to touch the pitched frame, a moving tray,
 // the switchback, the other wall and finally a second tray on its way up.
+// Run at the upright and spot an exit in the air. Changing the head
+// angle must not hand the post to the other arm. Starting the same jump
+// farther out or at a walk must still leave a loaded hand on the post.
+int pivots(){
+    int turns=0,samples=0,failed=0;
+    float worst=0,drift=0;
+    for(int side:{-1,1})for(float gap:{.522f,.619f,.713f,.811f})
+    for(float angle:{0.f,.614f,1.054f,1.571f,2.21f})for(bool walk:{true,false})
+    for(bool early:{false,true}){
+        std::vector<Solid> street{{{0,-1,0},{40,2,80}},
+            {{side*gap,2.68f,0},{.145f,5.36f,.145f},Basis{},Kind::Lamp,Overlook}};
+        Runner r;Events ev;PoseTrack body;
+        r.p={0,.004f,8.32f};r.v=-Z*(walk?7.3f:11.9f);
+        int held=0;
+        float yaw=0;
+        bool took=false,left=false;
+        V pivot{};
+        for(int i=0;i<222;i++){
+            bool active=r.grip.active;
+            if(r.p.z<3.35f)yaw=std::min(angle,yaw+.084f);
+            Input in{};
+            in.lookX=side*yaw-atan2f(r.forward.x,-r.forward.z);
+            in.jump=!took&&r.p.z<4.8f;
+            took|=in.jump;
+            in.jumpDown=took&&(!early||held<9);
+            if(!took){in.advance=1;in.walk=walk;}
+            r.tick(street,{},in,ev);
+            body.advance(r,street,i*tick);
+            if(r.grip.active){
+                if(held==0)pivot=r.grip.pivot;
+                if(r.grip.hand!=side||r.grip.overhead||len(r.grip.pivot-pivot)>.001f)failed++;
+                const auto& arm=body.now.arms[side>0];
+                V q=arm.end+arm.along*.071f-arm.normal*(r.grip.radius+.027f);
+                drift=std::max(drift,len(q-pivot));
+                float flex=acosf(std::clamp(dot(norm(arm.end-arm.joint),arm.along),-1.f,1.f));
+                worst=std::max(worst,flex/rad);
+                held++;samples++;
+            }else if(active){
+                float exit=atan2f(side*r.v.x,-r.v.z);
+                float goal=angle>0?angle:.5f*pi;
+                float minimum=walk?4.5f:goal<.8f?7.1f:8.4f;
+                if(!early&&(fabsf(exit-goal)>.224f||r.speed()<minimum||r.speed()>(walk?7.3f:11.9f)))failed++;
+                if(early&&(held!=9||exit>1.01f))failed++;
+                left=true;break;
+            }
+        }
+        if(!left)failed++;
+        turns++;
+    }
+    printf("Post turns %d, %d grip samples, %.4f m drift, %.1f degree wrist, %d missed exits\n",
+           turns,samples,drift,worst,failed);
+    return failed||drift>.006f||worst>77.f;
+}
+
+int corner(){
+    Game g;CornerRun run;Check c;
+    g.restart(homeSeed,run.start());
+    int reach=0,catchTicks=0;
+    float angle=0;
+    for(int i=0;i<385;i++){
+        auto& r=g.r;
+        bool was=r.grip.active;
+        g.step(run.input(g));g.events.sounds.clear();
+        c.sample(r,g.city.near);
+        if(!run.caught&&r.readyGrip>.19f)reach++;
+        if(r.grip.active&&!r.grip.overhead)catchTicks++;
+        if(was&&!r.grip.active)angle=atan2f(r.v.x,-r.v.z)/rad;
+    }
+    if(reach<12||catchTicks<22||angle<82.f||angle>105.f||!g.r.grounded||
+       g.r.p.x<5.5f||fabsf(g.r.p.z-CornerRun::lamp.z) >1.6f)c.errors++;
+    return c.result("Salt Cut");
+}
+
 int printRun(){
     Game g;g.restart(homeSeed);SilkRun route;
     g.haulTime=SilkRun::begin;
@@ -337,7 +410,7 @@ int movingLip(){
 }
 }
 int main(){
-    int failed=pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
+    int failed=pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
         failed+=inclined(s,angle,Basis{}.turn(Y,s*.3f).turn(X,1.237f*s));

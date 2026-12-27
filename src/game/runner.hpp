@@ -180,7 +180,8 @@ struct Runner {
     struct Grip {
         bool active=false,overhead=false;
         float age=0,lock=0,angle=0,rate=0,vertical=0,length=0,hand=0,radius=.052f;
-        V pivot{},along{},pole{};
+        V pivot{},along{},pole{},entry{};
+        float lead=0,speed=0;
     } grip;
     float swing=0,readyGrip=0;
     bool grab(Scene scene,Input input,Events& ev,float dt);
@@ -214,7 +215,7 @@ struct Runner {
         for(auto& q:reach.foothold)q=f.b*q;
         for(auto& q:reach.press)q=f.b*q;
         reach.stepOn=f.b*reach.stepOn;
-        grip.pivot=f.point(grip.pivot);grip.along=f.b*grip.along;grip.pole=f.b*grip.pole;
+        grip.pivot=f.point(grip.pivot);grip.along=f.b*grip.along;grip.pole=f.b*grip.pole;grip.entry=f.b*grip.entry;
         scramble.out=f.b*scramble.out;scramble.contact=f.point(scramble.contact);
         reach.from=f.point(reach.from);reach.to=f.point(reach.to);reach.hand=f.point(reach.hand);reach.dir=f.b*reach.dir;
     }

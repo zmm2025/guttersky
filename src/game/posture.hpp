@@ -261,7 +261,16 @@ struct Posture {
                 if(!r.grip.active)seat=pelvis+limit(seat-pelvis,.175f);
                 pelvis=lerp(pelvis,seat,k);
                 spine=lerp(spine,-radial,k);
-            }else spine=lerp(spine,y+norm(to,y)*.65f,r.swing);
+            }else{
+                V inner=norm(reject(to,y),x*r.grip.hand);
+                float wind=ease(.03f,.184f,r.grip.age);
+                float pull=ease(1.41f,.71f,len(to));
+                // The hips take the outside line. The near shoulder
+                // reaches ahead of the chest and carries the turn.
+                pelvis-=inner*(.093f*wind*r.swing);
+                spine=lerp(spine,y+inner*(.41f-.16f*pull)+f*.062f,r.swing);
+                twist-=r.swing*r.grip.hand*(.264f-.351f*wind);
+            }
         }
         spine=norm(spine,y);
         chest=pelvis+spine*(.488f+breath-.03f*crouch);
@@ -463,6 +472,13 @@ struct Posture {
             float scissor=lerp(.312f*lead-.17f,.547f+.194f*lead,extend);
             V tuck=l.root+x*side*.066f+sweep*scissor-y*level;
             float pitch=lerp(-.855f+.497f*lead,-.081f+.125f*lead,extend);
+            if(!r.grip.overhead){
+                V away=norm(reject(r.p-r.grip.pivot,y),x*-r.grip.hand);
+                float trail=side*r.grip.hand;
+                float load=ease(.0f,.182f,r.grip.age);
+                tuck=l.root+away*(.245f*load)+x*(side*.045f)+f*(.296f*trail-.228f*load)-y*(.537f+.163f*trail);
+                legPole+=away*(.857f*load);
+            }
             l.toward(tuck,rotate(sweep,x,pitch),rotate(y,x,pitch),r.swing);
         }
         auto& pad=r.soles[i];
@@ -703,15 +719,21 @@ struct Posture {
                 hook=rotate(r.grip.along,r.grip.pole,angle);
                 gripFace=rotate(y,r.grip.pole,angle);
             }else{
-                gripFace=norm(reject(-reach,y),x*-side);
-                hook=norm(cross(y,gripFace)*side,f);
+                // Hook the far shoulder of the upright and wind the
+                // forearm around it as the hips travel past the hand.
+                V radial=norm(reject(l.root-hold,y),x*-side);
+                V tangent=cross(r.grip.pole,radial);
+                gripFace=norm(lerp(radial,tangent,.63f));
+                hook=norm(cross(r.grip.pole,gripFace),f);
+                pole=lerp(pole,radial*.66f-tangent*.281f-y*.616f,w);
             }
             hook=norm(lerp(hook,reach,extended),y);
             V catchAt=hold+gripFace*(r.grip.radius+.027f)-hook*.071f;
             V d=catchAt-l.root;
             l.root+=limit(d-limit(d,.614f),.115f)*w;
             l.toward(catchAt,hook,gripFace,w);
-            l.open=lerp(l.open,.081f+.856f*extended,w);
+            float open=r.grip.overhead?.081f:lerp(.213f,.512f,ease(.052f,.097f,r.grip.radius));
+            l.open=lerp(l.open,open+(.937f-open)*extended,w);
             press=std::max(press,w);
         }
         // A free hand also has to clear the actual wall while skimming a
@@ -982,7 +1004,7 @@ struct PoseTrack {
         V w=norm(a.end-a.joint,a.along);
         V center=a.end+a.along*(hook>0?.071f:.061f)-a.normal*(hook>0?hook:Posture::palm);
         float spread=lerp(.31f,.471f,press);
-        float bend=lerp(.551f,1.396f,press);
+        float bend=lerp(.551f,hook>.084f?1.14f:1.396f,press);
         float lateral=dot(w,cross(a.along,a.normal));
         float pitch=atan2f(dot(w,a.normal),dot(w,a.along));
         if(fabsf(lateral)<sinf(spread)&&fabsf(pitch)<bend)return;
@@ -1037,7 +1059,7 @@ struct PoseTrack {
                 auto& pad=r.palms[i];
                 float grip=pad.fixed?pad.weight:0.f;
                 if(pad.surface==Support::Ledge)grip*=ease(.13f,.31f,r.reach.phase())*ease(.85f,.68f,r.reach.phase());
-                if(r.grip.active)grip=1;
+                if(r.grip.active&&(r.grip.overhead||i==(r.grip.hand>0)))grip=1;
                 auto& foot=r.soles[i];
                 settle(now.arms[i],last.arms[i],false,grip);
                 float load=foot.fixed?foot.weight:0.f;
@@ -1207,6 +1229,10 @@ struct PoseTrack {
             if(r.scramble.active)press=std::max(press,r.ascent);
             turnPalm(a,last.arms[i],press,hook);
             wrist(a,press,hook);
+            if(hook>0&&!r.grip.overhead){
+                V end=r.grip.pivot-a.along*.071f+a.normal*hook;
+                placeHand(a,end);
+            }
             if(pad.fixed&&pad.surface==Support::Climb&&pad.weight>.81f){
                 // Keep the palm heel on the measured face while the
                 // wrist rolls open and the shoulder settles.

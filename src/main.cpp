@@ -177,6 +177,7 @@ struct App {
     V track{};
     DeliveryRun delivery;
     RoofRun roof;
+    CornerRun corner;
     GardenRun gardens;
     ArcadeRun hall;
     Cell market{};
@@ -298,6 +299,10 @@ struct App {
             if(cap.take=="swift"){
                 game.haulTime=SilkRun::begin;
                 game.depart(10);pose=previous=game.r;
+            }
+            if(cap.take=="corner"){
+                game.restart(game.city.seed,CornerRun::start());
+                pose=previous=game.r;
             }
             if(cap.take=="wallpass"){
                 game.restart(game.city.seed,WallPass::start());
@@ -556,6 +561,7 @@ struct App {
                         in.lookY=(game.r.pitch-(.31f+.235f*sinf(float(game.time)*.278f)))*.027f;
                     }
                     else if(cap.take=="crossarm"||cap.take=="wallstep")in=roof.input(game,cap.take=="crossarm");
+                    else if(cap.take=="corner")in=corner.input(game);
                     else if(cap.take=="wallpass")in=WallPass{}.input(game);
                     else if(cap.take=="siphon")in=cable.input(game);
                     else if(cap.take=="swift")in=silk.input(game);
