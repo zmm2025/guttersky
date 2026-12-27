@@ -17,6 +17,27 @@ struct SurveyRun {
         auto up=f.b*r.up;
         int m=int(walk.size())-1;
         float best=1.e8f;
+        if(p.transfer>0&&cursor<p.transfer){
+            if(auto line=routes::crossing(g,p)){
+                V goal=line.aboard&&line.ready?line.island:
+                    line.aboard||line.ready?line.deck:line.island+X*line.lane*1.724f;
+                V d=reject(goal-r.p,r.up);
+                V forward=norm(reject(line.island-r.p,r.up),r.forward);
+                if(!line.aboard||!line.ready){
+                    float gap=len(d);
+                    float brake=len2(r.v)*.012f;
+                    float drive=ease(.228f,2.985f,gap-brake*.65f);
+                    if(line.aboard){
+                        auto t=Siphon::trip(g.haulTime,line.lane);
+                        auto car=Siphon::pose(g.city.origin,t.distance,t.lane);
+                        forward=car.b*V{0,-.018f,-p.steps[p.transfer].width};
+                        if(gap<1.84f||!t.stopped())drive=0;
+                    }else forward=norm(line.deck-r.p)-r.up*.224f;
+                    return steer(r,d,forward,drive);
+                }
+                return steer(r,d,forward-r.up*.216f);
+            }
+        }
         int active=cursor;
         for(int k=cursor;k<=std::min(cursor+7,m);k++){
             float gap=len2(walk[k].p-pos);
@@ -31,6 +52,7 @@ struct SurveyRun {
             V dir=norm(walk[k+1].p-t);
             d+=dot(pos-t,dir);
             while(k<m){
+                if(walk[k+1].move==Move::Ride)return t;
                 V delta=walk[k+1].p-t;
                 if(d<len(delta))return t+norm(delta)*d;
                 d-=len(delta);
@@ -57,6 +79,7 @@ struct SurveyRun {
         }
         for(int k=cursor+1;k<=std::min(m,cursor+4);k++){
             auto& s=walk[k];if(s.move==Move::Walk)continue;
+            if(s.move==Move::Ride)break;
             float remaining=len(reject(walk[k-1].p-pos,up));
             if(remaining<.818f&&k!=used&&r.grounded){
                 in.jump=s.move!=Move::Drop||len(reject(walk[k-1].p-s.p,up))>5.61f;

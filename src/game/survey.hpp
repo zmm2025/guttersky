@@ -16,6 +16,8 @@ struct Request {
     V from{},eye{},aim{};
     Pin pin{};
     u64 generation=0;
+    double clock=-1;
+    u32 aboard=0;
 };
 enum class Move:u8 { Walk,Jump,Vault,Mantle,Drop,Lift,Wind,Ride };
 struct Step {
@@ -32,7 +34,48 @@ struct Path {
     u64 generation=0;
     bool arrived=false;
     float length=0;
+    int transfer=-1;
 };
+// Link a route to a berth, never to the car that happened to be there
+// when the mark was placed. The other car may be at the platform by now.
+struct Boarding {
+    V island{},deck{};
+    float seconds=0,remaining=0;
+    bool aboard=false,ready=false;
+    int lane=0;
+    explicit operator bool()const{return lane!=0;}
+};
+inline Boarding crossing(const Game& g,const Path& path){
+    if(path.transfer<=0||!path.arrived)return {};
+    const auto& step=path.steps[path.transfer];
+    auto f=Fold::frame(g.city.origin,path.origin);
+    V from=f.point(step.edge),to=f.point(step.p);
+    int end=step.width>0?1:-1;
+    bool aboard=Siphon::car(g.r.carrier);
+    if(aboard){
+        int lane=Siphon::bank(g.r.carrier);
+        auto t=Siphon::trip(g.haulTime,lane);
+        bool there=t.from!=end&&t.stopped();
+        float arrival=t.from==end?float(Siphon::period-t.age):0;
+        auto car=Siphon::pose(g.city.origin,t.distance,lane);
+        float left=end==1?Siphon::spanLength-t.distance:t.distance;
+        if(!there&&t.from!=end){
+            // The rider pinned the near shore after departure, or missed
+            // the exit. Stay on this car through its turnaround.
+            arrival=float(2.*Siphon::period-t.age);
+            left=2.f*Siphon::spanLength-left;
+        }
+        return {to,car.p,arrival,left,true,there,lane};
+    }
+    if(len2(g.r.p-from)>sq(11.32f)||fabsf(g.r.p.x-from.x)>8.58f)return {};
+    auto t=Siphon::next(g.haulTime,end);
+    bool closing=t.stopped()&&t.remaining()<.81;
+    if(closing)t=Siphon::trip(g.haulTime,-t.lane);
+    bool ready=t.stopped()&&!closing;
+    V berth=from+X*(t.lane*Siphon::gauge);
+    float eta=ready?0.f:float(Siphon::period-t.age);
+    return {from,berth,eta,Siphon::spanLength,false,ready,t.lane};
+}
 // The route is fixed to masonry. The crossing signal instead reads
 // the live timetable so it remains right after a pause or a detour.
 struct CrossingSignal {
@@ -154,6 +197,8 @@ struct Page {
 
 struct Atlas {
     static constexpr float sight=1770.f;
+    double clock;
+    u32 aboard;
     Cell origin;
     u64 seed;
     const std::atomic<u64>* serial=nullptr;
@@ -164,7 +209,7 @@ struct Atlas {
     std::unordered_map<Cell,Group,Hasher> groups;
     using Bin=std::vector<const Solid*>;
     std::unordered_map<Cell,Bin,Hasher> bins;
-    explicit Atlas(const Request& r,const std::atomic<u64>* s=nullptr):origin(r.origin),seed(r.seed),serial(s),generation(r.generation){}
+    explicit Atlas(const Request& r,const std::atomic<u64>* s=nullptr):clock(r.clock),aboard(r.aboard),origin(r.origin),seed(r.seed),serial(s),generation(r.generation){}
     static Cell tile(V p,float size){
         return {i64(floorf(p.x/size)),i64(floorf(p.y/size)),i64(floorf(p.z/size))};
     }
@@ -251,6 +296,20 @@ struct Atlas {
             float before=hit.t;
             page(a.id).shoot(p,dir,hit);
             if(hit.t<before)owner=a.id;
+        }
+        if(clock>=0){
+            Pin ferry{};
+            Siphon::traffic(origin,p,clock,clock,hit.t,[&](const Siphon::Coach& coach){
+                auto hull=coach.hull();
+                if(auto on=ray(p,dir,hit.t,{&hull,1})){
+                    hit.t=on.t;
+                    Cell next=coach.trip.from>0?Siphon::tail:Siphon::head;
+                    auto f=Fold::frame(origin,next);
+                    V point=f.point(Siphon::island(-coach.trip.from));
+                    ferry={point,f.b.y,next,true,on.point};
+                }
+            });
+            if(ferry.valid)return ferry;
         }
         if(!hit)return {};
         V up=vertical(hit.point);

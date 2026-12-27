@@ -13,6 +13,7 @@
 #include "lantern.hpp"
 #include "kitecourt.hpp"
 #include "quarters.hpp"
+#include "cableworks.hpp"
 namespace gs {
 
 enum class Place {Street, Habitats, Purifier, Substation, Causeway, Switchworks, Kilns};
@@ -599,7 +600,7 @@ struct Fabric : Borough {
     }
 
     bool neighborhood()const{
-        if(land.empty||home||yard(ch.id,seed)||wharf||ch.id==CX||ch.id==CX-CZ)return false;
+        if(land.empty||Siphon::terminal(ch.id-CX)||home||yard(ch.id,seed)||wharf||ch.id==CX||ch.id==CX-CZ)return false;
         if(land.place==Place::Street)return true;
         return land.place==Place::Habitats&&!stackService(ch.id,land)&&
             (ch.key%5<3||ch.id==Cell{2,0,-4});
@@ -608,6 +609,20 @@ struct Fabric : Borough {
     void undercity();
     void bank();
     Chunk make(bool connect=true){
+        if(Siphon::crossing(ch.id)){
+            Ropeway{{*this}}.make();
+            CableWorks shops{*this};
+            if(ch.id==Siphon::head){shops.salt();shops.crossing();}
+            if(ch.id==Siphon::tail)shops.springs();
+            return std::move(ch);
+        }
+        bool ferry=Siphon::terminal(ch.id-CX);
+        if(ferry&&!Concourse::plan(ch.id,seed)){
+            serviceStreet(true);
+            Ropeway{{*this}}.approach();
+            CableWorks{*this}.scaleHouse();
+            return std::move(ch);
+        }
         if(land.empty){serviceStreet();return std::move(ch);}
         bool settled=false;
         auto seam=SaltCut::measure(ch.id,seed);
@@ -623,7 +638,7 @@ struct Fabric : Borough {
             Cell other=ch.id+Cell{concourse.bank,0,0};
             bool through=Fabric(other,seed).neighborhood();
             for(int k:{-1,1}){
-                bool lane=through&&(!concourse.bay||k==concourse.sign);
+                bool lane=(through&&(!concourse.bay||k==concourse.sign))||(ferry&&k==1);
                 if(lane)market.deliveryLane(float(k),true);
                 if(!market.goes(k)&&Fabric(ch.id+Cell{0,0,k},seed).neighborhood())market.curb(k,lane);
             }

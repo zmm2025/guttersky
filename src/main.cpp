@@ -184,6 +184,7 @@ struct App {
     LighterRun lantern;
     GlassRun glass;
     SilkRun silk;
+    CableRun cable;
     SpillRun spill;
     StopRun stop;
     City prospect;
@@ -282,6 +283,10 @@ struct App {
                     routes::Pin{target,map.vertical(target),{},true,target};
                 guide.path=routes::Plot(map).find(req.from,goal);
             }
+            if(cap.take=="siphon"){
+                game.haulTime=CableRun::begin;
+                game.depart(15);pose=previous=game.r;
+            }
             if(cap.take=="swift"){
                 game.haulTime=SilkRun::begin;
                 game.depart(10);pose=previous=game.r;
@@ -368,6 +373,7 @@ struct App {
             if(cap.photo)compose(cap);
             time=cap.elapsed;
             if(cap.take=="noria")game.haulTime=24.197;
+            else if(cap.take=="siphon")game.haulTime=CableRun::begin;
             else if(cap.take=="swift")game.haulTime=SilkRun::begin;
             else if(cap.take=="lamplighter"||cap.take=="glass")game.haulTime=LighterRun::depart;
             else if(cap.take!="delivery"&&cap.take!="commute"&&cap.take!="hoist"&&cap.take!="intake")game.haulTime=time;
@@ -543,6 +549,7 @@ struct App {
                     }
                     else if(cap.take=="crossarm"||cap.take=="wallstep")in=roof.input(game,cap.take=="crossarm");
                     else if(cap.take=="wallpass")in=WallPass{}.input(game);
+                    else if(cap.take=="siphon")in=cable.input(game);
                     else if(cap.take=="swift")in=silk.input(game);
                     else if(cap.take=="exchange"||cap.take=="rainwell")in=hall.input(game,cap.take=="rainwell");
                     else if(cap.take=="draft")in=mill.air(game);

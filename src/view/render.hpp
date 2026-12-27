@@ -62,17 +62,22 @@ struct Frame {
 };
 struct Program {
     Shader program{};
-    int shift=-1,rotation=-1;
+    int shift=-1,rotation=-1,basin=-1;
+    bool low=false;
     void load(Bundle &files,std::string name,bool fragment=false){
         std::string vs=fragment?"":files.text(name+".vert"),fs=files.text(name+".frag");
         program=LoadShaderFromMemory(fragment?nullptr:vs.c_str(),fs.c_str());
         if(!program.id||program.id==rlGetShaderIdDefault()){
             std::fprintf(stderr,"Could not compile %s\n",name.c_str());std::exit(3);
         }
-        if(!fragment){shift=GetShaderLocation(program,"shift");rotation=GetShaderLocation(program,"axis[0]");}
+        if(!fragment){shift=GetShaderLocation(program,"shift");rotation=GetShaderLocation(program,"axis[0]");basin=GetShaderLocation(program,"lowBank");}
     }
     void begin(){rlEnableShader(program.id);}
-    void at(V v,Basis b={}){
+    void at(V v,Basis b={},bool valley=false){
+        if(basin>=0&&low!=valley){
+            float active=valley?1.f:0.f;
+            rlSetUniform(basin,&active,RL_SHADER_UNIFORM_FLOAT,1);low=valley;
+        }
         rlSetUniform(shift,&v,RL_SHADER_UNIFORM_VEC3,1);
         rlSetUniform(rotation,&b.x,RL_SHADER_UNIFORM_VEC3,3);
     }
@@ -107,7 +112,7 @@ struct Tile {
         return true;
     }
 };
-struct Visible {Tile* tile;Frame3 pose;bool camera;bool cast;float nearZ,farZ;};
+struct Visible {Tile* tile;Frame3 pose;bool camera;bool cast;float nearZ,farZ;bool valley;};
 struct Stream {
     struct Need {Cell id;Frame3 pose;float depth;int lod;bool visible,shadow;};
     // Declared first so the pages outlive every mesh that uses them.
@@ -296,7 +301,7 @@ struct Stream {
                         fans.emplace_back(rotor,n.pose);
                 float z=dot(n.pose.point(tile.center)-cam.p,cam.dir);
                 float half=dot(abs3(n.pose.b.local(cam.dir)),tile.half);
-                draws.push_back({&tile,n.pose,inside,n.shadow,z-half-.02f,z+half+.02f});
+                draws.push_back({&tile,n.pose,inside,n.shadow,z-half-.02f,z+half+.02f,n.id.y==0});
             }
             if(inside)vertices+=tile.mesh.vertices();
         }
@@ -317,7 +322,7 @@ struct Stream {
     }
     void draw(Program& prog,bool shadow=false,float begin=0,float end=1660) const{
         for(auto &d:draws)if(shadow?d.cast:d.camera&&d.farZ>begin&&d.nearZ<end){
-            prog.at(d.pose.p,d.pose.b);d.tile->mesh.draw();
+            prog.at(d.pose.p,d.pose.b,d.valley);d.tile->mesh.draw();
         }
     }
 };
@@ -505,6 +510,14 @@ struct Renderer {
                 place(pose,[&]{LighterArt(dynamic,guard,travel,i,distance/detail).bake();});
             });
         });
+        Siphon::traffic(city.origin,camera.p,travel,travel,range,[&](const Siphon::Coach& car){
+            place(car.frame,[&]{TransitArt{dynamic}.cableCar(car,len(camera.p-car.frame.p)/detail);});
+        });
+        for(int k:{-1,1}){
+            auto f=Fold::frame(city.origin,k>0?Siphon::head:Siphon::tail);
+            float d=len(camera.p-f.p);
+            if(d<231.f)place(f,[&]{TransitArt{dynamic}.departures(k,travel,d);});
+        }
         Tramway::traffic(city.origin,camera.p,travel,travel,city.seed,375.f,[&](const Tramway::Car &car){
             place(car.frame,[&]{
                 TransitArt{dynamic}.coach(car,len(camera.p-car.frame.p)/detail);

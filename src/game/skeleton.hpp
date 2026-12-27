@@ -64,6 +64,8 @@ struct Skeleton {
                 if(thumb){
                     float tuck=lerp(curl,.282f+.514f*curl,relaxed);
                     b=b.turn(palm.x,-oppose[j]*tuck);
+                    // A flat brace opens the thumb beside the palm.
+                    if(!j&&!hold)b=b.turn(palm.z,side*.241f*ease(.91f,1.f,open));
                     b=b.turn(palm.y,(j==0?.26f:-.222f)*side*tuck);
                 }else{
                     float splay=(1.48f-digit)*(.052f*(open-.52f)-.089f*relaxed);

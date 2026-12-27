@@ -5,7 +5,14 @@ namespace gs {
 // step. A passage behind its cheek wall serves the upper laundry room.
 inline void Borough::airway(){
     constexpr float lid=4.32f,clear=3.934f;
-    clad({-10.3f,0,-.84f},{5.8f,clear,5.18f},Finish::Stucco);
+    // Sink the faceplate into the wall. Its slats and lettering sit on
+    // the same plane that takes the heel and hand, below the coping.
+    constexpr float recess=.118f;
+    clad({-10.3f-recess*.5f,0,-.84f},{5.8f-recess,clear,5.18f},Finish::Stucco);
+    ch.fittings.emplace_back(V{-7.4f-recess*.5f,clear*.5f,-.84f},
+                             V{recess,clear,5.18f},Basis{},Kind::Wall);
+    for(float side:{-1.f,1.f})
+        clad({-7.457f,0,-.84f+side*2.498f},{.114f,clear,.184f},Finish::Glazed);
     clad({-10.3f,clear,1.87f},{5.8f,lid-clear,10.6f},Finish::Glazed);
     clad({-10.3f,0,7.051f},{5.8f,clear,.238f},Finish::Tile);
     clad({-7.628f,0,5.55f},{.375f,clear,.323f},Finish::Indigo);
@@ -19,7 +26,7 @@ inline void Borough::airway(){
     clad({-19.974f,3.073f,2.994f},{3.108f,.377f,1.168f},Finish::Stucco);
     steps({-22.979f,3.45f,3.578f},{-22.979f,3.9675f,2.41f},2.9f,3);
     if(broad())return;
-    prop(Monument::Aperture,{-7.396f,0,-.84f},Basis::along(X),clear,{5.18f,0,0});
+    prop(Monument::Aperture,{-7.396f-recess,0,-.84f},Basis::along(X),clear,{5.18f,0,0});
     railing(foot+Z*1.536f,top+Z*1.536f,.896f);
     railing(foot-Z*1.536f,top-Z*1.536f,.896f);
     for(float x:{-23.75f,-19.1f}){

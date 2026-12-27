@@ -82,7 +82,7 @@ struct Guide {
     }
     void mark(const Game& game,V eye,V aim){
         clear();busy=armed=true;attempt=game.r.p;
-        worker.post({game.city.origin,game.city.seed,game.r.p,eye,norm(aim)});
+        worker.post({game.city.origin,game.city.seed,game.r.p,eye,norm(aim),{},0,game.haulTime,game.r.carrier});
     }
     void destination(const Game& game,Anchor door){
         clear();
@@ -97,7 +97,7 @@ struct Guide {
         }
         busy=true;
         attempt=game.r.p;
-        worker.post({path.origin,game.city.seed,game.r.p,{},{},path.pin});
+        worker.post({path.origin,game.city.seed,game.r.p,{},{},path.pin,0,game.haulTime,game.r.carrier});
     }
     void button(bool down,float dt){
         if(!down)armed=false;
@@ -109,11 +109,16 @@ struct Guide {
     struct Arrival {
         V door{},deck{};
         float seconds=0;
-        bool aboard=false,ready=false,leaving=false;
+        bool aboard=false,ready=false,leaving=false,cable=false;
         explicit operator bool()const{return aboard||ready||seconds>0;}
     };
     Arrival lift(const Game& g)const{
         auto to=local(g);
+        if(auto line=crossing(g,path)){
+            V wait=line.island+X*(line.lane*2.192f);
+            V target=line.aboard?line.island:line.ready?line.deck:wait;
+            return {target,line.deck,line.seconds,line.aboard,line.ready,false,true};
+        }
         for(int i=std::max(1,first);i<int(path.steps.size())&&i<first+14;i++){
             const auto& s=path.steps[i];
             if(s.move!=Move::Lift)continue;
@@ -142,8 +147,8 @@ struct Guide {
         auto& line=path.steps;
         int n=int(line.size());
         if(!path.arrived||first+1>=n)return len(path.pin.p-p);
-        float d=len(line[first+1].p-p);
-        for(int i=first+2;i<n;i++)d+=len(line[i].p-line[i-1].p);
+        float d=first+1==path.transfer?len(line[first].p-p)+Siphon::spanLength:len(line[first+1].p-p);
+        for(int i=first+2;i<n;i++)d+=i==path.transfer?Siphon::spanLength:len(line[i].p-line[i-1].p);
         return d;
     }
     float nearest(V p){
@@ -152,7 +157,7 @@ struct Guide {
         float best=1.e9f;
         for(int i=0;i<count;i++){
             V a=path.steps[i].p;
-            V step=i+1<count?path.steps[i+1].p-a:zero;
+            V step=i+1<count&&i+1!=path.transfer?path.steps[i+1].p-a:zero;
             float t=sat(dot(p-a,step)/std::max(.0001f,len2(step)));
             float dist=len2(p-a-step*t);
             if(dist<best){best=dist;index=i;}
@@ -181,13 +186,17 @@ struct Guide {
             path.steps.clear();first=0;return;
         }
         cooldown=std::max(0.f,cooldown-dt);
+        if(auto line=crossing(g,path)){
+            if(line.aboard)first=path.transfer-1;
+            if(line.aboard||len2(g.r.p-line.island)<sq(8.46f)){gapTime=0;return;}
+        }
         if(gap<3.42f||!g.r.grounded){gapTime=0;return;}
         if((gapTime+=dt)<.29f||cooldown>0)return;
         if(!path.arrived&&len2(p-attempt)<sq(9.f))return;
         attempt=g.r.p;
         Pin goal=path.pin;
         goal.p=to.point(goal.p);goal.target=to.point(goal.target);goal.up=to.b*goal.up;
-        busy=true;worker.post({g.city.origin,g.city.seed,g.r.p,{},{},goal});
+        busy=true;worker.post({g.city.origin,g.city.seed,g.r.p,{},{},goal,0,g.haulTime,g.r.carrier});
     }
 };
 } // namespace gs::routes

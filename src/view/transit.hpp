@@ -329,6 +329,137 @@ struct TransitArt {
             }
         }
     }
+    void cableCar(const Siphon::Coach& coach,float distance){
+        constexpr float x=Siphon::width*.5f,z=Siphon::length*.5f;
+        const auto& car=coach.trip;
+        Ink trim=car.lane>0?Vermilion:Peacock;
+        bool near=distance<116;
+        m.casing(-Y*2.162f,{6.38f,3.483f,16.348f},.622f,trim);
+        m.casing(-Y*3.407f,{6.032f,1.047f,16.123f},.338f,Black);
+        m.casing(-Y*1.681f,{6.436f,1.938f,16.443f},.281f,Deep);
+        m.casing(-Y*.373f,{6.52f,.726f,16.568f},.184f,China);
+        m.box(-Y*.125f,{2*x,.25f,2*z},trim);
+        if(distance>410.f)return;
+        m.rect(Y*.012f,X*(x-.186f),-Z*(z-.182f),Zinc);
+        for(int k:{-1,1}){
+            V n=X*k,u=-Z*k;
+            V side=n*3.23f-Y*1.623f;
+            m.rect(side,u*8.124f,Y*.718f,Tint);
+            V axle=Z*(k*Siphon::axle)-Y*3.958f;
+            m.pipe(axle-X*2.176f,axle+X*2.176f,.381f,.381f,Steel,8);
+            m.rect(n*3.218f-Y*2.773f,u*8.139f,Y*.142f,China);
+            V end=Z*(k*8.235f)-Y*1.627f;
+            m.rect(end,X*(k*2.913f),Y*.663f,SeaGlass);
+            for(float sign:{-1.f,1.f}){
+                V hub=axle+X*(sign*Siphon::flange);
+                m.pipe(hub-X*.314f,hub+X*.314f,.639f,.639f,Carbon,near?16:8);
+                m.pipe(hub+X*(sign*.237f),hub+X*(sign*.41f),.491f,.491f,Zinc,near?12:6);
+                if(!near)continue;
+                V lamp=V{sign*2.294f,-2.826f,k*8.164f};
+                m.pipe(lamp,lamp+Z*(k*.101f),.291f,.26f,Black,10);
+                m.pipe(lamp+Z*(k*.094f),lamp+Z*(k*.118f),.197f,.179f,
+                       k==car.from?Vermilion:Light,10);
+                m.box({sign*2.036f,-.402f,k*8.288f},{1.713f,.194f,.14f},Light);
+                V press=hub+X*(sign*.424f);
+                float angle=-car.distance/.643f;
+                V a=V{0,cosf(angle),sinf(angle)};
+                m.bar(press-a*.386f,press+a*.386f,.084f,.071f,Bronze,1.f,X);
+            }
+            if(distance>180.f)continue;
+            m.rect(end+Z*(k*.028f),X*(k*.081f),Y*.687f,Deep);
+            m.rect(end+Z*(k*.131f)+Y*1.143f,X*(k*.832f),Y*.128f,Carbon);
+            lettering(m,end+Z*(k*.14f)+Y*1.143f,X*k,Y,.133f,"SIPHON",Light);
+            for(int i=-4;i<=4;i++){
+                V rim=side+u*(i*1.792f);
+                m.rect(rim+n*.014f,u*.056f,Y*.758f,Black);
+                if(i==4||!near)continue;
+                V pane=rim+u*.895f+n*.023f;
+                m.rect(pane+Y*.415f,u*.806f,Y*.059f,Ice);
+                m.rect(pane+Y*.582f,u*.808f,Y*.025f,Chalk);
+                m.rect(pane-Y*.582f,u*.79f,Y*.032f,Black);
+                if(i!=-3&&i!=2)continue;
+                V leaf=pane-Y*.312f+n*.027f;
+                m.rect(leaf,u*.741f,Y*1.156f,China);
+                m.rect(leaf+n*.01f+Y*.365f,u*.69f,Y*.681f,SlateGlass);
+                m.rect(leaf+n*.022f,u*.023f,Y*1.162f,Carbon);
+                m.rect(leaf+n*.032f-Y*.888f,u*.671f,Y*.087f,trim);
+            }
+            m.rect(n*(x-.408f)+Y*.022f,X*.086f,-Z*(z-.314f),Yellow);
+            m.rect(n*(x-.628f)+Y*.027f,X*.07f,-Z*(z-.318f),DarkPlate);
+            m.rect(Z*(k*7.856f)+Y*.021f,X*2.538f,-Z*.293f,Deep);
+            if(!near)continue;
+            for(int l=-5;l<=5;l++)
+                m.rect(n*2.338f+Y*.031f+Z*(l*1.38f),X*.18f,-Z*.632f,Grating);
+            V notice=Z*(k*6.517f)+Y*.031f;
+            m.rect(notice,X*1.768f,-Z*.856f,trim);
+            m.rect(notice+Y*.009f,X*1.698f,-Z*.786f,Carbon);
+            lettering(m,notice+Y*.024f,X*(-k),Z*k,.421f,car.lane==1?"ALBATROSS":"PETREL",China);
+            for(int j=-3;j<=3;j++){
+                V vent=V{k*2.883f,.028f,2.044f*j};
+                for(int l=-2;l<=2;l++)
+                    m.rect(vent+Z*(l*.183f),X*.112f,-Z*.038f,Black);
+            }
+            for(int j=0;j<6;j++){
+                V seam=n*(j+1.f)*.351f+Y*.026f;
+                if(j==5)continue;
+                m.rect(seam,X*.012f,-Z*5.331f,Steel);
+            }
+            m.rect(n*1.955f+Y*.032f,X*.151f,-Z*5.477f,Louver);
+            V door=Z*(k*3.501f)+Y*.041f;
+            m.rect(door,X*1.438f,-Z*.973f,DarkPlate);
+            m.rect(door+Y*.012f,X*1.354f,-Z*.893f,Grating);
+            m.rect(door+Y*.024f,X*.018f,-Z*.76f,Black);
+            for(int sign:{-1,1}){
+                V handle=door+X*(sign*.416f)+Y*.034f;
+                m.rect(handle,X*.14f,-Z*.306f,Carbon);
+                m.box(handle+Y*.018f,{.058f,.045f,.479f},Bronze);
+            }
+        }
+        if(near){
+            V center=Y*.032f;
+            m.band(center,X,-Z,1.716f,.026f,Carbon,40);
+            m.band(center,X,-Z,1.604f,.059f,China,40);
+            m.band(center,X,-Z,1.421f,.145f,trim,40);
+            m.band(center,X,-Z,.857f,.804f,Deep,40);
+            // Winged badge inset into the cargo hatch.
+            for(int k:{1,-1}){
+                V root=center+Y*.02f;
+                m.quad(root+Z*.362f,root+X*(k*.584f)-Z*.384f,root+X*(k*.156f)-Z*.249f,root,China);
+            }
+        }
+    }
+    void departures(int end,double time,float distance){
+        constexpr float deck=Siphon::deck;
+        auto trip=Siphon::next(time,end);
+        int count=std::max(0,int(ceil(trip.remaining())));
+        bool berth=trip.stopped();
+        Ink lamp=berth?(count<=2?Vermilion:Light):Yellow;
+        V u=X*end,n=Z*end;
+        V top=Ropeway::board(end);
+        m.casing(top,Ropeway::boardSize,.136f,Carbon);
+        if(distance>144.f)return;
+        V sign=top+n*.228f;
+        m.rect(sign,u*3.25f,Y*.721f,Deep);
+        V name=sign-u*1.147f+Y*.291f+n*.035f;
+        lettering(m,name,u,Y,.408f,end>0?"SPRINGHEAD":"BRINE",Light);
+        lettering(m,name-Y*.608f,u,Y,.254f,berth?"DEPARTS":"ARRIVES",Light);
+        V dial=sign+u*2.408f+n*.018f;
+        m.rect(dial,u*.768f,Y*.637f,Black);
+        numeral(m,dial-u*.318f+n*.016f,u,Y,.897f,count/10,lamp);
+        numeral(m,dial+u*.318f+n*.016f,u,Y,.897f,count%10,lamp);
+        V flag=sign+u*1.051f+n*.014f;
+        int dir=trip.lane*end;
+        m.rect(flag,u*.433f,Y*.637f,trip.lane>0?Vermilion:Deep);
+        arrow(m,flag+n*.023f,Y*(-dir),u*dir,.485f,Light);
+        for(int side:{1,-1}){
+            V p=Ropeway::leg(end,side);
+            m.box(p,Ropeway::legSize,Bronze);
+            m.box(p+Y*.897f,{.307f,.22f,.634f},Deep);
+            V sill=X*(side*(Ropeway::inner-.159f))+Y*(deck+.043f);
+            for(int i=-4;i<=4;i++)
+                m.rect(sill+Z*(i*1.988f),X*.087f,-Z*.612f,side==trip.lane?lamp:Carbon);
+        }
+    }
     void coach(const Tramway::Car& car,float distance){
         constexpr float a=Tramway::width*.5f,b=Tramway::apron,c=Tramway::length*.5f;
         bool close=distance<78,nearby=distance<159;

@@ -177,6 +177,10 @@ int moving(){
         Site dial{Monument::Roundel,{40,11.119f,21.184f},{},3.674f,13};
         MarketArt clock(mesh,dial,i%2);
         clock.dial();clock.hands(Tramway::phase(t,0.));check("clock",i);
+        int lane=i%2?1:-1;
+        Siphon::Coach coach{{},Siphon::trip(t,lane)};
+        art.cableCar(coach,23.f);check("rack car",i);
+        art.departures(lane,t,41.f);check("departure board",i);
         Tramway::Car car{};
         car.first=i%3==0;car.last=i%3==2;car.stopped=i%2;car.line=i;
         art.coach(car,3);check("tram",i);
@@ -227,6 +231,10 @@ int main(){
     auto weir=Weir::plan(0,0,homeSeed);
     errors+=inspect({-CX-CX,weir.tile(0,0),weir.tile(0,1)},0,1);
     errors+=inspect({weir.tile(3,0),weir.tile(4,0)},1,2);
+    for(auto dock:{Siphon::head,Siphon::tail}){
+        for(int i=0;i<4;i++)
+            errors+=inspect({dock,dock+CX,dock==Siphon::head?dock-CZ:dock+CZ},i,(i+1)%4);
+    }
     auto shaft=Cradle::plan(0,0,homeSeed);
     for(int level:{0,1,2,3}){
         int next=(level+1)%4;

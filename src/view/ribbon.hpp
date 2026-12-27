@@ -53,10 +53,28 @@ struct Ribbon {
         for(int i=start;i+1<n&&i<start+97;i++){
             auto &a=path[i],&b=path[i+1];
             V p=local.point(a.p),q=local.point(b.p),y=local.b*a.up;
-            V next=i+2>=n?q-p:local.b*(path[i+2].p-b.p);
+            V next=i+2>=n||path[i+2].move==Move::Ride?q-p:local.b*(path[i+2].p-b.p);
             auto move=b.move;
             V dest=local.b*b.up;
             V forward=norm(reject(q-p,y),norm(reject(next,y),Z));
+            if(move==Move::Ride){
+                active=false;
+                if(auto car=routes::crossing(g,guide.path);car&&car.ready){
+                    V up=car.aboard?dest:y;
+                    int side=car.aboard?-car.lane:car.lane;
+                    V x=X*side;
+                    V v=car.aboard?car.deck:car.island;
+                    for(int k=0;k<=22;k++)line(v+x*(Siphon::gauge*k/22.f)+up*.087f,up,x,Move::Walk);
+                    if(count<4){
+                        V center=v+x*(Siphon::gauge*.5f);
+                        contact[3*count]={center.x,center.y,center.z,2.23f};
+                        contact[3*count+1]={up.z,0,-up.y,.724f};
+                        contact[3*count+2]={up.x,up.y,up.z,.175f};
+                        ++count;
+                    }
+                }
+                active=false;continue;
+            }
             if(move!=Move::Walk&&count<4&&len2(p-eye)<sq(40.f)){
                 V center=local.point(b.edge),side=local.b*b.side;
                 if(move==Move::Vault||move==Move::Mantle)center-=y*.246f;
@@ -69,7 +87,7 @@ struct Ribbon {
                 contact[3*count+2]={y.x,y.y,y.z,move==Move::Lift?.674f:move==Move::Vault?.592f:.364f};
                 count++;
             }
-            if(len2(p-eye)>sq(71.f)||move==Move::Lift||move==Move::Wind||move==Move::Ride){
+            if(len2(p-eye)>sq(71.f)||move==Move::Lift||move==Move::Wind){
                 active=false;continue;
             }
             int steps=std::max(3,int(ceilf(len(q-p)/.317f)));

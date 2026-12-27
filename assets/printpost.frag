@@ -49,7 +49,8 @@ void main(){
     float corner=dot(q,q);
     float n=grain(floor(gl_FragCoord.xy));
     vec2 drift=(n-.5)*vec2(dx.x,dy.y)*.52;
-    vec3 base=texture(texture0,p).rgb;
+    vec4 surface=texture(texture0,p);
+    vec3 base=surface.rgb;
     float d=texture(depths,p).r;
     float z=linearZ(d);
     vec4 other=vec4(texture(depths,p+dx+drift).r,texture(depths,p-dx+drift).r,
@@ -67,13 +68,6 @@ void main(){
         shade+=occlusion(p,z,stepVec*.38,size*.53)+occlusion(p,z,vec2(-1.,1.)*stepVec*.38,size*.53);
         base*=1.-min(.46,shade*.162)*(1.-smoothstep(24.,60.,z));
     }
-    if(z>1100.){
-        vec3 eyeRay=normalize(frameZ+viewTan*(frameX*q.x*viewport.x/viewport.y+frameY*q.y));
-        vec3 star=normalize(vec3(.58,.175,-.38));
-        vec3 skyTone=mix(sky,keyLight,.46*pow(max(.0,dot(eyeRay,star)),6.));
-        skyTone*=1.-.35*smoothstep(.06,.98,abs(eyeRay.y));
-        base=mix(base,skyTone,smoothstep(1100.,1500.,z));
-    }
     float l=dot(base,vec3(.26,.65,.09));
     if(intensity>.1){
         // A sparse screen print in the middle ink values. Keep the sky quiet.
@@ -89,12 +83,19 @@ void main(){
         float offset=1.12+corner*(.18+4.*rush+4.*impact);
         float red=texture(texture0,p+dx*offset).r;
         base.r=mix(base.r,red,(.13+.26*rush)*intensity);
-        base+=(n-.5)*.022*intensity;
     }
     if(enhanced>.5){
         vec3 glow=texture(lightHaze,p).rgb;
         base+=glow*.55*(1.-min(vec3(1.),base));
     }
+    if(z>1100.||surface.a<.999){
+        vec3 eyeRay=normalize(frameZ+viewTan*(frameX*q.x*viewport.x/viewport.y+frameY*q.y));
+        vec3 star=normalize(vec3(.58,.175,-.38));
+        vec3 skyTone=mix(sky,keyLight,.46*pow(max(.0,dot(eyeRay,star)),6.));
+        skyTone*=1.-.35*smoothstep(.06,.98,abs(eyeRay.y));
+        base=mix(base,skyTone,max(1.-surface.a,smoothstep(1100.,1500.,z)));
+    }
+    base+=(n-.5)*.022*intensity;
     base=(base-.28)*1.047+.28;
     float t=smoothstep(.34,1.65,corner);
     base*=1.-.142*t;

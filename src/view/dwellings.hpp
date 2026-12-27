@@ -66,7 +66,8 @@ struct Dwelling:Interior {
     }
     void sign(){
         constexpr const char* trade[]={"KITES","SILK","TAILORS","FRAMES","BAMBOO","CHAI",
-            "PAPER","STRING","PIGMENT","TOOLS","BREAD","MELONS","SALT","FINCH","LIMES","PRINTS"};
+            "PAPER","STRING","PIGMENT","TOOLS","BREAD","MELONS","SALT","FINCH","LIMES","PRINTS",
+            "SIPHON","WEIGH HOUSE","COLD BATHS"};
         auto title=trade[imod(int(site.dims.y),int(std::size(trade)))];
         auto ink=dye(int(site.dims.z));
         cut(0,h*.5f,.086f,w,h,.172f,ink);

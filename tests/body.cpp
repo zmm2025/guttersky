@@ -93,6 +93,7 @@ int actual(Route route,bool flying=false){
     if(flying)r.v=r.forward*11.9f;
     if(route==Lamp||route==Kiosk){r.forward=roof.approach(route==Lamp);r.pitch=.118f;}
     bool kick=false,spring=false,climbed=false;
+    float lastEye=0,yield=0,drive=0;
     int n=route==Stairs?1180:route==Gallery?412:route==RailVault?292:339;
     for(int i=0;i<n;i++){
         Cell before=g.city.origin;
@@ -105,6 +106,30 @@ int actual(Route route,bool flying=false){
         for(auto s:g.events.sounds)if(s.type==Cue::Kick)kick=true;
         g.events.sounds.clear();
         c.sample(r,g.city.near);
+        if(route==Kiosk&&r.reach.high&&r.reach.left>0){
+            const auto& pose=c.track.now;
+            V edge=r.reach.lip(),out=norm(cross(r.reach.edge,r.reach.normal));
+            auto clearance=[&](V at){
+                return std::max(dot(at-edge,out),dot(at-edge,r.up));
+            };
+            for(auto& leg:pose.legs){
+                if(clearance(leg.joint)<.086f)c.errors++;
+                V sole=leg.end-leg.normal*Posture::sole;
+                for(float d:{-.06f,.185f})
+                    if(clearance(sole+leg.along*d)<-.004f)c.errors++;
+            }
+            float t=r.reach.phase(),eye=dot(r.p-edge,r.up)+r.eye;
+            // The hips can rise faster than the head as the knees fold.
+            // Follow the shoulders through the catch and the press.
+            float neck=eye-dot(pose.chest-edge,r.up);
+            if(neck<.054f||neck>.315f)c.errors++;
+            if(t>.35f&&t<.58f&&dot(pose.chest-edge,r.up)<-.01f&&
+               dot(pose.chest-edge,out)<.239f)c.errors++;
+            if(t>.06f&&fabsf(eye-lastEye)>6.5f*tick)c.errors++;
+            if(t>.19f&&t<.33f&&eye<lastEye)yield+=lastEye-eye;
+            if(t>.72f&&t<.93f&&eye>lastEye)drive+=eye-lastEye;
+            lastEye=eye;
+        }
         spring|=r.spring>0;
         climbed|=r.scramble.active;
         if(g.resetFlash>0)c.errors++;
@@ -119,7 +144,10 @@ int actual(Route route,bool flying=false){
     if(route==Stairs&&(c.treads<60||r.p.y<15.8f))c.errors++;
     if(route==RailVault&&c.ledge==0)c.errors++;
     if(route==Lamp&&(!spring||c.swing<14))c.errors++;
-    if(route==Kiosk&&(!climbed||c.ledge<4||r.p.y<4.f))c.errors++;
+    if(route==Kiosk){
+        printf("Shoulder yield %.3f m, drive %.3f m\n",yield,drive);
+        if(!climbed||c.ledge<4||r.p.y<4.f||yield<.016f||drive<.38f)c.errors++;
+    }
     return c.result(names[route]);
 }
 
