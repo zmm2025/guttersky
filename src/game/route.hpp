@@ -1,5 +1,6 @@
 #pragma once
 #include "shortcuts.hpp"
+#include "gallery.hpp"
 #include <optional>
 namespace gs::routes {
 struct Plot {
@@ -72,26 +73,84 @@ struct Plot {
         }
         return stop;
     }
+    // On a through gallery a marker can lie halfway along a flight,
+    // or off one of the landings. Keep the junctions leading there.
+    static std::vector<V> stairsTo(const PublicStair& stair,V p){
+        if(stair.branches.empty()){
+            auto& line=flight(stair,p);
+            return {line.begin(),line.begin()+stopAt(line,p)+1};
+        }
+        return Gallery(stair).between(stair.up.front(),p);
+    }
+    // Compare both doors of a tall building. The fire stair may be
+    // much closer to the runner, or the car may have just left.
+    struct Service {
+        V low{},high{},axis{};
+        const Placed<LiftCar>* car=nullptr;
+        explicit operator bool()const{return car;}
+        V landing(bool upper)const{return (upper?high:low)+axis*2.72f;}
+        Step ride(bool down)const{
+            return {landing(!down),car->pose.b*car->face.y,Move::Lift,down?high:low,axis,1.65f};
+        }
+    };
+    Service service(Frame3 f,const PublicStair& stair,const std::vector<V>& line){
+        int join=stair.cage;
+        if(join<0||join>=int(line.size())||len2(line[join]-stair.up[join])>sq(.36f))return {};
+        V deck=f.point(line[join]);
+        for(auto [id,page]:atlas.around(deck))for(auto& car:page->lifts){
+            V base=car.pose.point(car.foot);
+            V crown=car.pose.point(car.foot+car.face.y*car.rise);
+            Service entry{base,crown,car.pose.b*car.face.x,&car};
+            if(len2(entry.landing(true)-deck)<sq(3.11f)&&
+               fabsf(dot(f.b.y,base-f.point(line.front())))<.46f)return entry;
+        }
+        return {};
+    }
+    bool arrive(V from,V door,int budget){
+        auto id=Weir::read(atlas.origin,door,atlas.seed).cell;
+        if(len2(door-from)<sq(.5f)){
+            append({from,atlas.vertical(from)});
+            return true;
+        }
+        return reach(from,{door,atlas.vertical(door),id,true,door,{},true},budget,false)&&
+            !course.steps.empty()&&len2(course.steps.back().p-door)<sq(.78f);
+    }
+    // Estimate the effort on each flight, including real height gained.
+    static float climb(const std::vector<V>& line,int last,bool down){
+        float dt=0;
+        for(int k=1;k<=last;k++){
+            V d=line[k]-line[k-1];
+            dt+=len(d)/(fabsf(d.y)<.16f?10.12f:down?7.63f:6.37f);
+        }
+        return dt;
+    }
     // Route from a work floor back to the street. The rest of the
     // journey can use a different stair, possibly in a different chart.
     bool fromStairs(V from,Pin pin,int budget){
         if(budget<1200||len2(from-pin.p)<sq(63.f)||atlas.stopped())return false;
         auto id=Weir::read(atlas.origin,from,atlas.seed).cell;
-        if(id.y||id==district(pin))return false;
+        if(id.y)return false;
         id=landing(id,pin.p);
         auto f=Fold::frame(atlas.origin,id);
         V start=f.local(from);
         if(fabsf(start.y-Borough::street)<2.4f||fabsf(start.z)>52.f)return false;
+        if(id==district(pin)&&(fabsf(f.local(pin.p).y-Borough::street)>2.4f||
+            atlas.page(id).entrance.branches.empty()))return false;
         if(Cradle::foundation(id,atlas.seed)){
             auto q=f.local(pin.p);
             if(q.y>Cradle::terrace-2.f&&fabsf(q.x)<222.f&&fabsf(q.z)<222.f)return false;
         }
         auto& stair=atlas.page(id).entrance;
         if(!stair)return false;
-        auto& line=flight(stair,start);
-        int first=stopAt(line,start);
+        if(!stair.branches.empty()&&fabsf(f.local(pin.p).y-Borough::street)>2.4f){
+            auto near=stairsTo(stair,f.local(pin.p));
+            if(!near.empty()&&len2(near.back()-f.local(pin.p))<sq(12.f))return false;
+        }
+        auto line=stairsTo(stair,start);
+        if(line.empty())return false;
+        int first=int(line.size())-1;
         V end=line[first];
-        if(fabsf(end.y-start.y)>5.f||len2(start-end)>sq(122.f))return false;
+        if(fabsf(end.y-start.y)>5.f||len2(start-end)>sq(stair.branches.empty()?122.f:10.f))return false;
         Atlas chart({id,atlas.seed,{},{},{},{},atlas.generation},atlas.serial);
         Plot trip(atlas);
         if(len2(start-end)>sq(.47f)){
@@ -100,11 +159,48 @@ struct Plot {
             visited+=local.visited;
             if(!trip.extend(access,f))return false;
         }else trip.append({from,atlas.vertical(from)});
+        if(auto lift=service(f,stair,line)){
+            Plot car(atlas);
+            car.append({f.point(end),f.b.y});
+            if(car.follow(chart,f,line,first,stair.cage)){
+                car.append({lift.landing(true),f.b.y});
+                car.append(lift.ride(true));
+                double now=atlas.clock+duration(course,atlas.clock)+trip.course.length/10.7f;
+                auto cost=[&](V p){return len(pin.p-p)/10.7f;};
+                float ride=duration(car.course,now)+cost(lift.landing(false));
+                float walk=climb(line,first,true)+cost(f.point(line.front()));
+                if(ride+.625f<walk&&car.reach(lift.landing(false),pin,budget,false)){
+                    for(auto& s:trip.course.steps)append(s);
+                    for(auto& s:car.course.steps)append(s);
+                    visited+=car.visited;return true;
+                }
+                visited+=car.visited;
+            }
+        }
         if(!trip.follow(chart,f,line,first,0))return false;
         bool ok=trip.reach(f.point(line.front()),pin,budget,false);
         visited+=trip.visited;
         if(!ok)return false;
         for(auto& s:trip.course.steps)append(s);
+        return true;
+    }
+    // From a landing, stay on the upper gallery. Only a short local
+    // approach through clear space is allowed onto its nearest flight.
+    bool above(Atlas& chart,Frame3 f,const PublicStair& stair,V from,V goal,Path& finish,int budget){
+        V foot=f.local(from);
+        if(fabsf(foot.y-Borough::street)<1.4f||stair.branches.empty())return false;
+        auto link=Gallery(stair).between(foot,goal);
+        if(link.size()<2||len2(foot-link.front())>sq(6.37f))return false;
+        Plot segment(atlas);
+        if(len2(foot-link.front())>sq(.518f)){
+            Search search(chart);
+            auto enter=search.find(foot,{link.front(),Y,chart.origin,true,link.front()},std::min(3700,budget));
+            visited+=search.visited;
+            if(!segment.extend(enter,f))return false;
+        }else segment.append({from,atlas.vertical(from)});
+        if(!segment.follow(chart,f,link,0,int(link.size())-1))return false;
+        if(finish.arrived&&!segment.extend(finish,f))return false;
+        for(auto& s:segment.course.steps)append(s);
         return true;
     }
     // Separate the public street from the final storeys of the journey.
@@ -116,31 +212,57 @@ struct Plot {
         if(id.y)return false;
         auto f=Fold::frame(atlas.origin,id);
         V goal=f.local(pin.p);
-        if(fabsf(goal.y-Borough::street)<2.09f||fabsf(goal.x)>124||fabsf(goal.z)>61)return false;
+        if(fabsf(goal.y-Borough::street)<2.09f||fabsf(goal.x)>124||fabsf(goal.z)>127)return false;
         if(Cradle::foundation(id,atlas.seed)){
             auto q=f.local(from);
             if(q.y>Cradle::terrace-2.f&&fabsf(q.x)<222.f&&fabsf(q.z)<222.f)return false;
         }
         auto& stair=atlas.page(id).entrance;
-        if(!stair||atlas.stopped())return false;
-        auto& line=flight(stair,goal);
-        int last=stopAt(line,goal);
+        if(!stair||atlas.stopped()||(stair.branches.empty()&&fabsf(goal.z)>61.f))return false;
+        auto line=stairsTo(stair,goal);
+        int last=int(line.size())-1;
+        if(last<=0)return false;
         V start=line.front(),end=line[last];
-        if(len2(end-f.local(from))<sq(30.f)&&len2(start-f.local(from))>sq(20.f))return false;
+        // The mill's interior has a separate system of stairs. Do not
+        // send an indoor journey out to a distant fire escape.
+        if(!stair.branches.empty()&&len2(end-goal)>sq(10.f))return false;
+        if(stair.branches.empty()&&len2(end-f.local(from))<sq(30.f)&&len2(start-f.local(from))>sq(20.f))return false;
         Atlas chart({id,atlas.seed,{},{},{},{},atlas.generation},atlas.serial);
         Path finish;
-        if(len2(end-goal)>sq(.45f)){
+        if(len2(end-goal)>sq(.45f)&&
+           (stair.branches.empty()||!pin.facade()||len2(end-f.local(pin.target))>sq(5.f))){
             Search steps(chart);
             finish=steps.find(end,pin.local(f),std::min(7300,budget));
             visited+=steps.visited;
             if(!finish.arrived||atlas.stopped())return false;
         }
+        if(above(chart,f,stair,from,goal,finish,budget))return true;
         Plot road(atlas);
         V door=f.point(start);
-        bool ok=road.reach(from,{door,f.b.y,id,true,door,{},true},budget,false);
+        bool ok=stair.branches.empty()?
+            road.reach(from,{door,f.b.y,id,true,door,{},true},budget,false)&&
+                !road.course.steps.empty()&&len2(road.course.steps.back().p-door)<sq(.78f):
+            road.arrive(from,door,budget);
         visited+=road.visited;
-        if(!ok||road.course.steps.empty()||len2(road.course.steps.back().p-door)>sq(.78f))return false;
-        if(!road.follow(chart,f,line,0,last))return false;
+        int first=0;
+        if(auto lift=service(f,stair,line)){
+            Plot car(atlas);
+            if(car.arrive(from,lift.landing(false),budget)){
+                double now=atlas.clock+duration(course,atlas.clock);
+                float walk=duration(road.course,now)+climb(line,stair.cage,false);
+                float approach=duration(car.course,now);
+                float ride=approach+lift.car->passage(now+approach,false);
+                if(!ok||ride+.625f<walk){
+                    car.append(lift.ride(false));
+                    car.append({f.point(line[stair.cage]),f.b.y});
+                    road.course=std::move(car.course);
+                    first=stair.cage;
+                    ok=true;
+                }
+            }
+            visited+=car.visited;
+        }
+        if(!ok||!road.follow(chart,f,line,first,last))return false;
         if(finish.arrived&&!road.extend(finish,f))return false;
         for(auto& s:road.course.steps)append(s);
         return true;
@@ -152,7 +274,7 @@ struct Plot {
             Cell here=Weir::read(atlas.origin,start,atlas.seed).cell;
             auto f=Fold::frame(atlas.origin,here);
             if(here!=atlas.origin&&len2(f.local(start))<sq(203.f)){
-                Atlas world({here,atlas.seed,{},{},{},{},atlas.generation},atlas.serial);
+                Atlas world({here,atlas.seed,{},{},{},{},atlas.generation,atlas.clock+duration(course,atlas.clock)},atlas.serial);
                 Plot segment(world);
                 bool good=segment.reach(f.local(start),
                     pin.local(f),budget,depart);
@@ -546,10 +668,22 @@ struct Plot {
     }
     float duration(const Path& path,double clock)const{
         constexpr float speed=10.7f;
-        if(path.rides.empty())return path.length/speed;
+        if(path.rides.empty()&&std::none_of(path.steps.begin(),path.steps.end(),
+            [](const Step& s){return s.move==Move::Lift;}))return path.length/speed;
         float elapsed=0;
         for(int i=1;i<int(path.steps.size());++i){
-            if(path.steps[i].move!=Move::Ride){
+            const Step& step=path.steps[i];
+            if(step.move==Move::Lift){
+                bool down=dot(step.p-step.edge,step.up)<0;
+                float time=path.extent(i)/LiftCar::speed+LiftCar::stop;
+                for(auto [id,page]:atlas.around(step.edge))for(auto& car:page->lifts){
+                    V p=car.pose.point(car.foot+car.face.y*(down?car.rise:0.f));
+                    if(len2(p-step.edge)<.15f)time=car.passage(clock+elapsed,down);
+                }
+                elapsed+=time;
+                continue;
+            }
+            if(step.move!=Move::Ride){
                 elapsed+=path.extent(i)/speed;
                 continue;
             }

@@ -113,7 +113,6 @@ struct Guide {
         explicit operator bool()const{return aboard||ready||seconds>0;}
     };
     Arrival lift(const Game& g)const{
-        auto to=local(g);
         if(auto line=crossing(g,path,first)){
             if(line.tram){
                 V target=line.aboard?line.island:line.ready?line.deck:line.island;
@@ -123,26 +122,8 @@ struct Guide {
             V target=line.aboard?line.island:line.ready?line.deck:wait;
             return {target,line.deck,line.seconds,line.aboard,line.ready,false,true};
         }
-        for(int i=std::max(1,first);i<int(path.steps.size())&&i<first+14;i++){
-            const auto& s=path.steps[i];
-            if(s.move!=Move::Lift)continue;
-            V start=to.point(s.edge),end=to.point(s.p);
-            if(len2(g.r.p-start)>sq(14.f)&&!g.r.carrier)continue;
-            for(auto& car:g.city.lifts){
-                bool rising=dot(end-start,car.pose.b*car.face.y)>0;
-                V door=car.pose.point(car.foot+car.face.y*(rising?0.f:car.rise));
-                if(len2(door-start)>.15f)continue;
-                V deck=car.pose.point(car.at(g.haulTime));
-                bool onboard=car.id==g.r.carrier;
-                float leg=car.leg();
-                if(!onboard&&len2(g.r.p-end)<sq(2.17f))return {};
-                double t=g.haulTime+car.phase+(rising?0:leg)+(onboard?leg:0);
-                float phase=float(fmod(t,2.*leg));
-                if(phase<0)phase+=2*leg;
-                bool still=phase<LiftCar::stop-(onboard?.17f:.47f);
-                return {onboard?end:door,deck,still?0.f:2*leg-phase,onboard,still,!rising};
-            }
-        }
+        if(auto car=cage(g,path,first))
+            return {car.aboard?car.landing:car.door,car.deck,car.seconds,car.aboard,car.ready,car.descending};
         return {};
     }
     Move cue(V p)const{
@@ -202,6 +183,9 @@ struct Guide {
         auto ride=path.next(first);
         if(g.r.carrier&&ride&&crossing(g,path,first).aboard){
             first=ride.step-1;gapTime=0;return;
+        }
+        if(auto car=cage(g,path,first);car.aboard){
+            first=car.index-1;gapTime=0;return;
         }
         float gap=nearest(p);
         if(busy)return;

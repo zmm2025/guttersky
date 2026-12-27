@@ -284,7 +284,7 @@ struct App {
                     auto bounded=[](i64 n){return n>=-1024&&n<=1024;};
                     if(bounded(cap.address.x)&&bounded(cap.address.z)&&cap.address.y==0&&len2(cap.target)<sq(500.f)){
                         address=cap.address;
-                        if(cap.start&&len2(*cap.start)<sq(83.f)){
+                        if(cap.start&&len2(reject(*cap.start,Y))<sq(112.f)&&fabsf(cap.start->y)<289.f){
                             V up=Weir::read(address,*cap.start,cap.seed).axes.y;
                             V dir=norm(reject(cap.target-*cap.start,up),-Z);
                             game.restart(cap.seed,{address,*cap.start,dir,up});

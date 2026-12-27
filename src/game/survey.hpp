@@ -71,6 +71,36 @@ struct Path {
         return len(steps[i].p-steps[i-1].p);
     }
 };
+// The HUD and the inspection runner use the same doors, dwell times
+// and deck coordinates. A lift continues on its own clock after a miss.
+struct CageStop {
+    V door{},deck{},landing{},axis{};
+    float seconds=0;
+    bool aboard=false,ready=false,descending=false;
+    int index=-1;
+    explicit operator bool()const{return index>=0;}
+};
+inline CageStop cage(const Game& g,const Path& path,int cursor){
+    auto to=Fold::frame(g.city.origin,path.origin);
+    for(int i=std::max(1,cursor);i<int(path.steps.size())&&i<cursor+14;i++){
+        const auto& s=path.steps[i];
+        if(s.move!=Move::Lift)continue;
+        V start=to.point(s.edge),end=to.point(s.p);
+        if(len2(g.r.p-start)>sq(14.f)&&!g.r.carrier)continue;
+        for(auto& car:g.city.lifts){
+            bool down=dot(end-start,car.pose.b*car.face.y)<0;
+            V door=car.pose.point(car.foot+car.face.y*(down?car.rise:0.f));
+            if(len2(door-start)>.15f)continue;
+            V deck=car.pose.point(car.at(g.haulTime));
+            bool aboard=car.id==g.r.carrier;
+            if(!aboard&&len2(g.r.p-end)<sq(2.17f))return {};
+            float t=car.age(g.haulTime,down!=aboard);
+            bool still=t<LiftCar::stop-(aboard?.17f:.64f);
+            return {door,deck,end,car.pose.b*car.face.x,still?0.f:2*car.leg()-t,aboard,still,down,i};
+        }
+    }
+    return {};
+}
 // Link a route to a berth, never to the car that happened to be there
 // when the mark was placed. The other car may be at the platform by now.
 struct Boarding {

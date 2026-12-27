@@ -16,6 +16,17 @@ struct LiftCar {
     static constexpr float ramp=1.16f;
     static constexpr float width=3.58f, depth=4.34f, h=3.62f;
     float leg()const{return stop+rise/speed+ramp;}
+    // Time since the doors opened at the selected floor. A late arrival
+    // waits for a full return, even when the deck is still within reach.
+    float age(double clock,bool upper)const{
+        float duration=leg();
+        float t=float(fmod(clock+phase+(upper?duration:0.f),2.*duration));
+        return t<0?t+2*duration:t;
+    }
+    float passage(double clock,bool upper)const{
+        float t=age(clock,upper),duration=leg();
+        return (t<stop-.87f?duration:3*duration)-t+.86f;
+    }
     float travel(double clock)const{
         float end=leg();
         float t=float(fmod(clock+phase,2.*end));
