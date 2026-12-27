@@ -30,7 +30,8 @@ bool follow(const Path& p,u64 seed,const char* name,float lead=2.f){
     for(int i=0;i<bound&&!trial.done;i++){
         auto input=trial.input(g,p,lead);
         if(trial.cursor!=old||approachingTram(g,p,trial.cursor))idle=0;
-        int wait=p.tram?int((p.tram.count()+1.25)*Tramway::leg/tick):p.transfer>0?9300:1320;
+        auto next=p.next(trial.cursor);
+        int wait=next.tram?int((next.tram.count()+1.25)*Tramway::leg/tick):next?9300:1320;
         if(++idle>wait||g.resetFlash>0)break;
         old=trial.cursor;
         auto before=g.city.origin;
@@ -135,8 +136,8 @@ bool nightPost(){
         Guide guide;
         V target=Tramway::doorstep(to,homeSeed,-side);
         guide.destination(game,{to,target});
-        if(!settle(guide,game)||!guide.path.arrived||!guide.path.tram||
-           guide.path.tram.exit!=to||guide.path.tram.enter!=from)return false;
+        if(!settle(guide,game)||!guide.path.arrived||!guide.path.next().tram||
+           guide.path.next().tram.exit!=to||guide.path.next().tram.enter!=from)return false;
         if(std::abs(guide.distance(game.r.p)-2*Tramway::spacing)>.14)return false;
         auto entry=guide.lift(game);
         if(!entry.tram||entry.aboard||entry.ready!=(phase<Tramway::dwell))return false;
@@ -183,7 +184,7 @@ bool markTram(){
     V eye=g.r.p+Y*1.64f;
     auto pin=map.pick(eye,norm(X-Y*.442f));
     auto trip=Plot(map).find(g.r.p,pin);
-    if(!pin.ticket||!trip.tram||trip.tram.exit!=Tramway::after({}))return false;
+    if(!pin.ticket||!trip.next().tram||trip.next().tram.exit!=Tramway::after({}))return false;
     auto begin=Tramway::pose({},0,-.5*Tramway::pitch,homeSeed);
     g.restart(homeSeed,{{},begin.point({0,Tramway::threshold+.01f,0}),-Z});
     for(int k=0;k<937;k++)g.step({});
@@ -194,7 +195,7 @@ bool markTram(){
     guide.destination(g,{dest,Tramway::doorstep(dest,homeSeed,-1)});
     if(!settle(guide,g))return false;
     auto ride=guide.lift(g);
-    return ride.tram&&ride.aboard&&!ride.ready&&ride.seconds>22.f&&guide.path.tram.exit==dest;
+    return ride.tram&&ride.aboard&&!ride.ready&&ride.seconds>22.f&&guide.path.next().tram.exit==dest;
 }
 bool signalTiming(){
     for(float start:{0.f,4.f,7.f,10.f,20.f,45.f,51.f}){
@@ -408,6 +409,78 @@ bool replaced(){
     run.input(g,p);
     return run.cursor==0&&run.used<0&&!run.done;
 }
+bool workBays(){
+    int sites=0;
+    for(Cell id:{Cell{5,0,1},Cell{5,0,0},Cell{5,0,-1},Cell{0,0,-4},Cell{1,0,-4},Cell{},Siphon::aqueduct}){
+        auto street=City::build(id,homeSeed);
+        for(int level=1;level<=3;level++){
+            auto other=City::build(id,homeSeed,level);
+            if(other.shortcuts.size()!=street.shortcuts.size())return false;
+            for(size_t i=0;i<street.shortcuts.size();i++)
+                if(len2(other.shortcuts[i].floor.p-street.shortcuts[i].floor.p)>.001f)return false;
+        }
+        Atlas map(Request{id,homeSeed});
+        for(auto& bay:street.shortcuts){
+            sites++;
+            for(float side:{-1.f,1.f}){
+                auto floor=bay.floor;
+                auto dir=floor.b.z*side;
+                V center=floor.p;
+                if(id!=Siphon::aqueduct)center.x=id.x==1?-37.369f:37.369f;
+                V start=center-dir*12.074f+Y*.012f,finish=center+dir*12.074f;
+                Game g;g.restart(homeSeed,{id,start,dir});
+                Guide guide;
+                auto& p=guide.path;
+                p=Plot(map).find(start,{finish,Y,id,true,finish});
+                Move expected=bay.under?Move::Slide:Move::Vault;
+                if(!p.arrived||p.length>25.2f||guide.cue(start)!=expected)return false;
+                bool action=false,under=false,over=false;
+                SurveyRun run;
+                for(int i=0;i<600&&!guide.reached&&!guide.busy;i++){
+                    g.step(run.input(g,p));
+                    guide.update(g,tick);
+                    auto& r=g.r;
+                    action|=r.action==(bay.under?Action::Slide:Action::Vault);
+                    auto at=floor.local(r.p);
+                    if(fabsf(at.z)<.164f&&fabsf(at.x)<bay.width*.5f){
+                        under|=r.h<bay.lip&&r.slide;
+                        over|=at.y>bay.lip-.06f;
+                    }
+                    if(g.resetFlash>0)return false;
+                }
+                if(!guide.reached||!action||!(bay.under?under:over))return false;
+            }
+        }
+    }
+    return sites>=7;
+}
+bool interchange(int from,int to,bool tramFirst){
+    Game g;g.haulTime=0;
+    g.restart(homeSeed,stops[from].anchor(homeSeed));
+    Guide guide;
+    guide.destination(g,stops[to].anchor(homeSeed));
+    if(!settle(guide,g)||!guide.path.arrived||guide.path.rides.size()!=2||
+       bool(guide.path.rides[0].tram)!=tramFirst||bool(guide.path.rides[1].tram)==tramFirst)return false;
+    SurveyRun play;
+    int boarded=0,exits=0,last=0;
+    for(int i=0;i<36000&&!guide.reached&&!guide.busy;i++){
+        auto cue=guide.lift(g);
+        if(cue.aboard&&(cue.cable||cue.tram)){
+            auto ride=guide.path.next(guide.first);
+            if(!ride||cue.tram!=bool(ride.tram)||cue.cable!=Siphon::car(g.r.carrier))return false;
+            if(ride.step!=last){
+                if(exits!=boarded)return false;
+                boarded++;last=ride.step;
+            }
+            if(cue.ready)exits=boarded;
+        }
+        g.step(play.input(g,guide.path));
+        g.events.sounds.clear();
+        guide.update(g,tick);
+        if(g.resetFlash>0)return false;
+    }
+    return guide.reached>0&&boarded==2&&exits==2;
+}
 bool schedule(){
     Game g;
     g.restart(homeSeed,{CX,{-16.8f,KiteCourt::floor,-.67f},-X});
@@ -437,6 +510,8 @@ int main(){
     check(controls(g,guide),"Hold to cancel an active request, tap for arrival");
     check(schedule(),"Board, wait and step out follow the car's clock");
     check(nightPost(),"Follow the open van on both line directions, including a missed departure");
+    check(workBays(),"Keep the same bay at all distances and pass over or under it both ways");
+    check(interchange(2,16,true)&&interchange(15,19,false),"Exit both cars in order on tram and cable connections");
     check(markTram(),"Mark a passing carriage and replan from its moving floor");
     check(signalTiming(),"The rail crossing follows the timetable, including a train at rest");
     check(chandlery(),"Both directions at the cloth roof, dock and canal");

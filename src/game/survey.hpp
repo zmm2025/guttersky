@@ -26,7 +26,7 @@ struct Request {
     double clock=-1;
     u32 aboard=0;
 };
-enum class Move:u8 { Walk,Jump,Vault,Mantle,Drop,Lift,Wind,Ride };
+enum class Move:u8 { Walk,Jump,Vault,Mantle,Drop,Lift,Wind,Ride,Slide };
 struct Step {
     V p{},up{};
     Move move=Move::Walk; // action on the way to this point
@@ -41,6 +41,12 @@ struct StreetRide {
     int count()const{return int((enter.z-exit.z)*Tramway::direction(enter.x)/Tramway::stationInterval);}
     float span()const{return float(count()*Tramway::spacing);}
 };
+struct Transfer {
+    int step=-1;
+    StreetRide tram{};
+    explicit operator bool()const{return step>0;}
+    float length()const{return tram?tram.span():Siphon::spanLength;}
+};
 struct Path {
     Cell origin{};
     Pin pin{};
@@ -48,9 +54,22 @@ struct Path {
     u64 generation=0;
     bool arrived=false;
     float length=0;
-    int transfer=-1;
-    StreetRide tram{};
-    float rideLength()const{return tram?tram.span():Siphon::spanLength;}
+    std::vector<Transfer> rides;
+    // The transfer step is the landing on the far side. Never measure
+    // or draw the chord through the city between two platforms.
+    Transfer next(int cursor=0)const{
+        for(auto& ride:rides)if(ride.step>cursor)return ride;
+        return {};
+    }
+    void board(Step exit,StreetRide service={}){
+        auto& ride=rides.emplace_back(Transfer{int(steps.size()),service});
+        length+=ride.length();
+        steps.push_back(exit);
+    }
+    float extent(int i)const{
+        if(steps[i].move==Move::Ride)return next(i-1).length();
+        return len(steps[i].p-steps[i-1].p);
+    }
 };
 // Link a route to a berth, never to the car that happened to be there
 // when the mark was placed. The other car may be at the platform by now.
@@ -62,10 +81,10 @@ struct Boarding {
     bool tram=false;
     explicit operator bool()const{return lane!=0;}
 };
-inline Boarding platform(const Game& g,const Path& path){
-    const auto& route=path.tram;
+inline Boarding platform(const Game& g,const Path& path,const Transfer& ride){
+    const auto& route=ride.tram;
     auto line=route.enter.x;
-    const auto& step=path.steps[path.transfer];
+    const auto& step=path.steps[ride.step];
     auto f=Fold::frame(g.city.origin,path.origin);
     float age=Tramway::age(line,g.haulTime,g.city.seed);
     for(auto& car:g.city.cars)if(g.r.carrier==car.key&&car.line==line){
@@ -85,13 +104,14 @@ inline Boarding platform(const Game& g,const Path& path){
     if(g.r.carrier||len2(kerb-g.r.p)>sq(10.74f)||fabsf(kerb.x-g.r.p.x)>6.5f)return {};
     bool ready=age<Tramway::dwell-.87f;
     float wait=ready?0.f:float(Tramway::leg)-age;
-    V sill=kerb-X*(3.02f*route.from)+f.b*path.steps[path.transfer-1].up*(Tramway::threshold+.088f);
+    V sill=kerb-X*(3.02f*route.from)+f.b*path.steps[ride.step-1].up*(Tramway::threshold+.088f);
     return {kerb,sill,wait,route.span(),false,ready,route.from,true};
 }
-inline Boarding crossing(const Game& g,const Path& path){
-    if(path.transfer<=0||path.transfer>=int(path.steps.size())||!path.arrived)return {};
-    if(path.tram)return platform(g,path);
-    const auto& step=path.steps[path.transfer];
+inline Boarding crossing(const Game& g,const Path& path,int cursor=0){
+    auto ride=path.next(cursor);
+    if(!ride||ride.step>=int(path.steps.size())||!path.arrived)return {};
+    if(ride.tram)return platform(g,path,ride);
+    const auto& step=path.steps[ride.step];
     auto f=Fold::frame(g.city.origin,path.origin);
     V from=f.point(step.edge),to=f.point(step.p);
     int end=step.width>0?1:-1;
@@ -132,13 +152,14 @@ inline CrossingSignal approachingTram(const Game& g,const Path& path,int cursor)
     auto f=Fold::frame(g.city.origin,path.origin);
     V from=g.r.p;
     float distance=0;
+    auto ride=path.next(cursor);
     for(int i=cursor;i<=cursor+14&&i<int(path.steps.size());i++){
         V q=f.point(path.steps[i].p);
         if(i>cursor)distance+=len(q-from);
         from=q;
         if(distance>13.5f)break;
         if(path.steps[i].move!=Move::Walk)break;
-        if(path.tram&&i==path.transfer-1)break;
+        if(ride.tram&&i==ride.step-1)break;
         for(auto& car:g.city.cars){
             if(fabsf(q.x-car.frame.p.x)>1.73f||fabsf(g.r.p.x-car.frame.p.x)<1.723f)continue;
             float time=len(q-g.r.p)/std::max(6.f,len(g.r.v));
@@ -185,6 +206,7 @@ struct Page {
     };
     std::vector<Node> tree;
     PublicStair entrance;
+    std::vector<Shortcut> shortcuts;
     std::vector<Solid> pieces,motion;
     std::vector<Placed<LiftCar>> lifts;
     std::vector<Field> fields;
@@ -209,6 +231,8 @@ struct Page {
         auto f=placement(origin,address,seed);
         auto page=City::build(address,seed);
         entrance=std::move(page.entrance);
+        shortcuts=std::move(page.shortcuts);
+        for(auto& cut:shortcuts)cut.floor=f*cut.floor;
         pieces.reserve(page.shapes.size()+page.fittings.size()+page.roads.size()*64);
         for(auto& s:page.shapes)pieces.push_back(s.placed(f));
         for(auto& s:page.fittings)pieces.push_back(s.placed(f));

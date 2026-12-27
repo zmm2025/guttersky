@@ -62,7 +62,7 @@ bool connect(int stop){
     auto f=Fold::frame(a.cell,b.cell);
     V p=f.point(b.at);
     auto path=Plot(map).find(a.at,{p,f.b.y,b.cell,true,p});
-    if(!path.arrived||path.transfer<=0||path.steps[path.transfer].move!=Move::Ride)return false;
+    if(!path.arrived||!path.next()||path.steps[path.next().step].move!=Move::Ride)return false;
     for(double t:{.413,6.832,9.887,33.941,42.762,57.75}){
         if(!follow(a,b,path,t))return false;
     }
@@ -95,7 +95,7 @@ bool returnTrip(){
     auto car=Siphon::pose(a.cell,Siphon::trip(g.haulTime,1).distance,1);
     Atlas atlas({a.cell,homeSeed,car.p,{},{},{},0,g.haulTime,g.r.carrier});
     auto path=Plot(atlas).find(car.p,{a.at,Y,a.cell,true,a.at});
-    if(!path.arrived||path.transfer<=0)return false;
+    if(!path.arrived||!path.next())return false;
     for(double clock:{17.,36.1,43.1,67.5,70.1}){
         g.haulTime=clock;
         auto advice=crossing(g,path);

@@ -222,6 +222,7 @@ struct Ropeway:Stonework {
             // the promenade free for hand carts.
             float bx=s*10.67f;
             if(s<0){
+                b.ch.shortcuts.push_back({{at(bx,0,-2.325f),Basis::along(X)},2.531f,1.46f,.97f,false});
                 b.clad(at(bx,0,-2.837f),{1.421f,.864f,3.787f},F::CastIron);
                 b.clad(at(bx,.864f,-2.837f),{1.46f,.106f,3.932f},F::Copper);
                 if(!b.broad())for(float face:{-.733f,.733f})
@@ -230,6 +231,7 @@ struct Ropeway:Stonework {
             }else{
                 b.clad(at(bx,0,1.181f),{.897f,.669f,.81f},F::Basalt);
                 b.tube(at(bx,.545f,1.181f),at(bx,2.316f,1.181f),.274f,Kind::Pipe,Steam);
+                b.ch.shortcuts.push_back({{at(bx,0,2.617f),Basis::along(X)},1.986f,1.214f,1.2035f,true});
                 b.box(at(bx,1.521f,2.617f),{2.937f,.635f,1.214f},Kind::Gate,Intake,Basis::along(X));
                 b.tube(at(bx,2.112f,1.18f),at(bx,2.112f,4.056f),.298f,Kind::Pipe,Steam);
                 if(!b.broad())for(float d:{1.624f,3.339f})

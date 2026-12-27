@@ -126,6 +126,13 @@ struct Ui {
         bool nearby=path.pin.nearby();
         const char *label=won?(nearby?"NEARBY":"HERE"):guide.busy?"...":!path.arrived?"NO LINK":
             TextFormat(nearby?"NEAR  %.0f m":"%.0f m",d);
+        switch(guide.cue(frame.local(game.r.p))){
+            case routes::Move::Slide:label="SHIFT  SLIDE";break;
+            case routes::Move::Vault:label="VAULT";break;
+            case routes::Move::Jump:label="SPACE  JUMP";break;
+            case routes::Move::Mantle:label="SPACE  CLIMB";break;
+            default:break;
+        }
         if(traffic&&!won)label="TRAM";
         if(lift&&!won){
             if(lift.ready)label=lift.aboard?"EXIT":"BOARD";

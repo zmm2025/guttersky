@@ -18,21 +18,22 @@ struct Ribbon {
         if(n<2||!guide.path.arrived)return;
         Frame3 local=guide.local(g);
         if(auto s=routes::approachingTram(g,guide.path,guide.first))n=std::min(n,s.cut);
-        if(guide.path.tram&&guide.first<guide.path.transfer){
-            auto signal=routes::crossing(g,guide.path);
+        auto ride=guide.path.next(guide.first);
+        if(ride.tram){
+            auto signal=routes::crossing(g,guide.path,guide.first);
             if(signal.aboard&&!signal.ready)return;
             // Paint the open car itself while it pulls in. Follow its
             // bogies so that a stopped train never paints its neighbour.
             for(const auto& car:g.city.cars){
-                if(!car.open()||car.line!=guide.path.tram.enter.x)continue;
+                if(!car.open()||car.line!=ride.tram.enter.x)continue;
                 bool seated=signal&&signal.aboard;
-                V platform=local.point(path[guide.path.transfer].edge);
+                V platform=local.point(path[ride.step].edge);
                 if(!seated){
                     if(len2(platform-g.r.p)>sq(37.f))break;
                     float ahead=dot(car.frame.p-platform,car.frame.b.z)*Tramway::direction(car.line);
                     if(ahead<-.39f||ahead>42.f)break;
                 }
-                int side=seated?guide.path.tram.to:guide.path.tram.from;
+                int side=seated?ride.tram.to:ride.tram.from;
                 V mark=car.sill()+car.frame.b.y*1.253f+X*(side*1.19f);
                 V axis=car.frame.b.z,up=car.frame.b.y;
                 contact[0]={mark.x,mark.y,mark.z,4.314f};
@@ -82,8 +83,9 @@ struct Ribbon {
             V dest=local.b*b.up;
             V forward=norm(reject(q-p,y),norm(reject(next,y),Z));
             if(move==Move::Ride){
+                if(i+1!=ride.step){active=false;continue;}
                 active=false;
-                if(auto car=routes::crossing(g,guide.path);car&&car.ready){
+                if(auto car=routes::crossing(g,guide.path,guide.first);car&&car.ready){
                     V up=car.aboard?dest:y;
                     if(car.tram){
                         V a=car.aboard?car.deck:car.island;
@@ -114,12 +116,13 @@ struct Ribbon {
             if(move!=Move::Walk&&count<4&&len2(p-eye)<sq(40.f)){
                 V center=local.point(b.edge),side=local.b*b.side;
                 if(move==Move::Vault||move==Move::Mantle)center-=y*.246f;
+                if(move==Move::Slide)center+=y*.148f;
                 if(move==Move::Lift){
                     if(auto wait=guide.lift(g))center=wait.deck;
                     side=norm(cross(side,y),Z);
                 }
                 contact[3*count]={center.x,center.y,center.z,b.width};
-                contact[3*count+1]={side.x,side.y,side.z,move==Move::Jump||move==Move::Drop?.346f:move==Move::Lift?1.662f:.524f};
+                contact[3*count+1]={side.x,side.y,side.z,move==Move::Jump||move==Move::Drop?.346f:move==Move::Lift?1.662f:move==Move::Slide||move==Move::Vault?.756f:.524f};
                 contact[3*count+2]={y.x,y.y,y.z,move==Move::Lift?.674f:move==Move::Vault?.592f:.364f};
                 count++;
             }
@@ -142,6 +145,8 @@ struct Ribbon {
                     }
                     if(t>.54f&&i+2<n&&path[i+2].move==Move::Walk)
                         point+=(next-(q-p))*(.104f*sq((t-.54f)/.46f));
+                }else if(move==Move::Slide){
+                    point+=up*(.188f*sq(sinf(pi*t)));
                 }else if(move==Move::Vault||move==Move::Mantle){
                     // A highlight can extend toward the centre of the
                     // whole rail. The line crosses it where the runner

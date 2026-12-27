@@ -62,8 +62,9 @@ struct Reach {
     u32 carrier=0;
     float lead=-1;
     bool planted=false;
-    float approach=0,allowance=0,eyeHeight=0,incoming=0,inset=0;
+    float approach=0,allowance=0,eyeHeight=0,incoming=0,inset=0,depth=0;
     bool spring=false;
+    float preload=.31f;
     V edge=X,normal=Y;
     // Offsets from the hand travel in the frame of the moving sill.
     std::array<V,2> foothold{},press{};
@@ -223,7 +224,27 @@ struct Runner {
     V right() const{return norm(cross(forward,up),X);}
     V facing() const{return forward*cosf(pitch)+up*sinf(pitch);}
     float vaultLoad(float gap)const{
-        return ease(.08f,.9f,reachArm)*ease(2.12f,.29f,gap)*ease(-1.59f,-.26f,gap);
+        return ease(.03f,.788f,reachArm)*ease(2.12f,.49f,gap)*ease(-1.92f,-.283f,gap);
+    }
+    // The tucked legs and the head travel on different arcs. Rise
+    // before the hand touches, carry the hips past the wrist, then
+    // unfold into the next stride while the feet descend.
+    float vaultHips(float gap)const{
+        // Measure from the plane under the palm. On a curve gravity
+        // turns several degrees during flight, even over a flat stall.
+        float height=.943f+dot(reach.from-reach.hand,reach.normal);
+        float over=ease(-.031f,.874f,reach.phase());
+        float arc=lerp(height,.493f,over)+.083f*ease(.289f,-.886f,gap);
+        if(reach.left<=0)arc+=.267f*std::clamp(dot(p-reach.hand,reach.normal),-.61f,0.f);
+        return arc;
+    }
+    float springHips()const{return lerp(reach.preload,.409f,ease(.31f,.213f,spring));}
+    float springLoad()const{return ease(.118f,.31f,spring);}
+    float vaultSupport(float gap)const{
+        // The arm swings away before the legs have unfolded. Releasing
+        // the tuck at the wrist's speed causes another hop after contact.
+        if(reach.left>0)return ease(.002f,.704f,reachArm);
+        return ease(.014f,.077f,reachArm)*ease(-4.328f,-2.121f,gap);
     }
     float speed() const{return len(reject(v,grounded?floorN:up));}
     bool moving()const{return len2(v)>1.f;}
@@ -328,6 +349,14 @@ struct Runner {
         reach.lead=dot(right(),dir)<-.043f?1.f:-1.f;
         reach.edge=norm(cross(top.normal,face.normal),right());
         reach.normal=top.normal;
+        if(!high){
+            // The normal points out of the near face. Measure to the
+            // far face in that direction, even on a skew approach.
+            V out=reach.out();
+            auto& s=*top.hit;
+            float across=dot(abs3(s.b.local(out)),s.r);
+            reach.depth=std::clamp(across+dot(reach.lip()-s.c,out),.053f,2.336f);
+        }
         for(int i=0;i<2;i++){
             // On a wall the heel of the palm belongs at the coping.
             // Farther in, a low elbow would pass through the parapet.
@@ -399,6 +428,15 @@ struct Runner {
         if(!high&&grounded&&pace>5.25f&&rise>.37f){
             auto behind=ray(top.point+dir*.94f+up*.24f,-up,.74f,scene);
             reach.spring=bar||!behind||face.hit->kind==Kind::Vault||face.hit->kind==Kind::Counter;
+            // A bench can have enough space for a vault under its awning
+            // but no headroom for the second push. Check the rising arc,
+            // including the space just beyond the planted shoe.
+            for(float t=.051f;reach.spring&&t<.294f;t+=.057f){
+                V at=top.point+dir*(carry*t)+up*.556f;
+                float crown=1.158f+t*(10.82f-15.f*t);
+                auto roof=ray(at,up,crown,scene);
+                if(roof&&dot(roof.normal,up)<-.65f&&roof.hit->kind!=Kind::Bar)reach.spring=false;
+            }
         }
         if(!high&&request&&face.t>.56f&&face.t<std::max(2.5f,pace*.216f))reward(Link::Vault,1.15f);
         scramble.active=false;
@@ -467,6 +505,10 @@ struct Runner {
             // The shoe drives off the top while it is still underneath us.
             // Leave a normal vault alone when the runner releases early.
             if(clear(p+up*.58f,up,height,radius,scene)){
+                // Start the extension at the actual hip height at push-off.
+                // The foot is lower here on a short rail than on a wide box.
+                float load=vaultHips(gap)+.081f*ease(.08f,.69f,t);
+                reach.preload=std::clamp(load+dot(reach.hand-p,reach.normal),.201f,.457f);
                 reach.left=0;reach.spring=false;
                 spring=.31f;drive=std::min(2.18f,drive+.58f);
                 launch(10.82f,ev,Cue::Jump);
@@ -482,7 +524,7 @@ struct Runner {
                 float phase=std::clamp(.054f+behind/strideLength(),.067f,.227f);
                 stride=tau*phase+(reach.lead>0?0.f:pi);
             }
-            v+=up*(reach.high?.11f:1.5f);
+            v+=up*(reach.high?.11f:.865f);
             plant=reach.high?.028f:.11f;airTime=0;jumpAge=.17f;
         }
     }

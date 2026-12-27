@@ -178,6 +178,55 @@ struct Architecture {
                 arrow(m,p-w*(i*.52f),-u,w,.56f,Route);
         }
     }
+    void fittings(const Solid& s){
+        auto [u,v,w]=s.b;
+        auto [a,b,c]=s.r;
+        bool shutter=s.kind==Kind::Gate;
+        bool mail=s.key&Station;
+        bool flowers=s.key&Shop;
+        Ink rim=mail?Hibiscus:flowers?(shutter?Suncloth:Plank):Verdigris;
+        Ink body=mail?Enamel:flowers?(shutter?Zinc:Fir):Bronze;
+        m.casing(s.c,s.r*2,.036f,body,s.b);
+        float edge=shutter?-1.f:1.f;
+        m.box(s.c+v*((b-.043f)*edge),{2*a+.028f,.106f,2*c+.027f},rim,s.b);
+        if(lod>1)return;
+        for(float hand:{1.f,-1.f}){
+            V f=w*hand,right=u*hand,p=s.c+f*(c+.008f);
+            if(shutter&&flowers){
+                for(int i=-7;i<=7;i++){
+                    V rib=p+v*(i*b*.119f);
+                    m.rect(rib,right*(a-.017f),v*.009f,Deep);
+                    m.rect(rib+v*.018f,right*(a-.017f),v*.008f,Enamel);
+                }
+                signboard(p+f*.008f+v*.36f,right,v,1.63f,.416f,"GOODS",Cinder,Lime);
+                m.rect(p+f*.008f-v*.691f,right*(a-.039f),v*.072f,Hibiscus);
+            }else if(shutter){
+                for(float d:{-1.f,1.f}){
+                    V valve=p+right*(d*.623f);
+                    m.rect(valve,right*.457f,v*.243f,Cinder);
+                    for(int i=0;i<4;i++)
+                        m.rect(valve+right*(i*.211f-.318f)+f*.01f,right*.068f,v*.196f+right*.081f,Suncloth);
+                }
+            }else if(mail){
+                for(int i=-2;i<=2;i++){
+                    V hatch=p+right*(i*.474f);
+                    m.rect(hatch,right*.218f,v*(b*.739f),i?Hibiscus:Peacock);
+                    m.rect(hatch+v*.152f+f*.013f,right*.177f,v*.036f,Deep);
+                    numeral(m,hatch-v*.086f+f*.013f,right,v,.174f,3+i,Lime);
+                }
+            }else{
+                m.rect(p,right*(a-.067f),v*(b-.129f),Deep);
+                for(int i=-5;i<=5;i++)
+                    m.rect(p+f*.008f+right*(i*.217f),right*.092f,v*(b-.153f),Plank);
+                signboard(p+f*.014f,right,v,1.622f,.283f,"CUTTINGS",Fir,Lime);
+            }
+            if(!lod)for(float k:{-1.f,1.f}){
+                V end=p+right*(k*(a-.074f));
+                m.rect(end+f*.026f,right*.033f,v*(b-.036f),rim);
+                for(float y:{-.63f,.63f})m.rect(end+f*.03f+v*(y*b),right*.014f,v*.018f,Zinc);
+            }
+        }
+    }
     void equipment(const Solid& s){
         const auto &[u,v,w]=s.b;
         float a=s.r.x,b=s.r.y,c=s.r.z;
@@ -208,6 +257,7 @@ struct Architecture {
             m.box(s.c+v*(b-.65f)+u*.94f,{.5f,1.25f,.16f},Yellow);
             return;
         }
+        if(s.key&(Shop|Station|Steam|Bay)){fittings(s);return;}
         m.box(s.c,s.r*2,s.kind==Kind::Vault?Steel:Carbon,s.b);
         if(lod>1)return;
         bool gate=s.kind==Kind::Gate;

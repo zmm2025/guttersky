@@ -1,5 +1,6 @@
 #include "game/practice.hpp"
 #include "game/posture.hpp"
+#include "view/camera.hpp"
 #include <cstdio>
 #include "pace.hpp"
 using namespace gs;
@@ -138,6 +139,15 @@ int actual(Route route,bool flying=false){
             if(t>.06f&&fabsf(eye-lastEye)>6.5f*tick)c.errors++;
             if(t>.19f&&t<.33f&&eye<lastEye)yield+=lastEye-eye;
             if(t>.72f&&t<.93f&&eye>lastEye)drive+=eye-lastEye;
+            lastEye=eye;
+        }
+        if(route==Lamp){
+            auto lens=eyes(r,74.f,1.f);
+            float eye=dot(lens.p,r.up);
+            if(r.spring>.116f){
+                V neck=lens.p-c.track.now.chest;
+                if(dot(neck,r.up)<.069f||len(neck)>.34f||fabsf(eye-lastEye)>.147f)c.errors++;
+            }
             lastEye=eye;
         }
         spring|=r.spring>0;
@@ -511,6 +521,67 @@ int pillars(){
     return errors!=0;
 }
 
+int counters(){
+    int passed=0,total=0;
+    float low=100,peak=0;
+    for(Cell id:{Cell{5,0,1},Cell{0,0,-4},Cell{},Siphon::aqueduct}){
+        auto city=City::build(id,homeSeed);
+        for(auto& bay:city.shortcuts)if(!bay.under)for(int side:{-1,1})for(int mode:{0,1,2,3}){
+            auto f=bay.floor;
+            V dir=f.b.z*float(side),center=f.p+Y*bay.lip;
+            V from=f.p-dir*(id==Siphon::aqueduct?13.f:8.32f)+Y*.012f;
+            Game g;g.restart(homeSeed,{id,from,dir});
+            auto& r=g.r;
+            Check c;
+            bool asked=false;
+            int plant=0,seen=0,visible=0;
+            float top=0,clear=100;
+            for(int k=0;k<550;k++){
+                float gap=dot(f.p-r.p,dir);
+                if(gap< -4.7f)break;
+                Input in;
+                in.advance=1;in.walk=mode==2;
+                if((mode==1||mode==3)&&!asked&&gap<2.146f)asked=in.jump=in.jumpDown=true;
+                if(mode==3&&asked)in.jumpDown=true;
+                g.step(in);
+                c.sample(r,g.city.near);
+                auto& b=c.track.now;
+                // Holding jump under the canopy must still clear the stall
+                // without pushing the runner up through the roof.
+                if(r.spring>0)c.errors++;
+                top=std::max(top,b.pelvis.y-center.y);
+                for(auto& foot:b.legs)for(float u:{-.073f,.083f,.227f})for(float v:{-.052f,.052f}){
+                    V p=foot.end+foot.along*u+cross(foot.along,foot.normal)*v-foot.normal*Posture::sole;
+                    V q=f.b.local(p-center);
+                    float d=std::max({q.y,fabsf(q.x)-bay.width*.5f,fabsf(q.z)-bay.depth*.5f});
+                    clear=std::min(clear,d);
+                }
+                if(r.reach.left<=0||r.reach.high)continue;
+                int i=r.reach.lead>0;
+                auto& hand=b.arms[i];
+                V palm=hand.end-hand.normal*Posture::palm+hand.along*.061f;
+                bool fixed=r.palms[i].fixed&&len(palm-r.palms[i].at)<.03f;
+                plant+=fixed;
+                auto lens=eyes(r,74.f,1.f);
+                V v=palm-lens.p;
+                float h=dot(v,lens.dir)*tanf(.5f*rad*lens.fov);
+                if(h>.05f&&fabsf(dot(v,lens.up))<.98f*h&&fabsf(dot(v,lens.right()))<1.67f*h){
+                    visible+=fixed;
+                    seen+=hand.open>.75f;
+                }
+            }
+            low=std::min(low,clear);peak=std::max(peak,top);
+            total++;
+            bool ok=clear>.009f&&top<.695f&&plant>=6&&seen>=6&&visible>=1&&c.errors==0&&c.holdError<.018f;
+            passed+=ok;
+            if(!ok)printf("counter %d, gap %.3f rise %.3f hold %.3f errors %d contact %d seen %d in view %d\n",
+                          total,clear,top,c.holdError,c.errors,plant,seen,visible);
+        }
+    }
+    printf("Counters %d/%d, least shoe clearance %.3f, highest hip %.3f\n",passed,total,low,peak);
+    return total<32||passed!=total;
+}
+
 int movingLip(){
     Runner r;Events e;Check c;
     r.p={0,0,.45f};r.v=-Z*9.f;
@@ -542,7 +613,7 @@ int movingLip(){
 }
 }
 int main(){
-    int failed=laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
+    int failed=counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
         failed+=inclined(s,angle,Basis{}.turn(Y,s*.3f).turn(X,1.237f*s));

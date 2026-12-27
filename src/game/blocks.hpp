@@ -67,6 +67,13 @@ struct PublicStair {
     V xz{},radius{};
     explicit operator bool()const{return !up.empty();}
 };
+// The level approach to a real work surface, measured from the floor.
+// Both directions share its clear width and the contact height.
+struct Shortcut {
+    Frame3 floor;
+    float width,depth,lip;
+    bool under;
+};
 struct Chunk {
     Cell id{};
     u64 key{};
@@ -90,6 +97,7 @@ struct Chunk {
     Hauler route{};
     V hub{};
     PublicStair entrance;
+    std::vector<Shortcut> shortcuts;
     int district{};
 };
 inline int district(Cell c,u64 seed){

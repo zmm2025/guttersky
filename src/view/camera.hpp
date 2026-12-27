@@ -75,12 +75,20 @@ inline Lens eyes(const Runner& r,float fov,float motion){
         float gap=dot(r.reach.hand-r.p,r.reach.dir);
         vault=r.vaultLoad(gap);
         float step=r.spring>0?1.f:(r.reach.spring?ease(.035f,.076f,r.held):0.f);
-        float release=r.spring>0?ease(.317f,.284f,r.spring)*ease(.202f,.284f,r.spring):0.f;
-        float height=.819f+.072f*step+.121f*ease(.181f,-.816f,gap);
-        float lower=std::clamp(dot(p-r.reach.hand,r.up)-height,0.f,.636f);
-        p-=r.up*(lower*vault*(1.f-.291f*release));
-        p+=r.right()*(-.033f*r.reach.lead*vault);
-        p+=r.reach.dir*((.194f-.104f*down)*vault*ease(1.29f,.16f,gap));
+        float neck=.678f-.205f*vault;
+        if(r.spring>0){
+            // The foot has already left the lip. Measure from the rising
+            // body until the leg straightens, as in the outside pose.
+            float above=r.springHips()+neck;
+            p+=r.up*((above-dot(p-r.p,r.up))*r.springLoad());
+        }else{
+            float over=std::min(r.vaultHips(gap)+neck+.061f*step,1.239f+.093f*step);
+            V n=r.reach.normal;
+            float lower=(dot(p-r.reach.hand,n)-over)/std::max(.7f,dot(n,r.up));
+            p-=r.up*(std::clamp(lower,-.072f,.716f)*r.vaultSupport(gap));
+        }
+        p+=r.right()*(-.066f*r.reach.lead*vault);
+        p+=r.reach.dir*((.111f-.082f*down)*vault*ease(.395f,-.287f,gap));
     }
     float set=r.reach.high?r.reachArm:0.f;
     float press=r.reach.high?ease(.348f,.681f,r.reach.phase()):0.f;
@@ -98,7 +106,11 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     p-=r.forward*(r.ascent*.107f*(1.f-down));
     float tilt=(r.ascent*.253f*(1-set)+set*lerp(.463f,-.417f,ease(.261f,.596f,r.reach.phase()))*ease(1.111f,.704f,r.reach.phase()))*
                ease(1.12f,.29f,fabsf(r.pitch));
-    tilt-=.126f*vault*ease(1.006f,.361f,fabsf(r.pitch));
+    if(vault>0){
+        float gap=dot(r.reach.hand-r.p,r.reach.dir);
+        float glance=ease(.028f,.761f,r.reachArm)*ease(2.354f,.942f,gap)*ease(-.681f,.605f,gap);
+        tilt-=(.078f*vault+.235f*glance)*ease(.894f,.149f,fabsf(r.pitch));
+    }
     p+=r.right()*(turn*r.kickOff*.089f*motion);
     // Nod about the player's right axis, even at the pitch limits. Projecting
     // gravity into the image flips both axes as a nod passes through vertical.
