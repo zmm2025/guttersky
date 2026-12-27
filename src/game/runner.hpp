@@ -19,6 +19,11 @@ enum class Tread:u8 { Default, Timber, Slate, Metal, Tile, Canvas };
 inline Tread footing(const Solid& ground){
     if((ground.kind==Kind::Bend||ground.kind==Kind::Awning)&&
        (ground.key&(Laundry|Band))==(Laundry|Band))return Tread::Canvas;
+    if(ground.kind==Kind::Bend&&(ground.key&Footbridge::spanTag)==Footbridge::spanTag){
+        if(ground.key&Shop)return Tread::Timber;
+        if(ground.key&(Station|Overlook))return Tread::Tile;
+        return Tread::Metal;
+    }
     if(ground.kind==Kind::Cask)return Tread::Timber;
     if(ground.kind==Kind::Cladding){
         switch(Finish(ground.key)){
@@ -191,6 +196,8 @@ struct Runner {
         V top{},from{},axis{},normal{};
         float height=0,tall=0,duration=0,age=0,line=0,length=0,pace=0,lock=0;
         bool active=false;
+        unsigned mark=0;
+        float bank=0;
         float clearance(V up)const{return radius/std::max(.62f,dot(normal,up))-radius+.018f;}
         V arc(float t,V up)const{
             V point=top+axis*line+up*clearance(up);

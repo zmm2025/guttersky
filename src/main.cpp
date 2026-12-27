@@ -182,6 +182,7 @@ struct App {
     RoofRun roof;
     CornerRun corner;
     RailRun brass;
+    MarqueeRun marquee;
     GardenRun gardens;
     ArcadeRun hall;
     Cell market{};
@@ -294,7 +295,7 @@ struct App {
                 r.forward=norm(reject(gaze,Y));r.pitch=asinf(gaze.y);
                 pose=previous=r;
                 Lens camera=eyes(r,opts.fov,opts.motion);
-                routes::Request req{game.city.origin,game.city.seed,r.p,camera.p,camera.dir};
+                routes::Request req{game.city.origin,game.city.seed,r.p,camera.p,camera.dir,{},1,cap.elapsed,r.carrier};
                 routes::Atlas map(req);
                 auto goal=cap.take=="navigate"||cap.take=="pin"||cap.take=="ticket"?map.pick(req.eye,req.aim):
                     routes::Pin{target,map.vertical(target),{},true,target};
@@ -310,6 +311,10 @@ struct App {
             }
             if(cap.take=="laundry"){
                 game.restart(game.city.seed,WashRun::start(game.city.seed));
+                pose=previous=game.r;
+            }
+            if(cap.take=="marquee"){
+                game.restart(game.city.seed,MarqueeRun::start());
                 pose=previous=game.r;
             }
             if(cap.take=="banister"){
@@ -578,6 +583,7 @@ struct App {
                     }
                     else if(cap.take=="crossarm"||cap.take=="wallstep")in=roof.input(game,cap.take=="crossarm");
                     else if(cap.take=="laundry")in=WashRun{}.input(game);
+                    else if(cap.take=="marquee")in=marquee.input(game);
                     else if(cap.take=="banister")in=brass.input(game);
                     else if(cap.take=="corner")in=corner.input(game);
                     else if(cap.take=="wallpass")in=WallPass{}.input(game);

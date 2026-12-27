@@ -184,6 +184,8 @@ int moving(){
         Tramway::Car car{};
         car.first=i%3==0;car.last=i%3==2;car.stopped=i%2;car.line=i;
         art.coach(car,3);check("tram",i);
+        car.n=Tramway::van;car.first=car.last=false;
+        art.coach(car,3);check("mail van",i);
     }
     printf("%d moving meshes, %d conflicts covering %.5f m2\n",models,errors,total);
     return errors;
@@ -241,6 +243,12 @@ int planters(){
 }
 int main(){
     int errors=moving()+planters()+softSurfaces();
+    // Covered shop bridges, exposed pipe galleries and a suspension span
+    // should agree with the far side even one level apart.
+    for(int level:{0,1,2}){
+        errors+=inspect({{2,0,-3},{2,0,-4},{3,0,-3}},level,level+1);
+        errors+=inspect({{1,0,-6},{1,0,-7},{2,0,-6}},level,level+1);
+    }
     for(int level:{0,1,2,3})errors+=inspect({Cell{},-CZ,CX-CZ,CX},level);
     for(int level:{0,1,2,3})errors+=inspect({Cell{},CZ,CZ+CZ},level);
     for(int level:{0,1,2}){

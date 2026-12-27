@@ -460,7 +460,59 @@ struct TransitArt {
                 m.rect(sill+Z*(i*1.988f),X*.087f,-Z*.612f,side==trip.lane?lamp:Carbon);
         }
     }
+    void mailVan(const Tramway::Car& car,float distance){
+        constexpr float w=Tramway::width*.5f,h=Tramway::apron,d=Tramway::length*.5f;
+        constexpr float bay=Tramway::opening,sill=Tramway::threshold;
+        Ink trim=Tramway::direction(car.line)>0?Vermilion:Yellow;
+        m.casing(Y*(sill*.5f),{w*2,sill,d*2},.044f,DarkPlate);
+        m.casing(Y*(h-.14f),{w*2,.28f,d*2-.061f},.072f,trim);
+        m.box(Y*(h-.292f),{w*2-.13f,.06f,2*bay+.51f},China);
+        for(float k:{-1.f,1.f}){
+            V n=Z*k,x=X*k;
+            float depth=d-bay;
+            V locker=n*(bay+.5f*depth)+Y*1.391f;
+            m.casing(locker,{w*2-.022f,2.53f,depth-.007f},.082f,China);
+            m.casing(n*(d+.157f)+Y*1.52f,{2.06f,2.36f,.45f},.123f,Rubber);
+            V face=n*(bay-.009f);
+            m.rect(face+Y*1.421f,-x*1.156f,Y*1.136f,Slate);
+            m.rect(face+Y*1.86f-n*.007f,-x*1.064f,Y*.459f,Tint);
+            m.rect(face+Y*.709f-n*.008f,-x*1.06f,Y*.348f,Louver);
+            V beam=x*w;
+            m.rect(beam+Y*(h-.14f)+x*.004f,-n*2.842f,Y*.069f,car.stopped?Ice:DarkPlate);
+            if(distance>143)continue;
+            for(float j:{-1.f,1.f}){
+                V casing=locker+X*(j*(w-.004f));
+                m.rect(casing,-Z*(j*(.5f*depth-.094f)),Y*.777f,trim);
+                m.rect(casing+X*(j*.006f)+Y*.39f,-Z*(j*.422f),Y*.189f,Black);
+                m.rect(casing+X*(j*.013f)+Y*.39f,-Z*(j*.331f),Y*.057f,car.stopped?Light:Yellow);
+                V grip=n*(bay-.074f)+X*(j*1.137f);
+                m.pipe(grip+Y*.376f,grip+Y*2.622f,.036f,.036f,Yellow,6);
+                V wheel=n*3.39f+X*(j*.917f)+Y*.282f;
+                m.pipe(wheel-X*.227f,wheel+X*.227f,.36f,.36f,Carbon,10);
+            }
+            V edge=Y*(sill+.011f)+x*(w-.152f);
+            m.rect(edge,x*.082f,-n*(bay-.071f),Yellow);
+            V strip=Y*(h-.329f)+x*.718f;
+            m.rect(strip,x*.065f,n*(bay-.13f),Light);
+            if(distance>65.f)continue;
+            m.rect(face-n*.013f+Y*2.395f,-x*1.117f,Y*.102f,DarkPlate);
+            lettering(m,face-n*.021f+Y*2.396f,-x,Y,.139f,"PARCELS",Chalk);
+            m.rect(face-n*.016f+Y*1.243f,-x*1.146f,Y*.061f,Yellow);
+            for(float j:{-.54f,0.f,.54f})
+                m.rect(face-n*.016f+Y*1.86f+x*j,-x*.014f,Y*.458f,Steel);
+            V plate=beam+Y*(h-.14f)+x*.011f;
+            m.rect(plate,-n*1.37f,Y*.116f,Carbon);
+            lettering(m,plate+x*.01f,-n,Y,.156f,"NIGHT POST",Light);
+            m.rect(edge+Y*.007f-x*.246f,x*.023f,-n*(bay-.073f),Chalk);
+        }
+        if(distance>163)return;
+        m.rect(Y*(sill+.005f),X*.948f,-Z*(bay-.057f),Grating);
+        m.rect(Y*(h+.004f),X*1.083f,-Z*3.928f,Steel);
+        m.rect(Y*(h+.01f),X*.738f,-Z*.769f,Black);
+        numeral(m,Y*(h+.018f),X,-Z,.88f,car.n+1,Chalk);
+    }
     void coach(const Tramway::Car& car,float distance){
+        if(car.open()){mailVan(car,distance);return;}
         constexpr float a=Tramway::width*.5f,b=Tramway::apron,c=Tramway::length*.5f;
         bool close=distance<78,nearby=distance<159;
         Ink trim=imod(car.line,10)==0?Vermilion:Yellow;

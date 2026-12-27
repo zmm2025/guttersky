@@ -9,7 +9,7 @@ struct Pin {
     Cell owner{};
     bool valid=false;
     V target{},face{};
-    bool fixed=false;
+    bool fixed=false,ticket=false;
     bool facade()const{return len2(face)>.61f&&dot(up,face)<.55f;}
     bool nearby()const{return facade()&&len2(target-p)>sq(2.68f);}
 };
@@ -30,6 +30,13 @@ struct Step {
     float width=0;
     Kind material{};
 };
+struct StreetRide {
+    Cell enter{},exit{};
+    int from=0,to=0;
+    explicit operator bool()const{return to!=0;}
+    int count()const{return int((enter.z-exit.z)*Tramway::direction(enter.x)/Tramway::stationInterval);}
+    float span()const{return float(count()*Tramway::spacing);}
+};
 struct Path {
     Cell origin{};
     Pin pin{};
@@ -38,6 +45,8 @@ struct Path {
     bool arrived=false;
     float length=0;
     int transfer=-1;
+    StreetRide tram{};
+    float rideLength()const{return tram?tram.span():Siphon::spanLength;}
 };
 // Link a route to a berth, never to the car that happened to be there
 // when the mark was placed. The other car may be at the platform by now.
@@ -46,10 +55,38 @@ struct Boarding {
     float seconds=0,remaining=0;
     bool aboard=false,ready=false;
     int lane=0;
+    bool tram=false;
     explicit operator bool()const{return lane!=0;}
 };
+inline Boarding platform(const Game& g,const Path& path){
+    const auto& route=path.tram;
+    auto line=route.enter.x;
+    const auto& step=path.steps[path.transfer];
+    auto f=Fold::frame(g.city.origin,path.origin);
+    float age=Tramway::age(line,g.haulTime,g.city.seed);
+    for(auto& car:g.city.cars)if(g.r.carrier==car.key&&car.line==line){
+        Cell last=Tramway::lastStop(g.city.origin,line,g.haulTime,g.city.seed);
+        int stops=int((last.z-route.exit.z)*Tramway::direction(line)/Tramway::stationInterval);
+        float eta=float(stops*Tramway::leg)-age;
+        bool now=stops==0&&age<Tramway::dwell-.387f;
+        if(!now&&stops<=0)return {};
+        // Use the same axle as the street geometry when measuring the
+        // distance left. The chord cuts through buildings on a bend.
+        double pace=Tramway::trip(g.haulTime,line,g.city.seed).p*Tramway::direction(line);
+        float along=float(Tramway::spacing*(pace/Tramway::spacing-floor(pace/Tramway::spacing)));
+        float left=now?0.f:std::max(0.f,float(stops*Tramway::spacing)-along);
+        return {f.point(step.p),car.sill(),std::max(0.f,eta),left,true,now,route.to,true};
+    }
+    V kerb=f.point(step.edge);
+    if(g.r.carrier||len2(kerb-g.r.p)>sq(10.74f)||fabsf(kerb.x-g.r.p.x)>6.5f)return {};
+    bool ready=age<Tramway::dwell-.87f;
+    float wait=ready?0.f:float(Tramway::leg)-age;
+    V sill=kerb-X*(3.02f*route.from)+f.b*path.steps[path.transfer-1].up*(Tramway::threshold+.088f);
+    return {kerb,sill,wait,route.span(),false,ready,route.from,true};
+}
 inline Boarding crossing(const Game& g,const Path& path){
-    if(path.transfer<=0||!path.arrived)return {};
+    if(path.transfer<=0||path.transfer>=int(path.steps.size())||!path.arrived)return {};
+    if(path.tram)return platform(g,path);
     const auto& step=path.steps[path.transfer];
     auto f=Fold::frame(g.city.origin,path.origin);
     V from=f.point(step.edge),to=f.point(step.p);
@@ -97,6 +134,7 @@ inline CrossingSignal approachingTram(const Game& g,const Path& path,int cursor)
         from=q;
         if(distance>13.5f)break;
         if(path.steps[i].move!=Move::Walk)break;
+        if(path.tram&&i==path.transfer-1)break;
         for(auto& car:g.city.cars){
             if(fabsf(q.x-car.frame.p.x)>1.73f||fabsf(g.r.p.x-car.frame.p.x)<1.723f)continue;
             float time=len(q-g.r.p)/std::max(6.f,len(g.r.v));
@@ -311,6 +349,20 @@ struct Atlas {
                     V point=f.point(Siphon::island(-coach.trip.from));
                     ferry={point,f.b.y,next,true,on.point};
                 }
+            });
+            Tramway::traffic(origin,p,clock,clock,seed,std::min(365.f,hit.t),[&](const Tramway::Car& car){
+                car.parts([&](Solid hull){
+                    auto on=ray(p,dir,hit.t,{&hull,1});
+                    if(!on)return;
+                    hit.t=on.t;
+                    auto here=Fold::nearest(origin,car.frame.p);
+                    auto stop=Tramway::lastStop(here,car.line,clock,seed);
+                    auto next=Tramway::after(stop);
+                    int side=p.x<car.frame.p.x?-1:1;
+                    auto f=Fold::frame(origin,next);
+                    V goal=f.point(Tramway::doorstep(next,seed,side));
+                    ferry={goal,f.b.y,next,true,on.point,{},true,true};
+                });
             });
             if(ferry.valid)return ferry;
         }

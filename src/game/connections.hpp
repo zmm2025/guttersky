@@ -1,4 +1,5 @@
 #pragma once
+#include "footbridge.hpp"
 namespace gs {
 
 // Survey real roof edges and landings on both sides before shaping a crossing.
@@ -212,8 +213,13 @@ inline void Fabric::link(Cell target){
         // Each end follows the roof edge it joins. Rotate the crossfall
         // along the span, including when two lots have different gravity.
         float depth=station?1.05f:.69f;
-        Road lane=Road::curved(p,c,e,q,pick.width,depth,Kind::Bend,Main|Branch|(station?Courtyard:Viaduct),parts);
+        u64 pattern=hashCell(id,seed+(east?667:891));
+        unsigned role=Footbridge::use(land.place,next.place,pattern,length);
+        Road lane=Road::curved(p,c,e,q,pick.width,depth,Kind::Bend,Footbridge::spanTag|role|(pattern&1?Reverse:Plain),parts);
         bool good=true;
+        // Favour a two-way deck, even when a short span has a narrow
+        // bearing. Fall back to the exact seat if the flared rim hits.
+        float width=std::max(pick.width,2.49f);
         for(int i=0;i<=parts;++i){
             auto &u=lane.points[i];
             V up=norm(lerp(Y,other.b.y,float(i)/parts));
@@ -221,34 +227,27 @@ inline void Fabric::link(Cell target){
             if(dot(u.b.y,up)<.75f){good=false;break;}
             V v=lane.points[std::min(i+1,parts)].p;
             if(i==parts)v=u.p+u.b.z*.12f;
-            float w=.5f*pick.width-.37f;
-            if(!C::admits(a,up,u.p,v,w)||!C::admits(b,up,u.p,v,w)){good=false;break;}
+            auto clear=[&](float span){
+                float w=.5f*span-.37f;
+                return C::admits(a,up,u.p,v,w)&&C::admits(b,up,u.p,v,w);
+            };
+            if(clear(width))continue;
+            if(width<=pick.width||!clear(pick.width)){good=false;break;}
+            width=pick.width;
         }
         if(!good)continue;
+        lane.half=.5f*width;
         lane.finish();
-        if(level<2){
-            for(float k:{-1.f,1.f}){
-                V prior=p;
-                int sections=std::max(2,parts/4);
-                float offset=k*(pick.width*.5f-.128f);
-                for(int i=0;i<=sections;++i){
-                    int j=i*parts/sections;
-                    auto &node=lane.points[j];
-                    V curb=node.point(offset,0);
-                    V arch=node.point(offset,-depth-.28f-length*.069f*sinf(pi*j/parts));
-                    if(i)bar(prior,arch,.286f,.44f,Kind::Girder,Steam,node.b.y);
-                    if(i%2)tube(arch,curb-node.b.y*.14f,.105f,Kind::Pipe);
-                    if(i>0&&i<sections&&i%3!=0){
-                        auto &end=lane.points[(i+1)*parts/sections];
-                        V next=end.point(offset,0);
-                        if(k<0||station)railing(curb,next,.89f);
-                        else if(i==1)unit(curb,{.132f,3.65f,.132f},Kind::Lamp,Overlook);
-                        else bar(curb+node.b.y*.15f,next+end.b.y*.15f,.18f,.36f,Kind::Parapet,Bay);
-                    }
-                    prior=arch;
-                }
-            }
+        bool overhead=length>12.f&&role!=Steam;
+        for(int i=1;overhead&&i+1<parts;++i){
+            auto& u=lane.points[i];
+            auto& v=lane.points[i+1];
+            V up=norm(lerp(Y,other.b.y,float(i)/parts));
+            if(len2(p-u.p)<sq(2.9f)||len2(q-v.p)<sq(2.9f))continue;
+            V low=u.p+up*2.03f,high=v.p+up*2.03f;
+            overhead=C::admits(a,up,low,high,lane.half+.385f)&&C::admits(b,up,low,high,lane.half+.385f);
         }
+        Footbridge{*this,lane,other.b.y,role,pattern,length}.build(overhead);
         ch.roads.push_back(std::move(lane));
         return;
     }

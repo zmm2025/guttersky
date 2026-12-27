@@ -18,6 +18,30 @@ struct Ribbon {
         if(n<2||!guide.path.arrived)return;
         Frame3 local=guide.local(g);
         if(auto s=routes::approachingTram(g,guide.path,guide.first))n=std::min(n,s.cut);
+        if(guide.path.tram&&guide.first<guide.path.transfer){
+            auto signal=routes::crossing(g,guide.path);
+            if(signal.aboard&&!signal.ready)return;
+            // Paint the open car itself while it pulls in. Follow its
+            // bogies so that a stopped train never paints its neighbour.
+            for(const auto& car:g.city.cars){
+                if(!car.open()||car.line!=guide.path.tram.enter.x)continue;
+                bool seated=signal&&signal.aboard;
+                V platform=local.point(path[guide.path.transfer].edge);
+                if(!seated){
+                    if(len2(platform-g.r.p)>sq(37.f))break;
+                    float ahead=dot(car.frame.p-platform,car.frame.b.z)*Tramway::direction(car.line);
+                    if(ahead<-.39f||ahead>42.f)break;
+                }
+                int side=seated?guide.path.tram.to:guide.path.tram.from;
+                V mark=car.sill()+car.frame.b.y*1.253f+X*(side*1.19f);
+                V axis=car.frame.b.z,up=car.frame.b.y;
+                contact[0]={mark.x,mark.y,mark.z,4.314f};
+                contact[1]={axis.x,axis.y,axis.z,.452f};
+                contact[2]={up.x,up.y,up.z,1.514f};
+                count=1;
+                break;
+            }
+        }
         float total=0;
         Point before{};
         bool active=false;
@@ -61,6 +85,18 @@ struct Ribbon {
                 active=false;
                 if(auto car=routes::crossing(g,guide.path);car&&car.ready){
                     V up=car.aboard?dest:y;
+                    if(car.tram){
+                        V a=car.aboard?car.deck:car.island;
+                        V b=car.aboard?car.island:car.deck;
+                        for(int k=0;k<=16;k++){
+                            float t=k/16.f;
+                            V at=lerp(a,b,t);
+                            float deck=car.aboard?1-t:t;
+                            line(at+up*(.092f+.287f*(ease(.39f,.54f,deck)-deck)),up,norm(b-a),Move::Walk);
+                        }
+                        active=false;
+                        continue;
+                    }
                     int side=car.aboard?-car.lane:car.lane;
                     V x=X*side;
                     V v=car.aboard?car.deck:car.island;

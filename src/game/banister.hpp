@@ -5,6 +5,27 @@ namespace gs {
 // upright pipes remain obstacles, including during the hop onto the seat.
 inline bool Runner::rideRail(Scene scene,const Input& input,Events& ev,float dt){
     auto& rail=seat;
+    // A curved handrail is cut into straight sections at the supports.
+    // Only join matching crowns that meet here, in the direction of travel.
+    auto follow=[&](Seat& rail,float beyond){
+        V end=rail.top+rail.axis*rail.length;
+        for(const auto& s:scene){
+            if(s.kind!=Kind::Rail||s.key!=rail.mark||!s.near(end,.16f))continue;
+            V d=s.b.z*sign(dot(rail.axis,s.b.z));
+            if(dot(d,rail.axis)<.916f||dot(d,up)>.094f||dot(s.b.y,rail.normal)<.925f)continue;
+            V start=s.c+s.b.y*s.r.y-d*s.r.z;
+            if(len2(start-end)>sq(.105f))continue;
+            // Both ends run a little way inside the post. Preserve travel
+            // through this lap joint, including fractional ticks.
+            float line=std::max(0.f,dot(end-start,d)+beyond);
+            if(2*s.r.z-line<.18f)continue;
+            rail.line=line;rail.length=2*s.r.z;
+            rail.axis=d;rail.normal=s.b.y;rail.top=start;
+            return true;
+        }
+        return false;
+    };
+
     if(!rail.active){
         if(!input.duck||input.jump||roll>0||wall||grip.active||scramble.active||
            rail.lock>0||carrier||speed()<3.9f||(slideTime>.39f&&slide))return false;
@@ -13,10 +34,10 @@ inline bool Runner::rideRail(Scene scene,const Input& input,Events& ev,float dt)
         Seat candidate{};
         for(auto& s:scene){
             if(s.kind!=Kind::Rail||s.key&(Under|Pylon)||!s.near(p,3.8f)||
-               s.r.z<1.486f||s.r.x>.213f||s.r.y>.19f)continue;
+               s.r.z<(Footbridge::fixture(s)?1.03f:1.486f)||s.r.x>.213f||s.r.y>.19f)continue;
             V d=s.b.z*sign(dot(run,s.b.z));
             float grade=-dot(d,up);
-            if(grade<.093f||grade>.708f||dot(s.b.y,up)<.65f)continue;
+            if(grade<-.014f||grade>.708f||dot(s.b.y,up)<.65f)continue;
             V along=norm(reject(d,up));
             if(dot(along,run)<.818f)continue;
             V across=cross(along,up);
@@ -36,10 +57,16 @@ inline bool Runner::rideRail(Scene scene,const Input& input,Events& ev,float dt)
             float score=fabsf(offset)+.094f*fabsf(start);
             if(score>=best)continue;
             Seat trial{};
-            trial.active=true;
+            trial.active=true;trial.mark=s.key;
             trial.from=p;trial.top=top;trial.axis=d;trial.normal=s.b.y;
             trial.pace=std::clamp(dot(v,along)*.934f,3.78f,18.3f);
             trial.length=length;
+            if(grade<.093f){
+                // The landing is level by design. Allow mounting there
+                // when the same rail starts descending at the next post.
+                Seat next=trial;
+                if(!Footbridge::fixture(s)||!follow(next,0)||dot(next.axis,up)>-.103f)continue;
+            }
             trial.line=std::clamp(hop?1.082f:start+.44f,.154f,length-.6f);
             float travel=dot(top+d*trial.line-p,along);
             trial.duration=std::clamp(travel/trial.pace,hop?.264f:.066f,hop?.497f:.128f);
@@ -77,8 +104,21 @@ inline bool Runner::rideRail(Scene scene,const Input& input,Events& ev,float dt)
         }
         v=out*rail.pace;
         plant=.069f;slideLock=.37f;
-        if(kick)launch(7.73f,ev,Cue::Jump);
-        else{release();setVertical(-1.23f);jumpAge=0;}
+        if(kick){
+            // A flat-out dismount under a sloping canopy needs less rise.
+            // Sample the head's flight along the aimed exit before takeoff.
+            float power=7.73f;
+            for(float t:{.072f,.14f,.21f,.28f,.35f,.42f}){
+                V q=p+v*t;
+                for(float across:{-.22f,0.f,.22f}){
+                    auto lid=ray(q+up*.71f+cross(up,out)*across,up,2.84f,scene);
+                    if(!lid||dot(lid.normal,up)>-.38f)continue;
+                    float room=.71f+lid.t-height-.132f;
+                    power=std::min(power,room/t+11.7f*t);
+                }
+            }
+            launch(std::max(power,1.69f),ev,Cue::Jump);
+        }else{release();setVertical(-1.23f);jumpAge=0;}
         if(slideTime>.24f)reward(Link::Slide,.96f);
         slideTime=0;
     };
@@ -92,7 +132,7 @@ inline bool Runner::rideRail(Scene scene,const Input& input,Events& ev,float dt)
         float drive=-19.6f*dot(rail.axis,up)-1.56f-.015f*sq(rail.pace);
         rail.pace=std::clamp(rail.pace+drive*dt,3.16f,18.32f);
         float previous=rail.line;
-        rail.line=std::min(rail.length,rail.line+dt*rail.pace);
+        rail.line+=dt*rail.pace;
         // The hollow note goes through the metal at each real support.
         for(const auto& s:scene){
             if(s.kind!=Kind::Rail||!(s.key&Pylon)||!s.near(p,1.32f))continue;
@@ -103,6 +143,21 @@ inline bool Runner::rideRail(Scene scene,const Input& input,Events& ev,float dt)
                 break;
             }
         }
+    }
+    bool jointed=(rail.mark&Footbridge::spanTag)==Footbridge::spanTag;
+    if(jointed){
+        Seat next=rail;
+        float counter=0;
+        if(follow(next,0)){
+            float turn=dot(cross(rail.axis,up),next.axis);
+            counter=std::clamp(turn*sq(rail.pace)/std::max(1.f,rail.length)*.093f,-1.f,1.f);
+        }
+        rail.bank=damp(rail.bank,counter,6.f,dt);
+    }
+    bool last=false;
+    if(!boarding&&rail.line>=rail.length){
+        last=!jointed||!follow(rail,rail.line-rail.length);
+        if(last)rail.line=rail.length;
     }
     V next=rail.arc(t,up);
     h=lerp(rail.tall,crouched,ease(0,.69f,t));
@@ -120,7 +175,7 @@ inline bool Runner::rideRail(Scene scene,const Input& input,Events& ev,float dt)
             ev.emit(Cue::Skid,.75f,0,groundKind,tread);
         }
         slideTime+=dt;
-        if(rail.line>=rail.length-.017f)exit(false);
+        if(last)exit(false);
     }
     return true;
 }

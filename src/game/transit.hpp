@@ -6,12 +6,13 @@ namespace gs {
 // Survey metres count the nominal 80 m between parcel centres. Both axles
 // read the same fillets as the running surface under them.
 struct Tramway {
-    static constexpr int headway=8,stationInterval=4,carriages=4;
+    static constexpr int stationInterval=4,headway=stationInterval,carriages=4,van=2;
+    static constexpr float threshold=.184f,opening=2.861f;
     static constexpr float apron=2.94f;
     static constexpr float pitch=8.77f;
     static constexpr float width=2.66f;
     static constexpr float length=8.32f;
-    static constexpr double dwell=4.65,accel=3.46,run=21.8,leg=dwell+run;
+    static constexpr double dwell=4.65,accel=2.72,run=14.99,leg=dwell+run;
     static constexpr double spacing=span.z*stationInterval;
     static constexpr double cruise=spacing/(run-accel);
     static bool station(Cell id){
@@ -21,15 +22,14 @@ struct Tramway {
         double p;float speed;
         bool stopped;
     };
-    // The roundel reads the same dispatch as the carriages. Opposite
-    // directions alternate stops at the same even/odd station intervals.
-    static constexpr double period=leg*headway/stationInterval;
-    static_assert(headway==2*stationInterval);
+    // A train leaves every station on the line at each dispatch.
+    static constexpr double period=leg;
+    static int direction(i64 line){return imod(line,10)==0?1:-1;}
     static double offset(i64 line,u64 seed){
         return line==0?0.:double(hashCell({line,0,0},seed+501)%5241)*.01;
     }
     static double clockOffset(Cell station,u64 seed){
-        return offset(station.x,seed)+(imod(station.z,headway)?leg:0.);
+        return offset(station.x,seed);
     }
     static float phase(double t,double shift){
         double q=(t+shift)/period;
@@ -41,7 +41,7 @@ struct Tramway {
         double sec=std::max(0.,local-n*leg-dwell);
         double s=sec<accel?.5*cruise*sec*sec/accel:sec<run-accel?
             cruise*(sec-.5*accel):spacing-.5*cruise*(run-sec)*(run-sec)/accel;
-        int direction=imod(line,10)==0?1:-1;
+        int direction=Tramway::direction(line);
         double v=cruise*std::min({1.,sec/accel,(run-sec)/accel});
         return {direction*(n*spacing+s),float(v),sec<=0};
     }
@@ -74,6 +74,25 @@ struct Tramway {
         V z=norm(b-a,Z),y=norm(cross(z,X),Y);
         return {(a+b)*.5f+y*.088f,{X,y,z}};
     }
+    static float age(i64 line,double time,u64 seed){
+        return phase(time,offset(line,seed))*float(period);
+    }
+    // A stop is an address. Reconstruct it from the train's actual
+    // progress even when the runner moves between carriages on a bend.
+    static Cell lastStop(Cell origin,i64 line,double time,u64 seed){
+        double now=time+offset(line,seed);
+        double dispatch=floor(now/leg);
+        double displacement=trip(time,line,seed).p-direction(line)*dispatch*spacing;
+        i64 near=origin.z+i64(std::round(displacement/span.z));
+        return {line,0,floorDiv(near+stationInterval/2,stationInterval)*stationInterval};
+    }
+    static Cell after(Cell stop){
+        return stop-Cell{0,0,stationInterval*direction(stop.x)};
+    }
+    static V doorstep(Cell stop,u64 seed,int side){
+        double axle=(1.5-van)*pitch*direction(stop.x);
+        return pose(stop,stop.x,axle,seed).p-Y*.088f+X*(3.02f*side);
+    }
     struct Car{
         Frame3 frame{};
         int n=0;
@@ -84,11 +103,24 @@ struct Tramway {
         V delta{};
         float turn=0;
         V roof()const{return frame.p+frame.b.y*apron;}
-        Solid hull()const{
-            Solid box(frame.point({0,apron*.5f,0}),{width,apron,length},frame.b,Kind::Carrier,key);
+        bool open()const{return n==van;}
+        V sill()const{return frame.point({0,threshold,0});}
+        Solid piece(V center,V dimensions)const{
+            Solid box(frame.point(center),dimensions,frame.b,Kind::Carrier,key);
             box.angular=X*turn;
             box.speed=delta+cross(box.angular,box.c-frame.p);
             return box;
+        }
+        template<class Emit> void parts(Emit emit)const{
+            if(!open()){emit(piece({0,apron*.5f,0},{width,apron,length}));return;}
+            // Keep the roof rideable. The roll-through van is open on
+            // both sides, with a rack over the bogie at either end.
+            emit(piece({0,threshold*.5f,0},{width,threshold,length}));
+            emit(piece({0,apron-.14f,0},{width,.28f,length}));
+            for(int k:{-1,1}){
+                float depth=length*.5f-opening;
+                emit(piece({0,apron*.5f,(opening+depth*.5f)*k},{width,apron,depth}));
+            }
         }
     };
 
@@ -100,7 +132,7 @@ struct Tramway {
             if(fabsf(dx)>range)continue;
             Trip now=trip(time,line,seed);
             Trip prev=trip(last,line,seed);
-            int direction=imod(line,10)==0?1:-1;
+            int direction=Tramway::direction(line);
             // Work relative to this district, even on distant survey addresses.
             double shift=(imod(origin.z,headway)*span.z);
             double step=headway*span.z;

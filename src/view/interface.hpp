@@ -129,6 +129,13 @@ struct Ui {
         if(traffic&&!won)label="TRAM";
         if(lift&&!won){
             if(lift.ready)label=lift.aboard?"EXIT":"BOARD";
+            else if(lift.tram){
+                int time=int(ceilf(lift.seconds));
+                int count=int(ceilf(lift.seconds/float(Tramway::leg)));
+                if(!lift.aboard)label=TextFormat("TRAM  %d s",time);
+                else if(count>1)label=TextFormat("%d STOPS  %d s",count,time);
+                else label=TextFormat("NEXT STOP  %d s",time);
+            }
             else if(lift.cable)label=TextFormat(lift.aboard?"CROSSING  %d s":"SIPHON  %d s",int(ceilf(lift.seconds)));
             else if(lift.aboard)label=lift.leaving?"DESCENDING":"ASCENDING";
             else label=TextFormat("LIFT  %d s",int(ceilf(lift.seconds)));

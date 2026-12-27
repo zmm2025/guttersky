@@ -353,6 +353,56 @@ struct Architecture {
                 V p=a.point(pos-width*.5f,lift);
                 m.quad(p,b.point(pos-width*.5f,lift),b.point(pos+width*.5f,lift),a.point(pos+width*.5f,lift),k);
             };
+            bool span=(path.marks&Footbridge::spanTag)==Footbridge::spanTag;
+            bool shelter=(path.marks&Footbridge::shadeTag)==Footbridge::shadeTag;
+            if(span||shelter){
+                bool market=path.marks&Shop,station=path.marks&Station;
+                bool homes=path.marks&Overlook,works=path.marks&Steam;
+                Ink floor=market?Plank:homes?Terrazzo:works?Grating:station?Opal:Steel;
+                Ink edge=market?Bronze:homes?Verdigris:station?Enamel:works?Oxide:Deep;
+                Ink strip=market?Chalk:homes?Marigold:works?Yellow:Ice;
+                if(shelter)floor=station?(i%5==2?Zinc:SeaGlass):homes?Zinc:path.marks&Reverse?OchreCanvas:BlueCanvas;
+                path.walls(int(i),[&](V p,V q,V r,V s,int wall){
+                    Ink color=wall==0?floor:wall==1?shelter?floor:Carbon:edge;
+                    m.quad(p,q,r,s,color);
+                });
+                if(lod>=2)continue;
+                auto bar=[&](float at,float dy,float width,Ink ink){
+                    V x=lerp(a.point(.32f-h,dy),b.point(.32f-h,dy),at);
+                    V y=lerp(a.point(h-.32f,dy),b.point(h-.32f,dy),at);
+                    V f=norm(b.p-a.p)*(width*.5f);
+                    m.quad(x-f,x+f,y+f,y-f,ink);
+                };
+                for(float k:{-1.f,1.f}){
+                    ribbon(k*(h-.15f),.284f,.012f,edge);
+                    ribbon(k*(h-.271f),.031f,.022f,strip);
+                    if(lod)continue;
+                    V p=a.point(k*(h+.009f),-.43f*path.thick);
+                    V q=b.point(k*(h+.009f),-.43f*path.thick);
+                    V rise=a.b.y*(path.thick*.084f),far=b.b.y*(path.thick*.084f);
+                    if(k>0)m.quad(p+rise,q+far,q-far,p-rise,strip);
+                    else m.quad(p-rise,q-far,q+far,p+rise,strip);
+                }
+                if(shelter){
+                    if(!lod&&market)for(float k:{-1.f,1.f}){
+                        // Stitched, double-sided valance with a pale selvedge.
+                        V p=a.point(k*(h-.048f),-path.thick),q=b.point(k*(h-.048f),-path.thick);
+                        V mid=lerp(p,q,.5f),v=norm(a.b.y+b.b.y);
+                        V low=mid-v*.27f,from=p-a.b.y*.164f,to=q-b.b.y*.164f;
+                        auto panel=[&](V a,V b,V c,V d){
+                            V e=lerp(a,d,.817f),f=lerp(b,c,.817f);
+                            m.quad(a,b,f,e,floor);m.quad(e,f,b,a,floor);
+                            m.quad(e,f,c,d,Chalk);m.quad(d,c,f,e,Chalk);
+                        };
+                        panel(p,mid,low,from);panel(mid,q,to,low);
+                    }
+                    if(i%2==0)bar(.48f,.033f,.081f,market?Chalk:edge);
+                }else if(!lod){
+                    bool landing=i==0||i+2==path.points.size();
+                    if(landing||i%(station?5:3)==1)bar(.5f,.018f,landing?.084f:.025f,landing?strip:Deep);
+                }
+                continue;
+            }
             if((path.marks&(Laundry|Band))==(Laundry|Band)){
                 // Print repeated lengths on the actual collision skin.
                 // Measure across the entire sheet, including any diagonal
@@ -642,6 +692,24 @@ struct Architecture {
     void asset(const Solid& s){
         auto [u,v,w]=s.b;
         V r=s.r,p=s.c,top=p+v*r.y;
+        if(Footbridge::fixture(s)){
+            Ink base=s.key&Steam?Oxide:s.key&Station?Enamel:s.key&Shop?Bronze:s.key&Overlook?Verdigris:Deep;
+            Ink topcoat=s.key&(Steam|Drum)?Yellow:s.key&Station?Light:Chalk;
+            bool rail=s.kind==Kind::Rail;
+            Ink color=rail?((s.key&(Under|Pylon))?s.key&Lip?base:Deep:topcoat):
+                      (s.key&Spine)?base:s.key&Bay?Steel:Carbon;
+            m.box(p,r*2,color,s.b);
+            if(!lod&&rail&&(s.key&Pylon)&&r.y>.399f){
+                V socket=p-v*(r.y-.138f);
+                m.box(socket,{r.x*2+.071f,.183f,r.z*2+.071f},base,s.b);
+                if(r.y>1.21f){
+                    V bracket=p+v*(r.y-.424f);
+                    m.box(bracket,{r.x*2+.036f,.382f,r.z*2+.021f},base,s.b);
+                    m.box(bracket,{r.x*2+.05f,.139f,r.z*2+.043f},Light,s.b);
+                }
+            }
+            return;
+        }
         if(s.kind==Kind::Masonry){
             m.box(p,r*2,s.key&Steam?Oxide:s.key&Relief?Panel:s.key&Bay?Stone:DarkPlate,s.b);
             if(lod>1)return;
@@ -838,7 +906,7 @@ struct Architecture {
         return false;
     }
     static bool retained(const Solid& s,std::span<const V> roots,int level){
-        return level<2||s.kind==Kind::Trunk||s.form==Solid::Form::Face||
+        return level<2||Footbridge::fixture(s)||s.kind==Kind::Trunk||s.form==Solid::Form::Face||
                std::max({s.r.x,s.r.y,s.r.z})>=(level>2?3.71f:1.85f)||supportsTree(s,roots);
     }
     void build(const Chunk &ch){

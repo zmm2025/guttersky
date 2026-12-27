@@ -204,6 +204,44 @@ struct RailRun {
     }
 };
 
+// From the train canopy over the falling span, then right at the
+// fourth-floor landing and down through the apartment stairwell.
+struct MarqueeRun {
+    static constexpr Cell roof{-2,0,-9};
+    static Anchor start(){return {roof,{-3.821f,12.288f,3.987f},norm(-Z-X*.366f),Y};}
+    static constexpr float bend=-.7f;
+    bool away=false;
+    Input input(const Game& game){
+        auto& r=game.r;
+        auto frame=Fold::frame(roof,game.city.origin);
+        V p=frame.point(r.p);
+        float bank=ease(-44.f,-59.f,p.z);
+        V dir=norm(-Z-X*.36f);
+        if(r.seat.active)dir=norm(frame.b*r.seat.axis+X*(.056f+.18f*bank));
+        V gaze=r.seat.active?norm(dir-Y*.194f):dir-Y*.346f;
+        float run=1.f;
+        if(away){
+            const auto court=Land::at(roof-CZ,game.city.seed);
+            auto to=Fold::frame(roof,roof-CZ);
+            Basis faces=to.b*Basis{}.turn(Y,court.angle);
+            V q=faces.local(p-to.point(court.front));
+            V target=q.z>14.2f?V{.5f,13.52f,12.26f}:
+                     q.x<bend?V{1.314f,13.52f,12.162f}:V{1.244f,13.f,q.z-3.21f};
+            if(q.x>=bend)target.x-=std::clamp((q.x-1.244f)*2.27f,-1.77f,1.77f);
+            if(q.z<12.9f&&q.x<-1.28f&&r.grounded&&r.speed()>10.45f)run=0.f;
+            if(q.z<-12.69f)run=0;
+            dir=norm(faces*reject(target-q,Y),-faces.z);
+            float corner=ease(17.f,11.7f,q.z);
+            float steps=ease(-4.3f,.96f,q.x);
+            gaze=norm(lerp(lerp(-faces.z,faces.x,corner),-faces.z,steps)-Y*(.267f+.243f*steps));
+        }
+        auto in=steer(r,frame.b.local(dir),frame.b.local(gaze),run);
+        if(!away&&p.z< -4.1f)in.duck=true;
+        if(r.seat.active&&p.z< -65.5f&&!away){in.jump=true;away=true;}
+        return in;
+    }
+};
+
 struct WashRun {
     static Anchor start(u64 seed){
         return {stops[11].anchor(seed).cell,{8.445f,6.21f,-4.427f},-Z,Y};
