@@ -134,6 +134,54 @@ struct Clothing {
     }
 };
 
+// Track the rendered fingertips as the palm rolls over the lip. The
+// glove can fold past the far face, but not through the top. The same
+// action on a wide cap needs a flat brace.
+int fingerContact(Courier& courier,Clothing& suit){
+    Batch mesh;
+    int tested=0,errors=0,sides=0;
+    float nearest=1,wrap=1,wall=1;
+    for(float width:{.078f,.105f,.162f,.217f,.564f})for(int k=0;k<4;k++){
+        constexpr float high=.9275f;
+        float h=width<.2f?.115f:high;
+        Solid scene[]={{{0,-1,0},{25,2,46}},
+                       {{0,high-.5f*h,0},{14,h,width},Basis{},width<.2f?Kind::Rail:Kind::Vault}};
+        Runner r;PoseTrack track;Events ev;
+        r.p=Z*(2.5475f+width*.5f+54*11.9f*tick)+Y*.0002f;
+        r.v=-Z*11.9f;r.stride=(k+.31f)*tau/4.f;
+        int holds=0;
+        for(int j=-54;j<65;j++){
+            Input in{.advance=1,.jump=j==0,.jumpDown=j==0};
+            r.tick(scene,{},in,ev);track.advance(r,scene,j*tick);
+            if(!r.reach.fast()||r.reach.left<=0)continue;
+            float t=r.reach.handTime();
+            if(t<-.24f||t>.941f)continue;
+            int i=r.reach.lead>0;sides|=1<<i;
+            for(float time:{.5f,1.f}){
+                mesh.clear();
+                courier.draw(mesh,track.sample(time),r,j*tick,false,false);
+                float near=1,low=1;
+                for(auto& tri:suit.gloves[i].faces)for(int f=0;f<3;f++){
+                    V p=mesh.data[tri.index+f].pos;
+                    float h=p.y-high;
+                    near=std::min(near,std::max(h,fabsf(p.z)-width*.5f));
+                    if(-p.z>width*.5f)low=std::min(low,h);
+                }
+                nearest=std::min(nearest,near);tested++;
+                if(t>.087f&&t<.243f){
+                    holds++;
+                    if(fabsf(near)>.006f)errors++;
+                    if(width<.12f)wrap=std::min(wrap,-low);
+                    if(width>.5f)wall=std::min(wall,near);
+                }
+            }
+        }
+        if(holds<4)errors++;
+    }
+    printf("Palm %d poses, %d errors, sides %d. Nearest %.4f m, wrap %.4f m, wall %.4f m\n",tested,errors,sides,nearest,wrap,wall);
+    return errors||tested<900||sides!=3||nearest<-.004f||wrap<.023f||wall<-.003f;
+}
+
 // A late jump straightens the inside knee just as the other shoe
 // comes level with the seat. Inspect both directions at the lip.
 int diagonal(Courier& courier,Clothing& suit){
@@ -224,7 +272,7 @@ int main(){
     for(int i=0;i<2;i++)sleeves[i].mark(mesh,base.arms[i]);
     Clothing suit;
     if(!suit.mark(mesh,base.pelvis))return 1;
-    int bad=diagonal(courier,suit);
+    int bad=diagonal(courier,suit)+fingerContact(courier,suit);
     for(Take take:{Slide,Wall,Post,Bar,WallStep,RailVault})bad+=watch(courier,sleeves,suit,take);
     for(const auto& sleeve:sleeves)for(auto s:{&sleeve.upper,&sleeve.hem})
         printf("Sleeve %zu points, width %.4f to %.4f ratio %.3f wall %.4f\n",

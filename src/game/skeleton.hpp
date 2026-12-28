@@ -40,6 +40,12 @@ struct Skeleton {
     // The bind glove is cupped. During a plant the knuckles come
     // down and the fingers extend back along the support plane.
     std::array<float,2> contact{};
+    struct Rim {
+        int hand=-1;
+        V edge{},axis{};
+        float bend=0;
+        float beyond(V p)const{return dot(p-edge,axis);}
+    } rim;
     void digits(int root,float side,float open,bool hold,float press,float extend){
         // The little finger closes first. The thumb opposes the fingers
         // into the palm, then wraps across the index on a tight grip.
@@ -89,7 +95,19 @@ struct Skeleton {
                         float lift=(.361f+.022f*digit)*release;
                         b=b.turn(palm.z,side*lift*(1-press));
                     }
-                    b=b.turn(palm.z,-side*flex[j]*wrap);
+                    float roll=flex[j]*wrap;
+                    if(root==rim.hand&&rim.bend>0){
+                        // Wrap only joints clear of the far edge. A broad
+                        // wall still supports the whole flat glove. On
+                        // a narrow rail the first crease can already be
+                        // clear while the heel is still bearing weight.
+                        auto& base=pose[parent];
+                        V pivot=base.p+base.b*rest[parent].b.local(rest[k].p-rest[parent].p);
+                        float free=ease(j?-.008f:-.019f,.012f,rim.beyond(pivot));
+                        float bend=j==0?.721f:j==1?.981f:.424f;
+                        roll+=free*rim.bend*bend*(1.039f-.031f*digit);
+                    }
+                    b=b.turn(palm.z,-side*roll);
                 }
                 place(k,parent,b);
                 parent=k;
@@ -222,6 +240,13 @@ struct Skeleton {
                 float pitch=atan2f(-dot(arm.along,stroke.up),dot(arm.along,stroke.forward));
                 contact[i]=r.reach.contact()*ease(.69f,.986f,arm.open);
                 extend=stroke.knuckle(pitch)*contact[i];
+                if(contact[i]>0){
+                    rim.hand=start(i);
+                    rim.axis=stroke.forward;
+                    rim.edge=r.reach.lip()-p.pelvis+rim.axis*r.reach.depth;
+                    float t=r.reach.handTime();
+                    rim.bend=contact[i]*ease(-.137f,.096f,t)*ease(.681f,.294f,t)*ease(1.318f,.284f,pitch);
+                }
             }else if(r.slidePalm()>.49f&&r.grounded&&i==(r.slideLead<0)){
                 contact[i]=ease(.492f,.883f,r.slidePalm())*ease(.71f,.987f,dot(arm.normal,r.floorN));
             }else if(!holding&&hand.surface!=Support::None&&hand.weight>.001f){

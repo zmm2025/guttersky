@@ -183,7 +183,12 @@ public:
                     V axis=sliding?r.floorN:hand.normal;
                     V at=sliding?r.p+(r.up-axis)*radius:hand.at;
                     float h=dot(body.pelvis+pos-at,axis);
-                    if(h<.007f){
+                    // Beyond the far face the fingers can curl down.
+                    // Compressing them against an infinite plane would
+                    // flatten the tips during the roll off a rail.
+                    if(rig.rim.hand==Skeleton::start(side))
+                        weight*=ease(.009f,.0005f,rig.rim.beyond(pos));
+                    if(h<.007f&&weight>0){
                         float depth=std::min(.012f,.5f*(sqrtf(h*h+.000001f)-h));
                         pos+=axis*(weight*depth);
                         n=norm(n+axis*(dot(n,axis)*weight*depth*116.f),n);
