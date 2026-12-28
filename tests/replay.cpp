@@ -153,6 +153,20 @@ int rollReplay(){
         Lens turn=eyes(b.runner,opts.fov,opts.motion,tape.fullRoll);
         if(upright.up.y<.61f||!std::isfinite(turn.up.y))return 2;
         if(tape.cursor!=k||a.audio!=b.audio||a.clock!=b.clock||len(a.body.pelvis-b.body.pelvis)>.00001f)return 3;
+        if(a.runner.roll>0){
+            // In the upright view, keep the swinging toe below the
+            // lower edge on this approach. A test against the near
+            // plane alone misses a shoe sweeping across the screen.
+            float phase=a.runner.rollAge();
+            if(phase>.70f&&phase<.94f){
+                for(const auto& leg:a.body.legs){
+                    V toe=leg.end+leg.along*.176f-leg.normal*.041f-upright.p;
+                    float z=dot(toe,upright.dir);
+                    float h=z*tanf(.5f*rad*upright.fov);
+                    if(z>0&&fabsf(dot(toe,upright.right()))<h*16/9&&dot(toe,upright.up)>-h)return 8;
+                }
+            }
+        }
         over+=turn.up.y<-.75f;
         tape.fullRoll=false;
     }
