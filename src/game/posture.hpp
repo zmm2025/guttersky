@@ -1,106 +1,13 @@
 #pragma once
 #include "airborne.hpp"
 #include "vault.hpp"
+#include "sliding.hpp"
 
 namespace gs {
 
 // A physical rig shared by the first-person mesh, its shadow and the
 // inspection camera. The camera has its own damped path through a catch.
-struct Posture {
-    struct Limb {
-        V root{},joint{},end{},along{},normal{};
-        V bearing=X;
-        float open=1,twist=0,forefoot=0;
-        // Transport the previous bend plane when a limb changes direction.
-        // Projecting a nearly straight knee onto the new target can put
-        // the knee on the opposite side of the hip in a single step.
-        static V carry(V v,V from,V to){
-            V axis=cross(from,to);
-            if(len2(axis)>.0000002f)v=rotate(v,norm(axis),atan2f(len(axis),dot(from,to)));
-            return norm(reject(v,to),Basis::along(to).x);
-        }
-        static float yaw(V from,V to,V around){
-            return atan2f(dot(cross(from,to),around),dot(from,to));
-        }
-        void orient(V across,int side,const Limb* previous=nullptr){
-            V u=norm(root-joint,Y),v=norm(joint-end,Y);
-            V axis=!side?cross(v,u):cross(u,v);
-            V neutral=norm(reject(across,u),Basis::along(u).x);
-            V to=norm(axis,neutral);
-            // The minimal rotation from the torso to the arm changes
-            // branch overhead. Follow the elbow through the catch.
-            axis=rotate(neutral,u,yaw(neutral,to,u)*ease(.026f,.238f,len(axis)));
-            if(previous){
-                V before=carry(previous->bearing,norm(previous->root-previous->joint,Y),u);
-                axis=rotate(before,u,std::clamp(yaw(before,axis,u),-.205f,.205f));
-            }
-            bearing=axis;
-            if(side){
-                V lower=carry(axis,u,v);
-                V hand=carry(normal*float(side),-along,v);
-                float goal=yaw(lower,hand,v);
-                if(previous){
-                    float d=goal-previous->twist;
-                    goal=previous->twist+std::clamp(d,-.203f,.203f);
-                }
-                twist=std::clamp(goal,-1.832f,1.832f);
-            }
-        }
-        void aim(V direction,V back){
-            along=norm(direction,along);
-            normal=norm(reject(back,along),Basis::along(along).y);
-        }
-        void toward(V p,V direction,V back,float weight){
-            end=lerp(end,p,weight);
-            aim(lerp(along,direction,weight),lerp(normal,back,weight));
-        }
-        // The elbow may move as it clears a ledge after the hand was
-        // planted. Pivot the fingers on the palm before asking the two
-        // forearm bones to take up the remaining twist.
-        float pronation(float side)const{
-            V v=norm(joint-end,Y);
-            V hinge=norm(cross(root-joint,v),bearing);
-            return side*yaw(hinge,carry(normal*side,-along,v),v);
-        }
-        bool onPalm(float side,float pressure){
-            V w=norm(end-joint,along);
-            float want=pronation(side);
-            float shift=std::clamp(want,-1.47f,1.689f)-want;
-            float lateral=dot(w,cross(along,normal));
-            if(fabsf(lateral)<.397f&&shift==0)return false;
-            V travel=reject(w,normal);
-            float slope=-side*dot(w,normal)/(1.f+std::max(0.f,dot(w,along)));
-            float yawTo=yaw(along,norm(travel,along),normal);
-            float turn=shift*slope/(sq(slope)+.036f);
-            float range=asinf(std::min(1.f,.392f/std::max(.001f,len(travel))));
-            turn=std::clamp(turn,yawTo-range,yawTo+range);
-            along=rotate(along,normal,std::clamp(turn,-.643f,.643f)*pressure);
-            // Roll onto the inside of the palm on a tight grip.
-            float twist=pronation(side);
-            float roll=twist-std::clamp(twist,-1.574f,1.73f);
-            normal=rotate(normal,along,side*pressure*std::clamp(roll,-.279f,.279f));
-            return true;
-        }
-        // A palm can only turn so far around the forearm. Turn the
-        // whole hand with the radius, retaining its flexion and swing.
-        void rollHand(float side,float load,const Limb& old,bool wall){
-            V v=norm(joint-end,Y);
-            float want=pronation(side);
-            float target=want;
-            if(wall&&target<-1.773f)target+=tau;
-            else if(!wall&&fabsf(target)>2.559f)target=copysignf(fabsf(target),old.twist*side);
-            float goal=std::clamp(target,-1.553f,1.79f);
-            float change=std::remainder(goal-want,tau)*side*(1.f-load);
-            if(fabsf(change)>.0001f)aim(rotate(along,v,change),rotate(normal,v,change));
-        }
-        void bend(V pole,float upper,float lower){
-            // Keep the hinge off the singularity at full extension.
-            V d=end-root;
-            float span=std::clamp(len(d),upper*.523f,upper+lower-.003f);
-            end=root+norm(d,-Y)*span;
-            joint=hinge(root,end,pole,upper,lower);
-        }
-    };
+struct Posture : Anatomy {
     std::array<Limb,2> arms{},legs{};
     V pelvis{},chest{},waist{},shoulders{},f{},x{},y{},balance{};
     float tuck=0,headTurn=0,armSwing=0;
@@ -109,7 +16,16 @@ struct Posture {
     V headFacing() const{return rotate(chestFacing(),y,headTurn);}
     // Keep the view free. The runner can glance over one shoulder
     // and wait for the hips to turn instead of twisting the neck around.
-    V vaultGaze(const Runner& r)const{
+    V gaze(const Runner& r)const{
+        if(r.skid>0){
+            // Track the leading boot, then look up into the recovery.
+            // Keep a deliberate turn from the player in charge.
+            float stop=r.slideStop(),t=1.f-r.skid;
+            float turn=r.slideSeat()*(.081f-.208f*r.slideLoad());
+            turn=lerp(turn,(-.336f+.164f*ease(.344f,.698f,t))*ease(.953f,.572f,t),stop);
+            float check=ease(.518f,.977f,dot(r.torso,r.forward));
+            return rotate(r.forward,y,r.slideLead*turn*check);
+        }
         auto& path=r.reach;
         if(path.crossing<=0)return r.forward;
         float look=path.crossingWeight()*ease(-.167f,.079f,path.vaultTime());
@@ -135,9 +51,6 @@ struct Posture {
     Runner::Flight flight{};
     JumpMotion bound{};
     VerticalStroke vertical{};
-    static constexpr float thigh=.459f,shin=.452f,humerus=.326f,forearm=.309f;
-    static constexpr float sole=.094f,palm=.040f;
-
     // During recovery the thigh starts coming forward while the heel is
     // still rising. Interpolate the two bone angles independently, then
     // meet the stance at its true speed and height on the next tread.
@@ -391,23 +304,26 @@ struct Posture {
         }
     };
     // Use the rib cage as the elbow reference. The plane of flexion
-    // swings with the reach. When the arm goes overhead, transport
-    // that plane through the front of the body to avoid a half turn.
-    V elbowRest(V line)const{
+    // swings with the reach. Carry a high reach out past its
+    // own shoulder. Going through the front alone makes the neutral
+    // bend whip round as a raised hand sweeps behind the head.
+    V elbowRest(V line,float side)const{
         V up=norm(chest-pelvis,y);
         V back=norm(cross(shoulders,up),-f);
         float high=ease(.47f,.9f,dot(line,up));
         if(high<=0)return Limb::carry(back,-up,line);
-        V through=norm(-up-back*(high*.639f));
-        return Limb::carry(norm(-up*(high*.639f)+back),through,line);
+        V out=norm(cross(up,back),x)*side;
+        float open=ease(-.145f,.341f,dot(line,out))*ease(-.399f,.094f,dot(line,back));
+        V through=norm(-up+(out*open-back*(.639f-.473f*open))*high);
+        return Limb::carry(Limb::carry(back,-up,through),through,line);
     }
     V elbowPlane(const Limb& a,float side,float angle)const{
         V line=norm(a.end-a.root,-y);
-        return rotate(elbowRest(line),line,-side*angle);
+        return rotate(elbowRest(line,side),line,-side*angle);
     }
     void elbow(Limb& a,float side,V hint,const Limb* last=nullptr)const{
         V line=norm(a.end-a.root,-y);
-        V rest=elbowRest(line);
+        V rest=elbowRest(line,side);
         V pole=norm(reject(hint,line),rest);
         float angle=-side*Limb::yaw(rest,pole,line);
         float behind=ease(.26f,.84f,-dot(line,f));
@@ -432,36 +348,6 @@ struct Posture {
         }
         a.bend(rotate(rest,line,-side*swivel),humerus,forearm);
     }
-    // The foot of the capsule is above the actual point of contact on
-    // a slope. Use one support plane for the hip, glove and both heels.
-    struct Skid {
-        V at,n,along,across;
-        Skid(const Runner& r,V forward){
-            n=(r.grounded||r.skid>0)?r.floorN:r.up;
-            if(r.skid>0&&len2(r.slideNormal)>.9f)n=r.slideNormal;
-            along=norm(reject(forward,n),forward);
-            across=norm(cross(along,n),r.right());
-            at=r.p+(r.up-n)*radius;
-        }
-        V point(float d,float h,float w)const{return at+along*d+n*h+across*w;}
-        V fingers(float lead,float weight)const{
-            return rotate(along,n,lead*1.89f*ease(.017f,.813f,weight));
-        }
-        // Roll onto the side of the hip. Reach out from the loaded
-        // shoulder, leaving a little spring in the elbow as the palm
-        // brushes the ground. The wrist can follow the falling shoulder
-        // before the heel of the hand touches.
-        V hand(const Runner& r,V shoulder)const{
-            float press=r.slideLoad(),drive=r.slideDrive();
-            float fold=.327f+.197f*press+.096f*drive;
-            float span2=sq(humerus)+sq(forearm)+2*humerus*forearm*cosf(fold);
-            float drop=std::min(.563f,dot(shoulder-at,n)-palm-.001f);
-            float reach=sqrtf(std::max(.001f,span2-drop*drop));
-            float yaw=.817f+.058f*press+.421f*drive+.238f*r.slideGather();
-            V sweep=-along*cosf(yaw)-across*(r.slideLead*sinf(yaw));
-            return shoulder-n*drop+sweep*reach;
-        }
-    };
     void spine(const Runner& r,const Footfall& path,const Transfer& a,float run,float air,float crouch,float clock){
         const float idle=ease(.41f,1.5f,-r.pitch),breath=.005f*sinf(2.26f*clock);
         float effort=.63f*r.stepping+.37f*run;
@@ -526,17 +412,29 @@ struct Posture {
             pelvis+=r.wallN*weight*(.091f-.023f*push-.28f*slope);
         }
         if(r.skid>.001f){
-            Skid ramp(r,f);
+            SlideMotion ramp(r,f);
             float sit=r.slideSeat(),load=r.slideLoad(),drive=r.slideDrive();
-            float roll=.042f+.049f*load;
-            pelvis+=y*(.277f*crouch*ease(.018f,.331f,r.skid)*(1-r.slideCrouch)-.119f*drive);
-            V seat=ramp.point(.011f+.058f*load,.116f+.012f*(1.f-load),-roll*r.slideLead);
+            float roll=.049f+.057f*load;
+            float pitch=r.slideTilt();
+            float bank=r.slideLead;
+            pelvis+=y*(.268f*crouch*ease(.029f,.364f,r.skid)*(1-r.slideCrouch)-.082f*drive);
+            V seat=ramp.point(.048f+.066f*load,.124f+.007f*(1.f-load),-roll*bank);
             pelvis=lerp(pelvis,seat,sit);
-            V recline=rotate(ramp.n,ramp.across,r.slideTilt());
-            spine=lerp(spine,recline-ramp.across*((.116f+.111f*load)*r.slideLead),sit);
-            pelvis+=ramp.along*(.137f*drive)-ramp.across*(.033f*drive*r.slideLead);
+            // The hip drops first. The ribs then settle over the outside
+            // hip, keeping the shoulder low while the hand is loaded.
+            V recline=rotate(ramp.n,ramp.across,pitch);
+            float tip=r.slideLean();
+            // Hips run on in front of the head. The lean starts on
+            // the last push, before the leg takes the body's weight.
+            spine=lerp(spine,recline-ramp.across*((.214f+.069f*load+.291f*drive)*bank),sat(sit+tip*(1.f-sit)));
+            pelvis+=ramp.along*(.081f*drive)-ramp.across*(.063f*drive*bank);
             pelvis-=y*(r.takeoff.lower*sit);
             spine+=ramp.along*(.224f*drive);
+            if(float stop=r.slideStop();stop>0){
+                SlideStop rise(r);
+                pelvis=lerp(pelvis,ramp.at+ramp.span(rise.center,bank),stop);
+                spine=lerp(spine,ramp.span(rise.shoulder,bank),stop);
+            }
         }
         if(r.ascent>.002f){
             pelvis+=r.scramble.out*(.156f*r.ascent);
@@ -548,7 +446,11 @@ struct Posture {
             float shoulder=-.034f+.338f*cosf(tau*(r.wallStroke()+.076f)/Runner::wallCycle);
             twist=lerp(twist,sign(r.lean)*shoulder,ease(.03f,.686f,fabsf(r.lean)));
         }
-        if(r.skid>.001f)twist=lerp(twist,r.slideLead*(.047f-.096f*r.slideDrive()),r.slideSeat());
+        if(r.skid>.001f){
+            float lead=lerp(-.161f+.849f*r.slideLoad()-.351f*r.slideDrive(),
+                            (.83f-.258f*ease(.117f,.426f,1-r.skid))*ease(.042f,.324f,r.skid),r.slideStop());
+            twist=lerp(twist,r.slideLead*lead,r.slideSeat());
+        }
         if(a.grip>.001f){
             // The trailing hip and the free knee go round the supporting
             // arm. Keep the shoulder less than one arm above the coping.
@@ -636,7 +538,7 @@ struct Posture {
         spine=norm(spine,y);
         chest=pelvis+spine*(.488f+breath-.03f*crouch);
         float hipTurn=lerp(.145f*pump,-(.119f-.037f*middle)*cosf(r.stride-.508f),cycle)-.114f*launch;
-        if(r.skid>.001f)hipTurn+=r.slideLead*r.slideSeat()*(.114f+.087f*r.slideLoad());
+        if(r.skid>.001f)hipTurn+=r.slideLead*r.slideSeat()*(.316f+.123f*r.slideLoad());
         if(!r.grip.overhead)hipTurn=lerp(hipTurn,twist*.29f,r.swing);
         waist=norm(reject(rotate(x,y,hipTurn),spine),x);
         shoulders=norm(reject(rotate(x,y,twist),spine),x);
@@ -705,8 +607,17 @@ struct Posture {
         if(r.skid>.001f){
             // Turn the loaded shoulder toward the floor. This both
             // shortens its reach and lets the chest open to the side.
-            float roll=r.slideSeat()*(.342f+.123f*r.slideLoad()-.135f*r.slideDrive());
+            float roll=r.slideSeat()*(.356f+.143f*r.slideLoad()+.153f*r.slideDrive())*(1.f-vertical.weight);
+            waist=rotate(waist,spine,r.slideLead*r.slideSeat()*.183f);
+            roll=lerp(roll,.357f*ease(.048f,.27f,r.skid),r.slideStop());
             shoulders=rotate(shoulders,spine,r.slideLead*roll);
+            // Flex with the jolt in the ribs. The eyes rise before
+            // the last step, while the chest is still pitched over.
+            float stop=r.slideStop(),t=1.f-r.skid;
+            float gather=ease(.071f,.292f,t)*ease(.658f,.37f,t);
+            float angle=lerp(.218f*r.slideLoad()-.091f*r.slideDrive(),-.071f+.184f*gather,stop);
+            carriage.x+=angle*std::max(stop,r.slideSeat())-.103f*r.slideLean()*(1.f-r.slideSeat());
+            carriage.y+=r.slideLead*(.116f*stop*ease(.877f,.471f,t)-.057f*r.slideLoad()*r.slideSeat());
         }
         // Share an overextended stance with the pelvis. This occurs when
         // the toe is still one riser below us or on the outside of a turn.
@@ -1007,41 +918,7 @@ struct Posture {
             V n=rotate(y,r.reach.edge,tip);
             l.toward(pivot+n*sole-toe*.148f,toe,n,pressure);
         }
-        if(r.skid>.001f){
-            Skid ramp(r,f);
-            bool lead=side==r.slideLead;
-            // Carry the weight on one hip. Keep the leading heel free,
-            // fold the other leg under the body, then draw it forward
-            // for the first step on the way back up.
-            float load=r.slideLoad(),drive=r.slideDrive();
-            float extend=ease(lead?.141f:.198f,lead?.833f:.743f,r.skid);
-            if(lead)extend=lerp(extend,ease(.106f,.628f,r.skid),drive);
-            if(side==r.kickOff)extend*=1-r.takeoffLoad();
-            float heel=lead?.967f+.15f*load-.405f*drive:.356f-.091f*load-.693f*drive;
-            float length=lead?.876f+.036f*load-.072f*drive:.486f-.067f*load-.233f*drive;
-            float lane=lead?.152f+.057f*load:-.213f+.078f*load-.088f*drive;
-            float floatUp=lead?.067f+.044f*load:.027f+.019f*load;
-            float gather=r.slideGather();
-            heel-=gather*(lead?.17f:.103f);
-            length+=gather*(lead?-.063f:.069f);
-            lane-=gather*(lead?.076f:.071f);
-            floatUp+=gather*(lead?.025f:-.014f);
-            float high=sole*cosf(heel)+(heel<0?-.152f:.068f)*sinf(heel)+.005f+floatUp*(1.f-drive);
-            V shoe=ramp.point(length,high,lane*r.slideLead)-y*r.takeoff.lower;
-            // The tucked calf lays over with the outer thigh. Roll
-            // the arch with it so the instep stays in line with the shin.
-            float lay=lead?.061f:(.562f+.479f*load)*ease(.357f,.832f,r.skid)*(1.f-.518f*drive);
-            V axis=rotate(ramp.across,ramp.along,side*lay);
-            V arch=rotate(ramp.n,ramp.along,side*lay);
-            l.toward(shoe,rotate(ramp.along,axis,heel),rotate(arch,axis,heel),extend);
-            if(lead){
-                float through=ease(.069f,.459f,r.skid)*ease(.777f,.384f,r.skid);
-                through*=1.f-ease(.07f,.48f,r.slideDepth);
-                l.end+=ramp.n*(.115f*through);
-            }
-            V pole=ramp.n+ramp.across*side*(lead?.105f:.485f+.463f*load);
-            legPole=lerp(legPole,pole,ease(.0f,.823f,r.skid));
-        }
+        if(r.skid>.001f)SlideMotion(r,f).leg(r,l,side,legPole);
         if(r.seated>.001f){
             V across=norm(cross(r.seat.axis,y),x);
             // Keep a foot each side. The low foot leads, the other
@@ -1157,6 +1034,12 @@ struct Posture {
         if(dot(l.end-l.root,y)>-.14f)
             hingePole+=x*(side*ease(-.14f,.18f,dot(l.end-l.root,y))*(r.reach.high?.022f:.596f));
         hingePole=lerp(hingePole,legPole,sweep);
+        if(side!=r.slideLead&&r.skid>.351f){
+            float fold=ease(.458f,.705f,r.skid)*(1.f-r.slideRise()*(1.f-r.slideStop()));
+            hingePole=lerp(hingePole,legPole,fold);
+        }
+        if(side!=r.slideLead&&r.slideStop()>0)
+            hingePole=lerp(hingePole,legPole,r.slideStop());
         if(r.grounded&&pad.surface==Support::Floor&&pad.fixed&&pad.weight>.01f){
             l.toward(ankle,shoe,normal,pad.weight);
             // Follow through to the ground on the landing foot while the
@@ -1174,8 +1057,11 @@ struct Posture {
                 V axis=norm(cross(pad.along,pad.normal),x);
                 float pitch=-.943f*ease(-.585f,.125f,dot(l.root-pivot,pad.along));
                 V toe=rotate(pad.along,axis,pitch),n=rotate(pad.normal,axis,pitch);
-                if(!r.slide||dot(l.along,pad.normal)>dot(toe,pad.normal))
-                    l.toward(pivot-toe*.148f+n*sole,toe,n,pivotLoad);
+                if(!r.slide||dot(l.along,pad.normal)>dot(toe,pad.normal)){
+                    V old=l.end+l.along*.148f-l.normal*sole;
+                    l.aim(lerp(l.along,toe,pivotLoad),lerp(l.normal,n,pivotLoad));
+                    l.end=lerp(old,pivot,pivotLoad)-l.along*.148f+l.normal*sole;
+                }
             }
             rockHeel(l,pad,thigh+shin-.004f);
         }
@@ -1303,19 +1189,6 @@ struct Posture {
             upper=lerp(upper,arm,w);
             freeRun=lerp(freeRun,1.f,w);
         }
-        if(vertical.weight>0){
-            float w=vertical.weight;
-            V high=norm(chest-pelvis,y);
-            V facing=norm(cross(high,shoulders),f);
-            auto reach=vertical.arm(facing,high,side);
-            V socket=chest+reach.socket(facing,high,side);
-            V arm=reach.upper*humerus;
-            l.root=lerp(l.root,socket,w);
-            l.toward(socket+arm+reach.lower*forearm,reach.fingers,reach.back,w);
-            l.open=lerp(l.open,reach.open,w);
-            upper=lerp(upper,arm,w);
-            freeRun=lerp(freeRun,1.f,w);
-        }
         // Open the elbow before the rising thigh passes the fingers.
         // The free wrist follows the upper arm around the knee instead
         // of relying on a separation impulse inside the backswing.
@@ -1329,63 +1202,19 @@ struct Posture {
             l.end+=outside*pivot;
             upper=norm(upper+outside*(pivot*.462f))*humerus;
         }
-        if(crouch>.001f){
-            float bank=r.skid>.001f?r.slideLead:1.f;
-            bool support=side!=bank;
-            V low=l.root+f*(.337f+side*bank*.061f)+x*side*.236f-y*.26f;
-            Skid ramp(r,f);
-            V fan=ramp.fingers(bank,r.skid);
-            V brace=ramp.hand(r,l.root);
-            if(support)low=lerp(low,brace,ease(.024f,.671f,r.skid));
-            else{
-                // The free arm opens before the hip hits, follows the
-                // landing, then sweeps over the lifted knee.
-                float load=r.slideLoad();
-                float reach=ease(.193f,.612f,r.slideTime);
-                float swing=r.slideGather();
-                float rise=ease(.0f,.327f,r.slideDepth-r.skid);
-                float lift=ease(.016f,.551f,r.skid)*ease(.94f,.517f,r.skid)*(1.f-rise);
-                // As the feet come in, clear the knee with the elbow.
-                // Leave the hand behind the dip in the shoulder, then
-                // take up the weight of the arm on the way back up.
-                float trail=ease(.156f,.424f,r.slideTime)*ease(.706f,.407f,r.slideTime);
-                V balance=ramp.along*(.328f+.114f*reach-.043f*swing)
-                    +ramp.n*(.121f-.172f*load-.073f*trail+.19f*lift+.038f*swing+.053f*rise);
-                balance+=ramp.across*(bank*(.329f-.129f*reach+.035f*lift-.057f*swing+.156f*rise));
-                low=lerp(low,l.root+balance,ease(.032f,.739f,r.skid));
-            }
-            float drive=r.slideDrive();
-            if(!support)low+=x*(.042f*drive*bank)+y*(.036f*drive);
-            float post=ease(.016f,.847f,r.skid);
-            l.toward(low,f-x*side*.21f-y*.28f,y+x*side*.31f,support?std::max(post,crouch):crouch);
-            l.open=lerp(l.open,.73f,crouch);
-            if(!support){
-                float stretch=ease(.191f,.623f,r.skid);
-                pole=lerp(pole,-f*.492f-y*.726f+x*(side*.634f),stretch);
-                l.open=lerp(l.open,.824f+.065f*drive,stretch);
-            }
-            if(support){
-                float palmTurn=ease(.026f,.647f,r.skid);
-                l.aim(lerp(l.along,fan,palmTurn),lerp(l.normal,ramp.n,palmTurn));
-                pole=lerp(pole,-f*.494f+x*(.363f*side),r.skid);
-                // Peel the palm away with the elbow still behind the
-                // shoulder. The forearm passes vertical first, then
-                // the elbow comes through to meet the running swing.
-                float lift=ease(.404f,.876f,r.slideDepth)*ease(.761f,.579f,r.skid)*ease(.091f,.222f,r.skid);
-                if(lift>0){
-                    float reach=ease(.637f,.122f,r.skid);
-                    float upper=-.552f+.782f*ease(.511f,.11f,r.skid);
-                    V elbow=rotate(-ramp.n,ramp.across,upper)+ramp.across*((.194f+.228f*(1.f-reach))*side);
-                    V fore=rotate(-ramp.n,ramp.across,lerp(-.717f,2.283f,reach));
-                    fore+=ramp.across*(side*lerp(.266f,-.213f,reach));
-                    V hand=norm(elbow)*humerus+norm(fore)*forearm;
-                    V n=lerp(ramp.n,ramp.across*side,reach);
-                    l.toward(l.root+hand,fore,n,lift);
-                    pole=lerp(pole,elbow,lift);
-                }
-                press=ease(.471f,.863f,r.skid);
-                l.open=lerp(l.open,1,r.skid);
-            }
+        if(crouch>.001f)SlideMotion(r,f).arm(r,l,side,f,x,crouch,pole,press);
+        if(vertical.weight>0){
+            float w=vertical.weight;
+            V high=norm(chest-pelvis,y);
+            V facing=norm(cross(high,shoulders),f);
+            auto reach=vertical.arm(facing,high,side);
+            V socket=chest+reach.socket(facing,high,side);
+            V arm=reach.upper*humerus;
+            l.root=lerp(l.root,socket,w);
+            l.toward(socket+arm+reach.lower*forearm,reach.fingers,reach.back,w);
+            l.open=lerp(l.open,reach.open,w);
+            upper=lerp(upper,arm,w);
+            freeRun=lerp(freeRun,1.f,w);
         }
         // Counterbalance the leg drive with the free arm. The other arm
         // follows the wall and takes weight independently at each push.
@@ -2218,7 +2047,7 @@ struct Posture {
         }
         if(r.reach.crossingWeight()>0)passBarrier(r);
         tumble(r);
-        glance(vaultGaze(r));
+        glance(gaze(r));
         for(int i=0;i<2;i++){
             arms[i].orient(shoulders,i?1:-1);
             legs[i].orient(waist,0);
@@ -2445,6 +2274,7 @@ struct PoseTrack {
         Vector hip,spine;
         V ribs,belt,crown,neck;
         void begin(const Posture& a,const Posture& b){
+            plant=0;
             hip.begin(a.pelvis,b.pelvis);
             spine.begin(a.chest-a.pelvis,b.chest-b.pelvis);
             ribs=b.shoulders;belt=b.waist;crown=b.carriage;neck=b.balance;
@@ -2472,8 +2302,145 @@ struct PoseTrack {
             for(int i=0;i<2;i++){
                 V arc=remaining>0?norm(-p.y+p.shoulders*(i?.48f:-.48f)):V{};
                 arm[i].sample(p.arms[i],top,p.chest,tau,w,false,arc);
-                leg[i].sample(p.legs[i],at,p.pelvis,tau,w,true);
+                auto& foot=p.legs[i];
+                V home=foot.end,toe=foot.along,normal=foot.normal;
+                leg[i].sample(foot,at,p.pelvis,tau,w,true);
+                if(plant!=0){
+                    // Step out of the split stance one foot at a time.
+                    // Start at the actual shoe positions on the ground.
+                    bool front=i==(plant>0);
+                    V before=hip.from+leg[i].socket.from+leg[i].end.from;
+                    float u=elapsed/span;
+                    float phase=front?ease(.346f,.998f,u):ease(.0f,.593f,u);
+                    float high=.086f*ease(.027f,.272f,len(home-before));
+                    foot.end=lerp(before,home,phase)+p.y*(high*sinf(pi*phase));
+                    foot.aim(lerp(leg[i].along,toe,phase),lerp(leg[i].normal,normal,phase));
+                    V forward=p.f+p.x*(i?.171f:-.171f);
+                    V pole=lerp(leg[i].joint.from,forward,ease(.019f,.534f,u));
+                    foot.bend(pole,Posture::thigh,Posture::shin);
+                }
             }
+        }
+        // When the slide starts either foot may be in its backswing.
+        // Bring the thigh through first and unfold the shin behind it.
+        // A chord between the last running ankle and the extended heel
+        // cuts through the inside of the knee as that angle closes.
+        void kick(Posture& p,const Runner& r,const SlideMotion& plane)const{
+            float u=r.skid;
+            if(u>=.398f)return;
+            int i=r.slideLead>0;
+            const auto& a=leg[i];
+            auto& l=p.legs[i];
+            float time=r.slideSpan/tick;
+            V outside=plane.across*r.slideLead;
+            auto pitch=[&](V v){return atan2f(dot(v,plane.along),-dot(v,plane.n));};
+            auto swing=[&](V from,V d,float end,float to,float pass){
+                float angle=pitch(from);
+                float speed=std::clamp(Limb::yaw(from-d,from,plane.across)*time*end,-1.65f,1.89f);
+                float t=sat(u/end);
+                return lerp(angle,to,smooth(t))+t*(1-t)*(speed*(1.f-t)-pass*t);
+            };
+            V low=a.end.from-a.joint.from;
+            float thigh=swing(a.joint.from,a.joint.delta,.239f,1.384f,.218f);
+            float shin=swing(low,a.end.delta-a.joint.delta,.339f,.841f,1.013f);
+            shin=std::clamp(shin,thigh-2.427f,thigh-.201f);
+            auto segment=[&](V from,float angle,float lateral){
+                float out=lerp(dot(from,outside),lateral,ease(.0f,.197f,u));
+                V line=plane.along*sinf(angle)-plane.n*cosf(angle);
+                return line*sqrtf(std::max(.0001f,len2(from)-out*out))+outside*out;
+            };
+            V upper=segment(a.joint.from,thigh,.067f);
+            V next=segment(low,shin,-.033f);
+            float t=ease(.196f,.398f,u);
+            float sweep=shin-pitch(low);
+            V lower=rotate(a.along,plane.across,sweep);
+            V normal=rotate(a.normal,plane.across,sweep);
+            float roll=ease(.053f,.316f,u);
+            l.aim(lerp(lower,l.along,roll),lerp(normal,l.normal,roll));
+            l.end=lerp(l.root+upper+next,l.end,t);
+            l.bend(lerp(upper,l.joint-l.root,t),Posture::thigh,Posture::shin);
+        }
+        float released=0,plant=0;
+        void pushFoot(const Posture& a,const Posture& b,const Runner& r){
+            int i=r.slideLead<0;
+            if(r.soles[i].fixed)released=-1;
+            else if(released<0){
+                leg[i].begin(a.legs[i],b.legs[i],a.pelvis,b.pelvis);
+                released=std::max(0.f,r.skid-tick*r.slideSpeed);
+            }
+        }
+        void trail(Posture& p,const Runner& r,const SlideMotion& plane)const{
+            int i=r.slideLead<0;
+            if(released<0||r.skid>=.458f)return;
+            const auto& start=leg[i];
+            // Wait for a foot still reaching for its mark. Once the toe
+            // releases, let the final push carry through the ankle and
+            // absorb the rest of the swing with the knee.
+            if(!released&&dot(start.end.from,plane.along)>.015f)return;
+            float duration=std::min(.211f,.458f-released);
+            if(duration<=0)return;
+            float u=sat((r.skid-released)/duration);
+            if(u>=1)return;
+            float t=smooth(u),dt=duration*r.slideSpan/tick;
+            auto frame=[&](V from,V v,V to){
+                float sweep=Limb::yaw(from-v,from,plane.across);
+                float follow=std::clamp(sweep*dt,-1.02f,1.02f);
+                V carry=rotate(from,plane.across,follow*u*sq(1.f-u));
+                return norm(lerp(carry,to,t),norm(to))*len(from);
+            };
+            auto& l=p.legs[i];
+            V axis=frame(start.joint.from,start.joint.delta,l.joint-l.root);
+            V before=start.end.from-start.joint.from;
+            V next=frame(before,start.end.delta-start.joint.delta,l.end-l.joint);
+            float turn=Limb::yaw(before,next,plane.across)*(1-t);
+            l.aim(lerp(rotate(start.along,plane.across,turn),l.along,t),
+                  lerp(rotate(start.normal,plane.across,turn),l.normal,t));
+            l.end=l.root+axis+next;
+            l.bend(axis,Posture::thigh,Posture::shin);
+        }
+        // Take the actual backswing into the counterbalance. The free
+        // hand can be by the chin or well behind the hip on the input
+        // tick. In either case the elbow leads out and the hand follows
+        // above the shoulder without first reversing along the belt.
+        void balance(Posture& p,const Runner& r)const{
+            if(r.skid>=.467f)return;
+            int i=r.slideLead>0;
+            const auto& start=arm[i];
+            auto& a=p.arms[i];
+            SlideMotion plane(r,p.f);
+            kick(p,r,plane);
+            trail(p,r,plane);
+            // Open the other forearm toward the floor instead of
+            // carrying the last running pump up past the cheek.
+            if(r.skid<.348f){
+                const auto& back=arm[1-i];
+                auto& b=p.arms[1-i];
+                float u=r.skid/.348f;
+                V coasting=limit(back.end.delta*(.348f*r.slideSpan/tick),.373f);
+                V goal=plane.span(plane.swing(r.skid),-r.slideLead);
+                V low=lerp(back.end.from,goal,smooth(u))+coasting*(u*sq(1-u));
+                low+=plane.span({.012f,-.008f,.039f},-r.slideLead)*(16*sq(u*(1-u)));
+                b.end=b.root+low;
+                p.elbow(b,-r.slideLead,lerp(back.joint.from,b.joint-b.root,smooth(u)));
+                V follow=norm(b.end-b.joint,b.along);
+                b.aim(lerp(follow,b.along,smooth(u)),lerp(back.normal,b.normal,smooth(u)));
+            }
+            float t=sat(r.skid/.467f),step=.467f*r.slideSpan/tick;
+            V spread=plane.across*r.slideLead;
+            V high=plane.span({-.065f,.403f,.171f},r.slideLead);
+            V lead=plane.along*(.182f*sq(t)*(t-1.f));
+            V low=start.end.from+limit(start.end.delta*step,.699f)*t*sq(1-t);
+            float swing=16.f*sq(t*(1.f-t));
+            V reach=lerp(start.end.from,high,smooth(t))+(low-start.end.from)+lead;
+            float lift=ease(.12f,.447f,-dot(start.end.from,plane.n));
+            reach+=swing*(spread*(.283f-.091f*lift)+plane.n*(.027f+.099f*lift));
+            V hint=lerp(start.joint.from,-plane.along*.238f+spread*.23f,smooth(t));
+            hint+=spread*(.116f*swing);
+            float w=ease(.467f,.283f,r.skid);
+            a.end=lerp(a.end,a.root+reach,w);
+            p.elbow(a,r.slideLead,lerp(a.joint-a.root,hint,w));
+            V fore=norm(a.end-a.joint,a.along);
+            a.aim(lerp(a.along,fore,w),lerp(start.normal,a.normal,smooth(t)));
         }
         // Keep the last running support until the pushing foot takes
         // the load. It may still be travelling forward on the input
@@ -2583,7 +2550,7 @@ struct PoseTrack {
             }
         }
     } entry;
-    bool following=false,wasApproaching=false;
+    bool following=false,wasApproaching=false,balancing=false;
     Posture last{},now{};
     V previousFoot{};
     float previousLift=0;
@@ -2591,7 +2558,7 @@ struct PoseTrack {
     void rebase(Frame3 m){
         if(!live)return;
         motion.rebase(m.b);
-        if(wasApproaching||entry.remaining>0)entry.rebase(m);
+        if(wasApproaching||balancing||entry.remaining>0)entry.rebase(m);
         previousFoot=m.point(previousFoot);
         now.chest=m.point(now.chest);now.pelvis=m.point(now.pelvis);
         now.shoulders=m.b*now.shoulders;now.waist=m.b*now.waist;
@@ -2935,7 +2902,7 @@ struct PoseTrack {
     struct HipTurn {
         V axis,swing;
         float twist;
-        float prepare(const Limb& l,int part,float t,V away,float load){
+        float prepare(const Limb& l,int part,float t,V away,float load,V n,float glide){
             float knee=part==0?lerp(.185f,1.f,t):part==1?1.f-t:0.f;
             V upper=l.joint-l.root,lower=l.end-l.root;
             axis=norm(lower);
@@ -2943,7 +2910,13 @@ struct PoseTrack {
             twist=dot(turn,axis);
             V lever=turn+cross(lower,away)*(part==0?0.f:1.f-knee);
             swing=reject(lever,axis)*lerp(.711f,.019f,load);
-            return dot(swing,lever)+sq(twist);
+            if(glide>0){
+                // The feet may skid apart on the surface. Turning in
+                // its plane also preserves the heel and knee heights.
+                swing=lerp(swing,n*(dot(lever,n)*.711f*(1.f-load)),glide);
+                twist*=1.f-glide;
+            }
+            return dot(swing,lever)+twist*dot(turn,axis);
         }
         void yield(Limb& l,float amount)const{
             V omega=swing+axis*twist;
@@ -3054,6 +3027,8 @@ struct PoseTrack {
                 float u,v;
                 V gap=left.nearest(right,u,v);
                 float room=left.radius+right.radius+.009f;
+                if((i==2&&j==0)||(i==0&&j==2))
+                    room+=.043f*ease(.296f,.818f,r.skid);
                 if(i==0&&j==0&&r.reach.crossing>0)
                     room+=.018f*r.reach.crossingWeight();
                 float phase=1;
@@ -3068,7 +3043,12 @@ struct PoseTrack {
                 }
                 V n=norm(gap,-now.waist);
                 HipTurn l,rh;
-                float response=l.prepare(a,i,u,n,load(0))+rh.prepare(b,j,v,-n,load(1));
+                float slide=r.grounded?ease(.367f,.639f,r.skid):0.f;
+                if(slide>0&&i+j==2&&i!=1){
+                    V left=norm(cross(r.slideNormal,now.f),-now.x);
+                    n=norm(lerp(n,left,.84f*slide),left);
+                }
+                float response=l.prepare(a,i,u,n,load(0),r.slideNormal,slide)+rh.prepare(b,j,v,-n,load(1),r.slideNormal,slide);
                 float step=(room-len(gap))/(phase*std::max(response,.00001f));
                 l.yield(a,step);rh.yield(b,step);
                 moved=true;
@@ -3119,6 +3099,16 @@ struct PoseTrack {
         }else if(wasApproaching&&!approaching&&r.reach.left>0){
             entry.leave(last,now,.071f);
         }else if(following&&r.reach.released)entry.leave(last,now);
+        bool fan=r.slide&&r.slideTime<=.486f*r.slideSpan&&!approaching;
+        if(fan&&!balancing){entry.begin(last,now);entry.remaining=0;entry.released=0;}
+        if(fan)entry.pushFoot(last,now,r);
+        if(balancing&&!fan&&!r.slide&&!approaching&&r.skid>0)
+            entry.leave(last,now,.126f);
+        if(r.verticalJump.phase==Runner::StandingJump::Loading&&r.skid>0&&r.verticalJump.weight==0){
+            entry.leave(last,now,.262f);
+            entry.plant=r.slideLead;
+        }
+        balancing=fan;
         wasApproaching=approaching;
         following=r.reach.crossing>0&&!r.reach.released;
         last=now;
@@ -3126,7 +3116,7 @@ struct PoseTrack {
         bool fresh=!live||len2(previousFoot-r.p)>sq(1.08f)||dot(last.y,r.up)<.81f;
         if(fresh){
             entry.remaining=0;
-            if(approaching)entry.begin(now,now);
+            if(approaching||balancing)entry.begin(now,now);
             last=now;
             motion={};
             live=true;
@@ -3142,6 +3132,7 @@ struct PoseTrack {
                 entry.blend(now,elapsed,std::min(r.reach.fast()?.145f:.193f,.823f*lead),r.reach.fast());
                 entry.approach(now,r.reach,elapsed);
             }else entry.follow(now,r.reach.left>0?reject(travel,r.up):travel);
+            if(balancing)entry.balance(now,r);
             motion.follow(now,last,r,travel);
             // The sternum follows the feet through a fast impact. Keep
             // the hands free to reach their actual points of support.
@@ -3229,6 +3220,11 @@ struct PoseTrack {
                     float sweep=len(leg.along-prev.along);
                     load*=ease(.186f,.094f,delta)*ease(.577f,.355f,sweep);
                 }
+                // Push from the folded leg, releasing the toe as the
+                // knee runs out of extension. The next airborne target
+                // can be beyond the last few degrees of a straight leg.
+                if(r.takeoff.pressSpeed>0&&r.takeoff.carries(i,r.kickOff))
+                    load*=ease(.881f,.698f,len(leg.end-leg.root));
                 settle(leg,prev,true,load);
             }
         }
@@ -3236,7 +3232,7 @@ struct PoseTrack {
             auto& l=now.legs[i];
             float support=r.soles[i].weight;
             if(r.takeoff.carries(i,r.kickOff))support=std::max(support,r.takeoffLoad());
-            if(r.plantedPair())support=1;
+            if(r.plantedPair()&&!(entry.plant&&entry.remaining>0))support=1;
             if(i!=(r.reach.lead>0))support=std::max(support,r.reach.brace()*ease(.091f,.023f,r.reach.runOut));
             if(r.spring>0&&i!=(r.reach.lead>0))support=std::max(support,ease(.21f,.285f,r.spring));
             if(r.reach.high&&r.reach.left>0){
@@ -3293,13 +3289,32 @@ struct PoseTrack {
             // This can differ from the pelvis plane on a curved canopy.
             bool rising=r.compression>.027f&&r.groundKind!=Kind::Stair;
             if((r.skid>0||rising)&&r.grounded&&!r.seat.active&&support<.98f){
-                Posture::Skid plane(r,now.f);
+                SlideMotion plane(r,now.f);
                 V n=plane.n;
                 V heel=l.end-l.normal*Posture::sole;
+                float edge=fabsf(dot(cross(l.along,l.normal),n));
+                // The outside edge of the folded shoe is wider at the
+                // ball. Roll off the edge onto the sole during the push.
+                float width=.043f+.024f*ease(.061f,.643f,r.skid);
+                width+=.014f*ease(.501f,.652f,r.skid)*ease(.87f,.743f,r.skid);
                 float gap=dot(heel-plane.at,n)+std::min(-.068f*dot(l.along,n),.187f*dot(l.along,n))
-                    -.043f*fabsf(dot(cross(l.along,l.normal),n));
+                    -width*edge;
+                if(r.slideStop()>0&&i==(r.slideLead<0))
+                    gap-=r.slideStop()*std::max(0.f,-dot(l.along,n))*.019f;
                 if(gap<.004f){
+                    V span=l.end-l.root;
                     l.end+=n*(.004f-gap);
+                    // At toe-off the leg can still be near extension.
+                    // Swing the heel around the loaded hip. A vertical
+                    // correction alone would shorten the leg and give
+                    // the knee a second bend on the very same tick.
+                    if(r.slide&&i==(r.slideLead<0)){
+                        float reach=-dot(span,plane.along);
+                        float follow=ease(.168f,.419f,reach)*ease(.467f,.271f,r.skid);
+                        float spare=len2(span)-len2(reject(l.end-l.root,plane.along));
+                        float arc=sqrtf(std::max(0.f,spare))-reach;
+                        l.end-=plane.along*(std::clamp(arc,0.f,.104f)*follow);
+                    }
                     l.bend(l.joint-l.root,Posture::thigh,Posture::shin);
                 }
                 clearJoint(l,plane.at,n,.103f);
@@ -3573,9 +3588,9 @@ struct PoseTrack {
             if(r.reach.crossing<=0||pad.surface!=Support::Ledge||press<.753f)wrist(a,press,hook);
             if(onEdge||recover)turnPalm(a,last.arms[i],press*.363f,hook);
             if(slidingHand&&r.skid>.053f&&r.grounded){
-                Posture::Skid plane(r,now.f);
-                float load=ease(.493f,.843f,r.slidePalm());
-                float arm=ease(.053f,.471f,r.skid);
+                SlideMotion plane(r,now.f);
+                float load=ease(.569f,.843f,r.slidePalm());
+                float arm=ease(.053f,.471f,r.skid)*(1.f-r.slideStop()*ease(.773f,.354f,r.skid));
                 V wrist=plane.hand(r,a.root);
                 // Move the glove to the ground before solving the
                 // hinge. Pinning the forearm along the slide tangent
@@ -3588,17 +3603,32 @@ struct PoseTrack {
                 a.bend(lerp(old,hint,arm),Posture::humerus,Posture::forearm);
                 V tangent=norm(reject(a.end-a.joint,plane.n),plane.across*side);
                 V fore=norm(a.end-a.joint,tangent);
-                V fingers=norm(lerp(fore,tangent,load),tangent);
+                // Let the heel of the glove lift as the shoulder rises
+                // over it. Keep the fingertips trailing across the
+                // surface while the wrist straightens on release.
+                float roll=ease(.57f,.962f,dot(-fore,plane.n));
+                roll*=ease(.31f,.636f,r.skid)*ease(1.161f,.831f,r.skid);
+                roll*=1.f-r.slideStop()*ease(.877f,.701f,r.skid);
+                float turn=std::max(load,ease(.522f,.81f,r.slidePalm()));
+                V fingers=norm(lerp(fore,tangent,turn*(1.f-.592f*roll)),tangent);
                 V shaft=norm(cross(a.joint-a.root,fore),now.shoulders)*side;
                 V dorsal=Posture::Limb::carry(shaft,fore,fingers);
                 V back=lerp(dorsal,plane.n,load);
                 a.aim(lerp(a.along,fingers,arm),lerp(a.normal,back,arm));
             }
             if(slidingHand&&r.skid>.246f&&r.grounded){
-                Posture::Skid plane(r,now.f);
+                SlideMotion plane(r,now.f);
                 V edge=cross(a.along,a.normal);
-                float width=.046f*fabsf(dot(edge,plane.n));
-                float depth=dot(a.end-a.normal*Posture::palm-plane.at,plane.n)-width;
+                // When the palm rolls up, only the fingertips still
+                // brush the floor. Using the full palm width there
+                // makes them rise off the surface and touch twice.
+                float pitch=-dot(a.along,plane.n);
+                float tip=r.slideStop()*ease(.242f,.457f,pitch);
+                float width=lerp(.046f,.012f+.024f*ease(.446f,.745f,pitch),tip);
+                float lift=.009f*tip*ease(.177f,.303f,1.f-r.skid);
+                float offset=lift+width*fabsf(dot(edge,plane.n));
+                float pad=Posture::palm-.009f*tip;
+                float depth=dot(a.end-a.normal*pad-plane.at,plane.n)-offset;
                 float gap=depth+std::min(.013f*dot(a.along,plane.n),.193f*dot(a.along,plane.n));
                 if(gap<.001f)placeHand(a,a.end+plane.n*(.001f-gap));
             }
@@ -3741,6 +3771,10 @@ struct PoseTrack {
             // the neutral line of a free hand. Carry it with the radius.
             if(!pad.fixed&&!r.grip.active&&!r.wall&&r.reach.left<=0&&!r.scramble.active&&r.roll<=0){
                 float free=ease(.281f,.013f,std::max({r.swing,r.reachArm,r.seated,r.skid,fabsf(r.lean),r.ascent}));
+                if(r.skid>0&&!r.seat.active){
+                    float open=i==(r.slideLead>0)?1.f:ease(.569f,.358f,r.skid);
+                    free=std::max(free,open);
+                }
                 float bend=dot(a.along,norm(a.end-a.joint));
                 float target=ease(.999f,.966f,bend)*.799f*free;
                 if(target>0){
@@ -3751,7 +3785,7 @@ struct PoseTrack {
             now.arms[i].orient(now.shoulders,i?1:-1,&last.arms[i]);
             now.legs[i].orient(now.waist,0,&last.legs[i]);
         }
-        if(!fresh)now.glance(now.vaultGaze(r),&last);
+        if(!fresh)now.glance(now.gaze(r),&last);
         if(fresh)last=now;
         previousFoot=r.p;
         previousLift=r.takeoff.lower;

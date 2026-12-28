@@ -199,7 +199,7 @@ inline void Runner::leaveGround(Scene scene,V base){
         t.roll=std::max(t.roll,roll);
     }
     t.age=0;
-    if(skid<=.001f&&compression<.098f&&!step.active&&step.tail<=0)
+    if(((skid<=.001f&&compression<.098f)||t.pressSpeed>0)&&!step.active&&step.tail<=0)
         leap={true,std::max(0.f,t.lift-gs::tick),pace,.35f,0};
 }
 
@@ -293,6 +293,11 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
     if(slideWeight>0){
         float align=std::remainder(signedYaw(direction)-old,tau);
         yaw=lerp(yaw,align*ease(.62f,4.11f,pace),slideWeight);
+        if(slideHold>0){
+            float bearing=std::remainder(signedYaw(slideHeel.along)-old,tau);
+            float hold=slideStop()*ease(.094f,.221f,skid);
+            yaw=lerp(yaw,damp(0.f,bearing,24.f,dt),hold);
+        }
     }
     // Pivot around the planted contacts. Looking away from a vault
     // must not pull the pelvis through the wrists or the leading calf.
@@ -445,7 +450,7 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
                 pad.weight=0;
             }
         };
-        bool steppingNow=(!slide&&skid<=shoeCatch())||(slidingStep()&&side!=slideLead);
+        bool steppingNow=(!slide&&skid<=shoeCatch()&&slideHold<.18f)||(slidingStep()&&side!=slideLead);
         // At rest the shoe is already under the hip. Pin that shoe to
         // its actual spot instead of jumping ahead for a full stride.
         bool start=grounded&&steppingNow&&roll<=0&&pace>.134f&&stepping<=.02f&&
@@ -548,6 +553,11 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
         }else{
             if(!landed||foot.surface!=Support::Floor||foot.carrier!=carrier||
                len2(p-foot.at)>sq(.74f))foot.fixed=false;
+            // On a downhill exit the retiring shoe can be level
+            // with the low hip while the ball is still behind it.
+            // Let the toe roll free before the ankle has to invert.
+            if(landed&&foot.fixed&&skid>0&&dot(foot.at-p,up)>.204f&&
+               dot(p-foot.at,foot.along)>.514f)landed=foot.fixed=false;
             // A lower tread can leave the loaded leg out of reach
             // before the planned end of stance. Transfer the weight as
             // the ball rolls off that tread, before the pelvis is pulled

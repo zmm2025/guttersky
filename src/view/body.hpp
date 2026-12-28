@@ -120,6 +120,8 @@ public:
         // The fabric on the insides of the thighs compresses before
         // the bones reach their limits. Resolve it on the mid-surface
         // of the two moving femurs, away from the shared crotch seam.
+        float tuck=r.grounded?ease(.626f,.904f,r.skid):0.f;
+        V ground=r.p+(r.up-r.floorN)*radius;
         float fold=r.reach.crossingWeight();
         V socket[2],femur[2];
         if(fold>0)for(int j=0;j<2;j++){
@@ -171,6 +173,18 @@ public:
                     pos+=limit(gradient*(form*fold*give/std::max(.62f,len2(gradient))),.036f);
                 }
             }
+            // On a feet-first slide the trousers take weight over the
+            // outside of the hip. Compress only the loaded fabric, along
+            // the local surface normal, including banked ground.
+            if(tuck>0&&p.p.y<.043f&&p.p.y>-.399f&&fabsf(p.p.x)<.247f){
+                float h=dot(body.pelvis+pos-ground,r.floorN);
+                if(h<.013f){
+                    float give=.5f*(sqrtf(h*h+.000019f)-h)*tuck;
+                    pos+=r.floorN*std::min(.033f,give);
+                    V flat=lerp(n,-r.floorN,ease(.0f,.019f,give)*.551f);
+                    n=norm(flat,n);
+                }
+            }
             // Compress the padding below the thumb as the runner leans
             // on it. Use the actual contact plane, including moving lips.
             if(planting&&p.bone[0]>=Skeleton::start(0)+Skeleton::Cuff){
@@ -206,6 +220,13 @@ public:
             float down=ease(.36f,1.45f,-r.pitch);
             float spread=ease(62.f,113.f,fov);
             float reach=lerp(.107f,.323f+.15f*spread,down);
+            // Keep the near shoulder behind the eye as the chest
+            // rotates away from the hand carrying the runner's weight.
+            if(r.skid>0){
+                float advance=.193f*fabsf(dot(body.shoulders,r.forward));
+                float room=ease(.196f,.625f,r.skid)*(1.f-down);
+                reach+=room*(.044f+.925f*advance);
+            }
             float back=std::max(0.f,reach-dot(to,r.forward));
             float low=std::max(0.f,.148f-dot(to,r.up));
             fit=-r.forward*back-r.up*low;

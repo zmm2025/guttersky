@@ -162,7 +162,10 @@ struct Skeleton {
         pose[Ribs]={p.chest-p.pelvis,ribs};
         float look=r.reach.high?r.reachArm*ease(.0f,.163f,r.reach.phase()):0;
         float tilt=lerp(r.ascent*.243f,r.reach.gaze(),look);
-        if(r.skid>0)tilt+=r.slideSeat()*(.077f+.121f*r.slideLoad()-.214f*r.slideDrive());
+        if(r.skid>0){
+            float aim=.077f+.121f*r.slideLoad()-.214f*r.slideDrive();
+            tilt+=r.slideSeat()*lerp(aim,.112f,r.slideStop());
+        }
         V aim=p.headFacing();
         V ear=norm(cross(aim,p.y),p.x);
         // Flex the neck forward from the base, then nod at the skull.
@@ -216,7 +219,7 @@ struct Skeleton {
             // actually cleared the pavement. Keep the forefoot flexed
             // until the ball and the tip have both passed the ground.
             bool leaving=r.leap.active&&r.takeoff.sole.fixed&&r.takeoff.age<r.takeoff.lift+.136f;
-            if((r.grounded||leaving)&&r.skid<=0&&r.roll<=0&&!r.seat.active&&r.reach.left<=0){
+            if((r.grounded||leaving)&&r.skid<.466f&&r.roll<=0&&!r.seat.active&&r.reach.left<=0){
                 V n=leaving?r.takeoff.sole.normal:r.floorN;
                 V ball=l.end-l.normal*Posture::sole+l.along*.148f;
                 float gap=leaving?dot(ball-r.takeoff.sole.at,n):dot(ball-r.p-r.up*radius,n)+radius;

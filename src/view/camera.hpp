@@ -83,7 +83,7 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
     for(auto member:{&Runner::eye,&Runner::h,&Runner::bob,&Runner::twist,&Runner::turnLean,
             &Runner::lean,&Runner::recoil,&Runner::landing,&Runner::reachArm,&Runner::compression,
             &Runner::airPose,&Runner::vaultPose,&Runner::fovSpeed,&Runner::runTime,&Runner::swing,&Runner::ascent,&Runner::clearance,
-            &Runner::skid,&Runner::slideDepth,&Runner::slideCrouch,&Runner::brakeLoad,&Runner::seated,&Runner::stepping,&Runner::pushOff,&Runner::landingSoon,&Runner::wallSoon})
+            &Runner::skid,&Runner::slideDepth,&Runner::slideCrouch,&Runner::slideHold,&Runner::brakeLoad,&Runner::seated,&Runner::stepping,&Runner::pushOff,&Runner::landingSoon,&Runner::wallSoon})
         r.*member=lerp(prev.*member,next.*member,f);
     if(len2(prev.up-next.up)>1.e-12f){
         r.up=norm(lerp(prev.up,next.up,f),next.up);
@@ -127,16 +127,27 @@ inline Lens eyes(const Runner& r,float fov,float motion){
         V along=norm(reject(r.torso,n),r.forward);
         V across=norm(cross(along,n),r.right());
         V spine=rotate(n,across,r.slideTilt());
-        V low=r.p+(r.up-n)*radius+n*.307f+spine*.481f;
-        low+=along*(.01f+.058f*load+.182f*drive);
-        low-=across*(r.slideLead*(.083f+.055f*load));
+        V low=r.p+(r.up-n)*radius+n*.298f+spine*.445f;
+        low+=along*(.048f+.066f*load+.146f*drive);
+        low-=across*(r.slideLead*(.146f+.08f*load+.077f*drive));
         low+=r.forward*(.121f+.186f*down);
         float crouch=std::max(r.slideCrouch,ease(.15f,.862f,r.compression-smooth(r.skid)));
         V high=r.p+r.up*(1.626f-.168f*smooth(r.skid)-.714f*crouch)+r.forward*(.089f+.16f*down);
+        float tip=r.slideLean();
+        high+=(spine-r.up)*(.435f*tip)-across*(.102f*r.slideLead*tip);
+        high-=r.up*(.045f*tip);
         V roll=lerp(high,low,sit);
         roll+=along*(.099f*drive);
-        roll-=r.up*(.156f*drive+r.takeoff.lower);
-        p=lerp(p,roll,ease(.0f,.358f,r.skid));
+        roll-=r.up*(.119f*drive+r.takeoff.lower);
+        if(float stop=r.slideStop();stop>0){
+            SlideStop rise(r);
+            V path=rise.center+rise.shoulder*.632f;
+            V at=r.p+(r.up-n)*radius+n*(path.y+.071f);
+            at+=along*path.x+across*(path.z*r.slideLead);
+            at+=r.forward*(.109f+.18f*down);
+            roll=lerp(roll,at,stop);
+        }
+        p=lerp(p,roll,ease(.0f,.251f,r.skid));
         p-=r.up*std::max(0.f,dot(p-r.p,r.up)-r.clearance+.084f);
         bank+=(sit*(.076f+.055f*load)-drive*.041f)*motion*r.slideLead;
     }
