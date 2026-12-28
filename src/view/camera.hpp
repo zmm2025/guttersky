@@ -98,7 +98,7 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     float support=r.reach.high?0.f:r.vaultPose*.184f;
     if(r.reach.crossing>0){
         float t=r.reach.vaultTime();
-        support=.153f*ease(-.237f,.144f,t)*ease(.782f,.413f,t);
+        support=.153f*ease(-.237f,.144f,t)*(r.reach.fast()?ease(.513f,.229f,t):ease(.782f,.413f,t));
         support*=r.reach.crossingWeight();
     }
     float bank=(brace*.053f-r.twist*.041f-r.lean*.151f-r.swing*r.grip.hand*.11f+r.compression*.052f+sway*.53f+support*r.reach.lead+turn*r.kickOff*.356f)*motion;
@@ -142,7 +142,7 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     float vault=0;
     if(r.reach.crossing>0){
         float t=r.reach.vaultTime();
-        vault=r.reach.crossingWeight()*ease(-.193f,.239f,t)*ease(.704f,.32f,t);
+        vault=r.reach.crossingWeight()*ease(-.193f,.239f,t)*(r.reach.fast()?ease(.529f,.277f,t):ease(.704f,.32f,t));
         p+=r.reach.dir*(vault*.216f)+r.right()*(vault*r.reach.lead*.08f);
     }else if(!r.reach.high&&r.reachArm>.001f){
         // The feet tuck over a rail well above the initial floor. The
@@ -172,6 +172,7 @@ inline Lens eyes(const Runner& r,float fov,float motion){
         V eye=collar+r.up*.176f+r.forward*(.121f+.137f*down);
         p=lerp(p,eye,r.grip.hang(r.swing));
     }
+    p+=r.up*(r.reach.impactRise()*.729f);
     float set=r.reach.high?r.reachArm*ease(.0f,.163f,r.reach.phase()):0.f;
     float press=r.reach.high?ease(.363f,.715f,r.reach.phase()):0.f;
     if(set>0){
@@ -199,7 +200,7 @@ inline Lens eyes(const Runner& r,float fov,float motion){
         float glance=ease(.028f,.761f,r.reachArm)*ease(2.354f,.942f,gap)*ease(-.681f,.605f,gap);
         if(r.reach.crossing>0){
             float t=r.reach.vaultTime();
-            glance=ease(-.259f,.025f,t)*ease(.678f,.247f,t)*r.reach.crossingWeight();
+            glance=ease(-.259f,.025f,t)*(r.reach.fast()?ease(.494f,.186f,t):ease(.678f,.247f,t))*r.reach.crossingWeight();
         }
         tilt-=(.108f*vault+.29f*glance)*ease(.894f,.149f,fabsf(r.pitch));
     }

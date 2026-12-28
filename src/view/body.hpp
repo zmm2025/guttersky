@@ -166,7 +166,7 @@ public:
                 if(gap<.036f){
                     float form=ease(-.064f,-.112f,p.p.y)*ease(-.42f,-.339f,p.p.y);
                     V gradient=norm(b)-norm(a);
-                    float need=.007f-gap;
+                    float need=(r.reach.fast()?.013f:.007f)-gap;
                     float give=.5f*(need+sqrtf(need*need+.000079f));
                     pos+=limit(gradient*(form*fold*give/std::max(.62f,len2(gradient))),.036f);
                 }

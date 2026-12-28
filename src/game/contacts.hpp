@@ -590,7 +590,12 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
                     wall?Kind::Wall:groundKind,wall?wallTread:tread);
         }
         foot.weight=approach(foot.weight,foot.fixed?1.f:0.f,dt*(foot.fixed?(foot.surface==Support::Floor?53.f:foot.surface==Support::Climb?23.f:28.f):21.f));
-        hand.weight=approach(hand.weight,hand.fixed?1.f:0.f,dt*(hand.fixed?(hand.surface==Support::Climb&&grounded?12.f:30.f):20.f));
+        if(reach.crossing>0&&hand.surface==Support::Ledge&&reach.fast()){
+            hand.weight=reach.contact();
+            // The palm stops on the cap. From the start of the peel
+            // only the fingers stay in place.
+            hand.fixed=hand.weight>.94f&&reach.handTime()<.331f;
+        }else hand.weight=approach(hand.weight,hand.fixed?1.f:0.f,dt*(hand.fixed?(hand.surface==Support::Climb&&grounded?12.f:30.f):20.f));
     }
 }
 

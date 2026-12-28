@@ -155,7 +155,7 @@ int actual(Route route,bool flying=false){
     if(route==Lamp||route==Kiosk){r.forward=roof.approach(route==Lamp);r.pitch=.118f;}
     bool kick=false,spring=false,climbed=false;
     float lastEye=0,yield=0,drive=0;
-    int n=route==Stairs?1580:route==Gallery?412:route==RailVault?292:route==Kiosk?382:339;
+    int n=route==Stairs?1580:route==Gallery?412:route==RailVault?351:route==Kiosk?382:339;
     for(int i=0;i<n;i++){
         Cell before=g.city.origin;
         int runUp=flying?-22:54;
@@ -1589,6 +1589,87 @@ int oneHandVaults(){
         reach>.132f||slip>.004f||drift>.059f;
 }
 
+int speedVaults(){
+    struct Run {float pace,distance,h,w,drop;};
+    constexpr Run runs[]={
+        {4.92f,2.121f,.95f,.564f,0},{4.54f,1.91f,1.04f,.68f,0},
+        {8.84f,2.02f,1.076f,.126f,.52f},{11.9f,2.5475f,.9275f,.105f,1.12f},
+        {11.9f,2.281f,.78f,.08f,1.93f}
+    };
+    int errors=0,count=0,landed=0,sides=0;
+    float hinge=1,slip=0,drift=0,eye=0,flat=0,heel=0,arm=0,gap=1,ankle=0;
+    for(auto [speed,distance,h,w,drop]:runs)for(float angle:{-.18f,0.f,.18f})for(int k=0;k<8;k++){
+        bool rail=drop>0;
+        float thick=rail?.115f:h;
+        Solid scene[]={{{0,-1,8},{34,2,16}},{{0,-1-drop,-16},{34,2,32}},
+            {{0,h-.5f*thick,0},{18,thick,w},Basis{},rail?Kind::Rail:Kind::Concrete}};
+        Runner r;PoseTrack rig;Events ev;
+        r.forward=r.torso=r.gait=V{sinf(angle),0,-cosf(angle)};
+        r.v=r.forward*speed;r.stride=(k+.23f)*tau/8.f;r.pitch=-.22f;
+        r.p=Y*.0002f-r.forward*(distance+.5f*w/cosf(angle)+54*speed*tick);
+        int touch=-1,plants=0;
+        V lens{},ball{};
+        for(int j=-54;j<195;++j){
+            Input in;in.advance=speed/11.9f;
+            in.jump=j==0;in.jumpDown=j>=0&&j<7;
+            r.tick(scene,{},in,ev);rig.advance(r,scene,j*tick);
+            V before=lens;lens=eyes(r,74.f,1.f).p;
+            if(j<0)continue;
+            auto& path=r.reach;
+            if(!j){
+                count++;
+                if(!path.fast()){errors++;break;}
+                sides|=path.lead>0?1:2;
+            }
+            int hand=path.lead>0;
+            auto& p=rig.now;
+            auto& palm=p.arms[hand];auto& pad=r.palms[hand];
+            float t=path.vaultTime();
+            if(path.left>0&&t>.013f&&t<.087f){
+                plants++;
+                V pressure=palm.end+palm.along*.061f-palm.normal*Posture::palm;
+                drift=std::max(drift,len(pressure-pad.at));
+                if(!pad.fixed)errors++;
+            }
+            eye=std::max(eye,len(lens-before));
+            if(!rail)flat=std::max(flat,fabsf(lens.y-before.y));
+            gap=std::min({gap,legRoom(p),legRoom(rig.sample(.5f))});
+            if(r.grounded&&touch<0){
+                touch=j;
+                landed++;
+                if(!r.soles[hand].fixed||r.p.z>-.42f||fabsf(r.p.y+drop)>.02f)errors++;
+            }
+            const auto& leg=p.legs[hand];
+            if(touch>=0&&r.soles[hand].fixed&&j-touch<11){
+                V toe=leg.end-leg.normal*Posture::sole+leg.along*.148f;
+                if(j==touch)ball=toe;
+                if(rail)slip=std::max(slip,len(ball-toe));
+            }
+            if(rail&&t>.397f&&(touch<0||j-touch<12)){
+                // A knee can pass through the leg axis without changing
+                // bone length. The patella must face along the stride.
+                V span=norm(leg.end-leg.root);
+                V pole=norm(reject(leg.joint-leg.root,span));
+                hinge=std::min(hinge,dot(pole,norm(reject(path.dir,span))));
+            }
+            for(int i=0;i<2;i++){
+                if(!naturalArm(p,i))errors++;
+                auto& a=p.arms[i];auto& l=p.legs[i];
+                auto& old=rig.last.legs[i];
+                heel=std::max(heel,len(l.along-old.along));
+                arm=std::max(arm,len(a.along-rig.last.arms[i].along));
+                ankle=std::max(ankle,len((l.end-l.root)-(old.end-old.root)));
+            }
+            if(touch>=0&&j>=touch+28)break;
+        }
+        if(touch<0||plants<3)errors++;
+    }
+    printf("Speed vaults %d/%d, errors %d, sides %d, knee %.3f gap %.4f slip %.4f pressure %.4f eye %.4f foot %.3f wrist %.3f ankle %.3f\n",
+        landed,count,errors,sides,hinge,gap,slip,drift,eye,heel,arm,ankle);
+    return errors||landed!=count||sides!=3||hinge<.7f||gap<0||slip>.015f||drift>.019f||
+        flat>.058f||eye>.159f||heel>.416f||arm>.377f||ankle>.158f;
+}
+
 int vaultEntries(){
     int vaulted=0,pushed=0,late=0,missed=0,invalid=0;
     float clearance=1,lift=0,turn=0,glove=0;
@@ -1890,7 +1971,7 @@ int movingLip(){
 }
 }
 int main(){
-    int failed=oneHandVaults()+vaultEntries()+reverseCuts()+changesOfDirection()+runningJumps()+runCorners()+wallHands()+transfers()+splitCoping()+slideBanks()+slideInterruptions()+slideGates()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
+    int failed=oneHandVaults()+speedVaults()+vaultEntries()+reverseCuts()+changesOfDirection()+runningJumps()+runCorners()+wallHands()+transfers()+splitCoping()+slideBanks()+slideInterruptions()+slideGates()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
     failed+=levelGait()+runningSteps()+runAcrossGaps()+stepInterruptions()+standingJumps()+runOffEdge()+jumpRecovery()+jumpClearance()+coveredJumps();
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
