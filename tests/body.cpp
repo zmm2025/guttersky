@@ -712,6 +712,64 @@ int runningSteps(){
            drift>.006f||gap<0||hand>13.f||leg>19.f;
 }
 
+int runAcrossGaps(){
+    int invalid=0,runs=0,carry[2]{};
+    float slip=0,cut=0,fold=0;
+    auto ball=[](const auto& l){return l.end-l.normal*Posture::sole+l.along*.148f;};
+    for(float pace:{2.89f,4.265f,5.52f,8.88f})for(float gap:{.77f,1.28f,1.94f,2.446f,3.18f})
+    for(float rise:{-.143f,0.f,.139f})for(int phase=0;phase<4;phase++){
+        if(gap>pace*.597f+.238f)continue;
+        Solid scene[]={{{0,-.175f,6},{20,.35f,12}},{{0,rise-.175f,-14-gap},{20,.35f,28}}};
+        Runner r;PoseTrack rig;Events ev;
+        r.v=-Z*pace;r.p={0,.0007f,pace*.469f};r.stride=phase*tau/4;
+        r.runTime=ease(.46f,8.7f,pace);r.stepping=ease(.12f,2.3f,pace);
+        int off=-1,land=-1;
+        float peak=0;
+        int press=int(1+(.469f-std::min(.22f,1.347f/pace))/tick);
+        for(int j=1;j<172;j++){
+            r.tick(scene,{},Input{.advance=pace/11.9f,.jump=j==press},ev);
+            rig.advance(r,scene,j*tick);
+            auto& s=r.step;
+            if(j<press)continue;
+            if(land<0&&(!s.active||s.gather.fixed||fabsf(r.speed()-pace)>.012f)){invalid++;break;}
+            const auto& p=rig.now;
+            int rear=s.side>0,lead=!rear;
+            if(!legsClear(rig)||!naturalArm(p,0)||!naturalArm(p,1))invalid++;
+            if(!r.grounded&&off<0)off=j;
+            if(off>=0&&land<0){
+                if(r.grounded){
+                    land=j;
+                    if(!r.soles[lead].fixed||r.soles[rear].fixed)invalid++;
+                }
+                auto& boot=p.legs[rear];
+                V toe=ball(boot);
+                if(toe.z>0)cut=std::max(cut,-toe.y);
+                peak=std::max(peak,p.pelvis.y);
+                // A clear runout calls for a single-arm drive. Keep
+                // the heel back as the opposite knee comes through.
+                if(s.through>.99f&&s.stroke()>=.67f&&s.stroke()<.69f){
+                    carry[rear]++;
+                    if(p.arms[rear].end.y<p.chest.y||p.arms[lead].end.y>p.chest.y-.12f||
+                       p.legs[lead].joint.y<p.pelvis.y-.18f||boot.end.z<p.pelvis.z+.25f)invalid++;
+                }
+            }
+            if(j==land&&s.through>.99f&&peak-rise*.5f<1.16f)invalid++;
+            if(land>=0&&j==land+16)break;
+            for(int i=0;i<2;i++){
+                if(r.soles[i].fixed&&r.soles[i].weight>.99f)
+                    slip=std::max(slip,len(ball(p.legs[i])-r.soles[i].at-r.soles[i].along*.148f));
+                auto& a=p.legs[i];auto& b=rig.last.legs[i];
+                fold=std::max(fold,acosf(std::clamp(dot(norm(a.end-a.joint),norm(b.end-b.joint)),-1.f,1.f))/rad);
+            }
+        }
+        runs++;
+        if(land<0)invalid++;
+    }
+    printf("Gap run %d, drive %d/%d, slip %.4f, toe %.4f, turn %.1f, %d invalid\n",
+           runs,carry[0],carry[1],slip,cut,fold,invalid);
+    return invalid||!carry[0]||!carry[1]||slip>.005f||cut>.006f||fold>17.f;
+}
+
 int stepInterruptions(){
     int invalid=0;
     Solid scene[]={{{0,-.5f,0},{24,1,48}},{{0,.255f,-3},{3,.51f,6}}};
@@ -1750,7 +1808,7 @@ int movingLip(){
 }
 int main(){
     int failed=vaultEntries()+reverseCuts()+changesOfDirection()+runningJumps()+runCorners()+wallHands()+transfers()+splitCoping()+slideBanks()+slideInterruptions()+slideGates()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
-    failed+=levelGait()+runningSteps()+stepInterruptions()+standingJumps()+runOffEdge()+jumpRecovery()+jumpClearance()+coveredJumps();
+    failed+=levelGait()+runningSteps()+runAcrossGaps()+stepInterruptions()+standingJumps()+runOffEdge()+jumpRecovery()+jumpClearance()+coveredJumps();
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
         failed+=inclined(s,angle,Basis{}.turn(Y,s*.3f).turn(X,1.237f*s));

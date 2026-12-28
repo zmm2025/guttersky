@@ -23,14 +23,14 @@ inline bool Runner::planStep(Scene scene,V travel,bool jump){
     };
     if(gap){
         // Only spend a jump on a close, visible second support. Keep
-        // the full jump across open space or onto a long landing.
+        // the full jump across open space and on a late approach.
         if(!jump||pace>8.9f)return false;
         auto under=floor(p);
         if(!safe(under)||safe(floor(p+travel*(wind+.068f))))return false;
         auto edge=ray(p+travel*(wind+.075f)-up*.085f,-travel,wind+.132f,Scene(under.hit,1));
         if(!edge||dot(edge.normal,travel)<.772f)return false;
-        lift=dot(edge.point-p,travel)-.052f;
-        V out=p+travel*(lift+.12f)-up*.139f;
+        lift=dot(edge.point-p,travel)-RunningStep::toeInset;
+        V out=p+travel*(lift+.12f)-up*.153f;
         auto next=ray(out,travel,std::min(3.13f,pace*.597f+.171f),scene,under.hit);
         if(!next||dot(next.normal,travel)>-.81f||next.t<.68f)return false;
         front=dot(next.point-p,travel);
@@ -58,6 +58,7 @@ inline bool Runner::planStep(Scene scene,V travel,bool jump){
     }
     RunningStep s;
     s.travel=travel;s.axis=up;
+    if(gap)s.rim=front-lift;
     s.approach=std::clamp(.34f+pace*.018f,.404f,.498f);
     s.reach=gap?.526f:.438f;
     s.release=gap?.406f:.309f;
@@ -75,7 +76,21 @@ inline bool Runner::planStep(Scene scene,V travel,bool jump){
         float time=(span-.859f)/pace;
         s.quick=ease(2.2f,2.71f,span)*ease(.451f,.392f,time)*ease(.24f,.381f,time);
     }
-    auto target=floor(lip+travel*(gap?.177f-.094f*s.quick:.173f)-across*(s.side*.103f));
+    // Don't force a sprinter to squeeze a whole recovery into the
+    // breadth of a drain. Put the shoe farther onto the path as long
+    // as the pavement continues under the lengthened step.
+    float inset=gap?.177f-.094f*s.quick:.173f;
+    if(gap&&!shortDeck){
+        float extra=std::max(0.f,1.013f+.135f*pace-span);
+        if(extra>0){
+            auto levelAt=[&](float at){
+                auto hit=floor(lip+travel*at);
+                return safe(hit)&&fabsf(dot(hit.point-lip,up))<.048f;
+            };
+            if(levelAt(inset+extra)&&levelAt(inset+extra+.39f))inset+=extra;
+        }
+    }
+    auto target=floor(lip+travel*inset-across*(s.side*.103f));
     if(!safe(launch)||!safe(target))return false;
     for(float side:{-1.f,1.f}){
         if(!safe(floor(target.point+across*(side*.077f)))||
@@ -95,7 +110,16 @@ inline bool Runner::planStep(Scene scene,V travel,bool jump){
     s.reach+=.098f*s.quick-.059f*far;
     s.release+=.066f*s.quick-.014f*far;
     float flight=(s.touch()-s.release)/pace;
-    s.arc=std::clamp(1.184f*sq(flight)+.002f,.022f,gap?.377f:.076f);
+    // With room to run on, drive the opposite knee and land on that
+    // foot. Shorter gaps blend continuously back to a running step.
+    if(gap&&!shortDeck)
+        s.through=ease(.232f,.419f,flight)*ease(1.74f,2.38f,s.span);
+    // Peel off while the heel can still rise. Staying on the toe
+    // beyond this point would pull the hips back down at release.
+    s.release-=.079f*s.through;
+    s.reach-=.046f*s.through;
+    flight=(s.touch()-s.release)/pace;
+    s.arc=std::clamp((1.184f+.38f*s.through)*sq(flight)+.002f,.022f,gap?.412f:.076f);
     for(float test=-.335f;test<s.span+.09f;test+=.144f){
         V body=s.origin+travel*test+up*(s.elevation(test)+.033f);
         if(!clear(body,up,h,radius,scene))return false;

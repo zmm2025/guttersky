@@ -1871,6 +1871,9 @@ struct Posture {
         V belt=norm(hips-y*(s.side*tanf(shift.y*rad)));
         V base=s.origin+travel*s.distance;
         V center=base+y*s.hipHeight()-travel*.049f-wide*(s.side*shift.z*.01f);
+        // The lead foot swings in as the belt turns, and opens again
+        // as the leg straightens. The knee tracks the same arc.
+        float inward=s.through*ease(.063f,.348f,t)*ease(.986f,.782f,t);
         std::array<Limb,2> shoes;
         for(int i=0;i<2;i++){
             float side=i?1.f:-1.f;
@@ -1896,7 +1899,7 @@ struct Posture {
             V ankle=pad.at+normal*sole-along*.148f;
             V angles=drive?beat.recovery():beat.leadLeg();
             foot.end=hip+rotate(-y,wide,angles.x)*thigh+rotate(-y,wide,angles.x-angles.y)*shin
-                +wide*(side*.022f);
+                +wide*(side*(drive?.022f:.022f-.047f*inward));
             foot.aim(rotate(travel,wide,angles.z),rotate(y,wide,angles.z));
             if(drive&&t<0)load=ease(.196f,.0f,until);
             if(drive&&!gathered&&after>0)load=ease(lerp(.243f,.172f,beat.leap),0,after);
@@ -1925,8 +1928,21 @@ struct Posture {
             // Transfer the correction to the ankle on the way out.
             float give=.5f*(excess+sqrtf(excess*excess+.000119f));
             float bearing=load*ease(.121f,.0f,after)*ease(.125f,.0f,until);
+            // In a full stride a swinging foot cannot exert a force
+            // on the pelvis before contact or after the last toe leaves.
+            float gapTime=std::max(until,after);
+            bearing*=1.f-s.through*ease(0,.023f,gapTime);
             center-=y*(give*bearing/std::max(.412f,-dot(norm(delta,-y),y)));
             foot.end-=norm(delta,-y)*(give*(1.f-bearing));
+            // Keep a little flexion as the leg swings down. The
+            // ankle must still be descending on the contact frame.
+            if(!drive&&until>0&&s.through>0){
+                V swing=foot.end-hip;
+                float release=ease(0.f,.031f,until)*ease(.42f,.178f,until);
+                float limit=.889f+.003f*ease(.148f,.03f,until);
+                float x=len(swing)-limit;
+                foot.end-=norm(swing,-y)*(.5f*(x+sqrtf(x*x+.000066f))*s.through*release);
+            }
         }
         pelvis=lerp(pelvis,center,w);
         chest=lerp(chest,center+motion*.502f,w);
@@ -1940,7 +1956,8 @@ struct Posture {
             auto& leg=legs[i];
             leg.root=pelvis+waist*(side*.095f);
             leg.toward(shoes[i].end,shoes[i].along,shoes[i].normal,w);
-            leg.bend(norm(lerp(norm(leg.joint-leg.root,f),travel+wide*(side*.103f),w),travel),thigh,shin);
+            float flare=side==s.side?.103f:.103f-.183f*inward;
+            leg.bend(norm(lerp(norm(leg.joint-leg.root,f),travel+wide*(side*flare),w),travel),thigh,shin);
             auto& arm=arms[i];
             auto key=beat.arm(facing,norm(lerp(motion,up,.265f)),side==s.side);
             V socket=chest+key.socket(facing,up,side);
@@ -2059,7 +2076,11 @@ struct PoseTrack {
             // Its vertical speed can be twice that of the loaded hip.
             // Do not feed that motion back into the stance knee.
             if(r.step.active)travel-=r.up*(dot(travel,r.up)*.193f*p.armSwing);
-            V center=hip.move(old.pelvis+travel,p.pelvis,spring+.018f,weight);
+            // This trajectory already includes the load, flight and
+            // braking of the hips. Keep it synchronized with the shoe
+            // through impact, independent of the collision capsule.
+            float path=r.step.through*r.step.weight();
+            V center=hip.move(old.pelvis+travel,p.pelvis,spring+.018f,std::max(weight,path));
             V turn=belt.axis(old.waist,p.waist,spring,weight);
             p.carriage=neck.move(old.carriage,p.carriage,.369f,task);
             V shoulders=ribs.axis(old.shoulders,p.shoulders,spring-.018f,weight);
@@ -2096,6 +2117,8 @@ struct PoseTrack {
                     float until=side==s.side?-s.approach-s.distance:s.touch()-s.distance;
                     if(s.gather.fixed&&side==s.side&&s.distance>s.release)until=s.second()-s.distance;
                     if(until>0)foot=std::max(foot,ease(.298f,.012f,until));
+                    if(!s.gather.fixed&&side==s.side&&s.distance>s.span)
+                        foot=std::max(foot,ease(.859f,1.f,r.footPhase(side))*r.stepping);
                 }else if(!r.grounded&&r.leap.active){
                     float settle=side==r.kickOff?1-p.bound.carry:1.f;
                     foot=std::max(foot,settle*ease(.113f,.004f,p.bound.remaining));
@@ -2727,7 +2750,10 @@ struct PoseTrack {
             // crossing the tread as the other knee absorbs the landing.
             bool leaving=r.takeoff.sole.fixed&&r.takeoff.age<r.takeoff.lift+.087f;
             bool passing=r.verticalJump.weight>0&&r.verticalJump.phase==Runner::StandingJump::Leaving;
-            if(r.leap.stepOff&&!r.grounded&&r.airTime<.319f){
+            bool trailing=r.step.active&&r.step.rim>0&&i==(r.step.side>0)&&
+                !r.soles[i].fixed&&r.step.distance>r.step.release&&
+                r.step.distance<r.step.release+.86f;
+            if(trailing||(r.leap.stepOff&&!r.grounded&&r.airTime<.319f)){
                 // The old roof can still be under the back of the
                 // boot after the heel joint has passed the lip. Test
                 // the heel and ball separately before lowering it.

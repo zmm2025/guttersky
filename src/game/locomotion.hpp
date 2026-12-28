@@ -272,6 +272,15 @@ struct StepMotion {
             };
             w=lerp(w,MotionKey::sample(flat,phase),step.quick*carry);
         }
+        if(step.through>0){
+            constexpr MotionKey stride[]={
+                {-.19f,{-4,19, 15}}, { .06f,{-7,15, 18}}, { .27f,{-8,11, -2}},
+                { .47f,{-5, 7,-18}}, { .63f,{-4, 4,-27}}, { .79f,{-2, 3,-34}},
+                { .92f,{-1, 4,-31}}, {1.04f,{-2, 8,-21}}, {1.23f,{ 2,17,  0}},
+                {1.47f,{ 3,18, 19}}
+            };
+            w=lerp(w,MotionKey::sample(stride,phase),step.through);
+        }
         return w;
     }
     // Where the head leads, how far it banks, and how much the pelvis
@@ -296,6 +305,14 @@ struct StepMotion {
         float t=phase+.031f;
         V c=lerp(MotionKey::sample(run,t),MotionKey::sample(gap,t),leap);
         c.x-=uphill*7.f*ease(-.23f,.12f,t)*ease(1.23f,.67f,t);
+        if(step.through>0){
+            constexpr MotionKey look[]={
+                {-.19f,{12, 2,12}}, { .12f,{ 4,-3,15}}, { .48f,{ 6, 3, 7}},
+                { .74f,{14, 4, 5}}, { .94f,{21, 2, 8}}, {1.22f,{21,-5,14}},
+                {1.43f,{ 8,-3,10}}
+            };
+            c=lerp(c,MotionKey::sample(look,t),step.through);
+        }
         c.y*=-step.side;
         return c*rad;
     }
@@ -312,6 +329,10 @@ struct StepMotion {
         V tilt=MotionKey::sample(path,phase+.018f);
         float rise=lerp(lerp(tilt.x,tilt.y,uphill),tilt.z,leap);
         rise-=step.quick*(5.f*ease(.118f,.416f,phase)+11.f*ease(.855f,1.14f,phase));
+        if(step.through>0){
+            float left=ease(.12f,.56f,phase)*ease(1.19f,.702f,phase);
+            rise=lerp(rise,4.f-10.f*left,step.through);
+        }
         return -step.side*rise*rad;
     }
     V pelvis()const{
@@ -331,6 +352,14 @@ struct StepMotion {
                      3.f*ease(.78f,1.f,phase)*ease(1.41f,1.f,phase));
         a.y+=leap*(4.6f*ease(.09f,.422f,phase)*ease(.82f,.55f,phase)-
                   12.1f*ease(.631f,.928f,phase)*ease(1.358f,.91f,phase));
+        if(step.through>0){
+            constexpr MotionKey swing[]={
+                {-.29f,{-16,-3, 1}}, { .02f,{-12, 0,-2}}, { .24f,{ 6, 5,-3}},
+                { .49f,{ 22, 8,-1}}, { .66f,{ 27, 4, 0}}, { .87f,{23, 7, 2}},
+                {1.01f,{ 17,-1, 3}}, {1.18f,{  3,-9, 3}}, {1.48f,{-14,-3, 0}}
+            };
+            a=lerp(a,MotionKey::sample(swing,phase),step.through);
+        }
         return a;
     }
     ArmStroke arm(V forward,V up,bool drive)const{
@@ -478,7 +507,40 @@ struct StepMotion {
             }
             a.mix(stretch,leap*cover);
         }
+        if(step.through>0){
+            // Keep the elbow out beside the head. The other hand
+            // travels behind the hip until the front shoe takes weight.
+            constexpr ArmKey pump[]={
+                {-.21f,{-36,27,53},{-14,17,.72f}},
+                {-.06f,{-30,25,48},{-12,21,.73f}},
+                { .044f,{ -4,25,56},{-11,19,.70f}},
+                { .17f,{ 29,34,90},{ -7,13,.48f}},
+                { .356f,{ 49,51,99},{  3,14,.29f}},
+                { .507f,{ 47,63,96},{ 11,19,.34f}},
+                { .705f,{ 16,53,104},{ 17,32,.68f}},
+                { .862f,{ 16,51,108},{ 11,46,.85f}},
+                { .997f,{ 15,39,101},{  2,43,.87f}},
+                {1.16f,{-10,24,63},{ -9,32,.84f}},
+                {1.32f,{-31,28,46},{-20,24,.76f}},
+                {1.47f,{-39,25,61},{-17,18,.64f}}
+            };
+            constexpr ArmKey counter[]={
+                {-.22f,{ 34,20,89},{-11,16,.58f}},
+                {-.045f,{ 10,28,63},{-13,17,.69f}},
+                { .11f,{-22,30,47},{-11,21,.77f}},
+                { .32f,{-37,44,36},{-14,26,.81f}},
+                { .52f,{-41,54,24},{-27,39,.78f}},
+                { .73f,{-42,55,34},{-42,45,.79f}},
+                { .95f,{-44,48,26},{-38,37,.81f}},
+                {1.12f,{-37,27,29},{-20,26,.79f}},
+                {1.28f,{  7,22,57},{-10,18,.66f}},
+                {1.49f,{ 32,19,85},{ -9,14,.56f}}
+            };
+            float swing=t+.066f*ease(-.284f,.053f,t)*ease(.54f,.251f,t);
+            a.mix(drive?ArmKey::sample(pump,swing):ArmKey::sample(counter,swing),step.through);
+        }
         float follow=.071f*sinf(pi*(phase*1.73f+(drive?.2f:1.17f)));
+        if(drive)follow+=step.through*.168f*ease(.23f,.647f,phase)*ease(1.162f,.867f,phase);
         return {forward,up,drive?step.side:-step.side,a,follow};
     }
     // Hip flexion, knee flexion and shoe pitch. On the way up to a
@@ -524,6 +586,18 @@ struct StepMotion {
                 {1.86f,{ 18, 96,-61}}
             };
             a=lerp(a,MotionKey::sample(follow,t),ease(1.22f,1.45f,t));
+        }
+        if(step.through>0){
+            constexpr MotionKey strike[]={
+                {-.23f,{-20, 36,-48}}, {-.039f,{  1, 71,-66}},
+                { .09f,{ 34,104,-59}}, { .245f,{ 70, 98,-19}},
+                { .425f,{ 89, 79, 14}}, { .60f,{ 88, 78, 17}},
+                { .72f,{ 82, 74, 17}}, { .81f,{ 70, 59, 14}},
+                { .90f,{ 49, 34,  9}}, {1.01f,{ 23, 14,  0}},
+                {1.16f,{ 28, 46, -4}}
+            };
+            float sweep=t+.068f*ease(-.32f,.062f,t)*ease(.558f,.21f,t);
+            a=lerp(a,MotionKey::sample(strike,sweep),step.through*ease(1.32f,1.09f,t));
         }
         a.x=std::clamp(a.x,-38.f,91.f);
         a.y=std::clamp(a.y,15.f,134.f);
@@ -582,6 +656,18 @@ struct StepMotion {
                 follow=lerp(follow,pose,step.quick);
             }
             a=lerp(a,follow,leap*kick*gather);
+        }
+        if(step.through>0){
+            // A long heel recovery keeps the takeoff foot behind the
+            // hips right up to contact. Pass the knee during absorption.
+            constexpr MotionKey heel[]={
+                { .43f,{-13,18,-44}}, { .53f,{-24, 14,-65}},
+                { .63f,{-23,47,-79}}, { .76f,{-17, 79,-86}},
+                { .93f,{-10,94,-87}}, {1.04f,{  0,105,-82}},
+                {1.16f,{ 19,107,-65}}, {1.29f,{ 41, 98,-36}},
+                {1.41f,{ 51,69,-14}}, {1.58f,{ 38, 29,  6}}
+            };
+            a=lerp(a,MotionKey::sample(heel,t),step.through*kick);
         }
         return a*rad;
     }

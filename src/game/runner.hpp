@@ -330,7 +330,10 @@ struct Runner {
         Tread surface{};
         float side=0,distance=0,span=0,rise=0,arc=0,age=0,release=0;
         float approach=0,reach=0,runout=0,start=0,tail=0;
+        static constexpr float toeInset=.052f;
+        float rim=0; // Distance from the launch toe to the far edge.
         float quick=0; // A short landing taken on the forefoot.
+        float through=0; // Time and room to run out of the landing.
         static constexpr float recover=.106f;
         float touch()const{return span-reach;}
         float second()const{return span-.031f+.094f*quick;}
@@ -359,8 +362,8 @@ struct Runner {
         float rocker(float t,bool pushOff)const{
             if(!pushOff)return -1.132f*ease(.273f,.62f,t);
             float vertical=std::max(ease(.139f,.504f,rise),ease(.071f,.217f,arc));
-            float start=lerp(.367f,.289f,vertical);
-            float end=lerp(.78f,.643f,vertical);
+            float start=lerp(.367f,.289f,vertical)-.042f*through;
+            float end=lerp(.78f,.643f,vertical)-.066f*through;
             return -1.201f*ease(start,end,t);
         }
         // Track the belt between the two pressure intervals. Match its
@@ -370,8 +373,8 @@ struct Runner {
             const float landAt=touch();
             const float flight=landAt-release;
             float climb=ease(.138f,.529f,rise),longJump=ease(.094f,.239f,arc);
-            float leave=.919f+.163f*climb+.099f*longJump+.018f*quick;
-            float land=rise+.879f-.016f*climb+.063f*longJump-.049f*quick;
+            float leave=.919f+.163f*climb+.099f*longJump+.018f*quick+.04f*through;
+            float land=rise+.879f-.016f*climb+.063f*longJump-.049f*quick-.016f*through;
             float in=(land-leave+4.f*arc)/flight;
             float out=(land-leave-4.f*arc)/flight;
             auto join=[](float x,float width,float start,float end,float a,float b){
@@ -379,26 +382,34 @@ struct Runner {
                 return lerp(start,end,smooth(t))+width*t*(1-t)*(a*(1-t)-b*t);
             };
             if(distance<release){
-                float low=-.092f-.151f*longJump;
-                float crouch=.91f+.067f*climb+.021f*longJump;
+                float low=-.092f-.151f*longJump-.073f*through;
+                float crouch=.91f+.067f*climb+.021f*longJump-.024f*through;
                 if(distance<low)
                     return join(distance+approach,low+approach,.913f+.037f*climb,crouch,-.061f,0);
                 float u=(distance-low)/(release-low);
-                float push=(.018f*climb+.033f*longJump)*sq(4.f*u*(1.f-u))*(.726f+.611f*u);
+                float load=4.f*u*(1.f-u);
+                float push=(.018f*climb+.033f*longJump)*sq(load)*(.726f+.611f*u);
+                push=lerp(push,.011f*load*load*load,through);
                 return join(distance-low,release-low,crouch,leave,0,in)+push;
             }
             if(distance<landAt){
                 float u=(distance-release)/flight;
                 return lerp(leave,land,u)+4.f*arc*u*(1.f-u);
             }
-            float sink=.346f+.074f*longJump;
-            float low=rise+.869f-.019f*climb+.006f*longJump-.058f*quick;
+            float sink=.346f+.074f*longJump+.068f*through;
+            float low=rise+.869f-.019f*climb+.006f*longJump-.058f*quick-.071f*through;
             float past=distance-landAt;
             if(past<sink)return join(past,sink,land,low,out,0);
             return join(past-sink,reach+runout-sink,low,rise+(gather.fixed?.854f:.916f),0,gather.fixed?0.f:.067f);
         }
         float elevation(float at)const{
-            float level=rise*ease(-.078f,touch()-.045f,at);
+            // On a lower landing the centre can pass the lip before
+            // the back of the capsule clears it. Keep the launch plane
+            // until the runner is level with the outside of the edge.
+            float begin=rise<0?toeInset+radius:-.078f;
+            float end=touch()-.045f;
+            if(rim>0&&rise>0)end=std::min(end,rim-radius);
+            float level=rise*ease(begin,std::max(begin+.38f,end),at);
             float t=sat((at+.027f)/(span-.174f));
             float weight=t*(1.f-t);
             return level+arc*(4.f*weight)*ease(0,.238f,std::min(t,1.f-t));
