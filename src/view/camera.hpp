@@ -40,6 +40,7 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
         r.reach.left=lerp(prev.reach.left,next.reach.left,f);
         r.reach.hand=lerp(prev.reach.hand,next.reach.hand,f);
         r.reach.runOut=lerp(prev.reach.runOut,next.reach.runOut,f);
+        r.reach.gather=lerp(prev.reach.gather,next.reach.gather,f);
     }
     if(next.wallTime>prev.wallTime)r.wallTime=lerp(prev.wallTime,next.wallTime,f);
     if(next.scramble.age>prev.scramble.age)r.scramble.age=lerp(prev.scramble.age,next.scramble.age,f);

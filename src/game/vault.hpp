@@ -67,6 +67,20 @@ struct VaultStroke {
         }else{
             base.y+=ground+dot(path.to-path.from,up)*tilt+(path.rise-.95f)*contact;
         }
+        if(path.gather>0){
+            // Keep the belt closer to level than in the leading-leg
+            // sweep. The free knee threads between glove and planted
+            // shoe. The shoulders then uncoil into the next leap.
+            float press=path.brace()*ease(-.169f,.049f,t);
+            float launch=path.pushed()?ease(.004f,.097f,path.runOut):0.f;
+            V loading={.019f,0,-.033f};
+            if(path.pushed())loading.y=path.preload+path.impulse()+.332f*ease(.018f,.214f,path.runOut);
+            else loading.y=dot(path.hand-r.p,up)+path.pushHeight(dot(path.hand-r.p,path.dir));
+            base=lerp(base,loading,press);
+            V drive=lerp(V{55,12,-16},V{17,5,-24},launch);
+            bend=lerp(bend,drive*rad,press);
+            twist=lerp(twist,lerp(V{8,-19,-7},V{7,-6,3},launch)*rad,press);
+        }
         V axis=local({sinf(bend.y),cosf(bend.x)*cosf(bend.y),sinf(bend.x)*cosf(bend.y)});
         auto across=[&](float yaw,float roll){
             return local({cosf(yaw)*cosf(roll),sinf(roll),sinf(yaw)*cosf(roll)})*path.lead;
@@ -229,6 +243,42 @@ struct VaultStroke {
         V sole=rotate(rotate(up,pitch,p.x),toe,p.z*path.lead);
         return {axis(read(&Key::thigh)),axis(read(&Key::calf)),toe,sole};
     }
+    // Gather the ball of the opposite foot on the measured tread.
+    // The other leg clears the lip on its own arc between the two
+    // supports. Follow through from the toe when the push succeeds.
+    float plant(V root,bool near,V& ankle,Leg& leg,V& pole,float sole)const{
+        float age=path.runOut;
+        float weight=path.brace();
+        float load=ease(-.192f,.049f,t)*weight;
+        if(load<=0)return 0;
+        V lift,aim;
+        float tuck=path.pushed()?ease(.015f,.119f,age):ease(.128f,.274f,t);
+        float roll;
+        if(!near){
+            float over=ease(-.114f,.061f,t);
+            roll=-.36f*(1.f-over)-.993f*(path.pushed()?ease(0,.051f,age):ease(.144f,.246f,t));
+            V held=path.hand+path.stepOn+up*(.021f*ease(.004f,.024f,age));
+            V foot=rotate(forward,path.edge,roll),normal=rotate(up,path.edge,roll);
+            float left=ease(.081f,-.086f,t);
+            V set=held+normal*sole-foot*.148f+up*(.169f*left)-forward*(.359f*left);
+            V back=root+local({-.123f,-.487f,-.547f});
+            lift=lerp(set,back,tuck);
+            aim=forward-right*(.421f-.312f*tuck);
+        }else{
+            float send=ease(-.037f,.178f,t);
+            float high=ease(-.062f,.077f,t);
+            roll=lerp(-.782f,-.219f,high)-.287f*tuck;
+            float liftToe=.139f*high*ease(.204f,.095f,t);
+            lift=root+local({-.046f,lerp(-.618f,-.367f,high)+liftToe,lerp(-.451f,.283f,send)});
+            lift=lerp(lift,root+local({.037f,-.294f,.574f}),tuck);
+            aim=forward+right*.167f;
+        }
+        leg.toe=norm(lerp(leg.toe,rotate(forward,path.edge,roll),load),forward);
+        leg.sole=norm(lerp(leg.sole,rotate(up,path.edge,roll),load),up);
+        ankle=lerp(ankle,lift,load);
+        pole=aim;
+        return load;
+    }
     // The last foot to leave the ground comes through underneath the
     // raised knee. Express its arc relative to the two lips. Relative
     // joint angles alone would send a toe through a wider obstacle or
@@ -284,7 +334,17 @@ struct VaultStroke {
             // The outside wrist trails the arm as it changes direction.
             float lag=.126f*ease(-.349f,-.196f,t)-.29f*ease(-.173f,.032f,t)
                 +.321f*ease(.121f,.364f,t)-.277f*ease(.409f,.591f,t);
-            return ArmStroke(facing,high,-path.lead,ArmKey::sample(swing,t),lag);
+            ArmKey free=ArmKey::sample(swing,t);
+            if(path.gather>0){
+                float drive=path.pushed()?ease(.004f,.107f,path.runOut):0.f;
+                float open=path.brace()*ease(-.216f,-.026f,t);
+                float stretch=ease(-.086f,.192f,t);
+                V reach=lerp(lerp(V{14,82,54},V{43,63,48},stretch),V{54,24,71},drive);
+                free.mix({t,reach,{-4.f-17.f*stretch+14.f*drive,29.f+12.f*stretch,.668f}},open);
+                facing=norm(lerp(facing,forward,open),forward);
+                high=norm(lerp(high,up,open),up);
+            }
+            return ArmStroke(facing,high,-path.lead,free,lag);
         }
         constexpr ArmKey curve[]={
             {-.32f,{58,12, 69},{-17,15,.68f}},
@@ -345,6 +405,7 @@ struct VaultStroke {
         return {wrist,slope,back,1.f};
     }
     Hand speedHand(const Runner& r,V root)const{
+        float t=path.handTime()/3.068f;
         // Lead the palm up before reaching down. The wrist passes
         // through the fingertips as the elbow opens behind the ribs.
         constexpr MotionKey entry[]={

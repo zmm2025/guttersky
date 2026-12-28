@@ -2068,7 +2068,7 @@ struct Posture {
             leg.upper=pivot(leg.upper);leg.lower=pivot(leg.lower);
             leg.toe=pivot(leg.toe);leg.sole=pivot(leg.sole);
             V ankle=root+leg.upper*thigh+leg.lower*shin;
-            if(path.descent>0&&!r.grounded){
+            if(path.descent>0&&!path.pushed()&&!r.grounded){
                 // The ground moves beneath the last stride. Match the
                 // first running step before touchdown, including a turn
                 // in the air, and pull the heel back under the hip.
@@ -2096,6 +2096,8 @@ struct Posture {
                 leg.sole=norm(lerp(leg.sole,soleUp,take));
                 if(r.grounded&&r.soles[i].fixed)legWeight=w*ease(.651f,.618f,footTime);
             }
+            V stepPole{};
+            float brace=path.gather>0?v.plant(root,near,ankle,leg,stepPole,sole):0.f;
             l.toward(ankle,leg.toe,leg.sole,legWeight);
             V pole=norm(reject(leg.upper,norm(ankle-root)),v.forward);
             if(near&&!path.fast()){
@@ -2117,6 +2119,7 @@ struct Posture {
                 V front=norm(reject(pivot(path.dir)+cross(pivot(path.dir),y)*(.12f*side),line),f);
                 float drop=ease(.271f,.381f,t)*w;
                 bend=lerp(norm(reject(bend,line),front),front,drop);
+                bend=lerp(bend,norm(reject(stepPole,line),front),brace*legWeight);
             }
             l.bend(bend,thigh,shin);
 
@@ -3007,6 +3010,11 @@ struct PoseTrack {
                 float clearance=piece.radius+obstacle.radius+.008f;
                 if(part==0)clearance+=(.017f+.027f*glove)*(1.f-v);
                 if(r.reach.crossing>0&&glove)clearance+=.016f*ease(.111f,.183f,r.reach.runOut);
+                if(r.reach.gather>0&&i!=(r.reach.lead>0)){
+                    // The point of the elbow can skim the outside of
+                    // the rising knee before the glove passes it.
+                    clearance+=.021f*(1.f-u)*ease(.17f,.0f,r.reach.runOut);
+                }
                 if(len2(gap)>=sq(clearance+.04f))continue;
                 V n=norm(gap,outside);
                 V at=lerp(obstacle.a,obstacle.b,v);
@@ -3229,6 +3237,7 @@ struct PoseTrack {
             float support=r.soles[i].weight;
             if(r.takeoff.carries(i,r.kickOff))support=std::max(support,r.takeoffLoad());
             if(r.plantedPair())support=1;
+            if(i!=(r.reach.lead>0))support=std::max(support,r.reach.brace()*ease(.091f,.023f,r.reach.runOut));
             if(r.spring>0&&i!=(r.reach.lead>0))support=std::max(support,ease(.21f,.285f,r.spring));
             if(r.reach.high&&r.reach.left>0){
                 support=std::max(support,r.reach.drive(i));
@@ -3269,7 +3278,8 @@ struct PoseTrack {
                     if(loaded&&end>.15f)ground+=dot(l.along,n)*(end-.148f);
                     if(pos<-path.depth)ground+=path.descent>0?-1.f:dot(path.to-path.from,n);
                     float wave=std::min(1.f,std::max(0.f,.061f-gap)*6.5f);
-                    float need=height+.036f*reach;
+                    float support=i!=(path.lead>0)?path.brace():0.f;
+                    float need=height+lerp(.036f,.003f,support)*reach;
                     float trim=end>.16f?.018f:end<-.08f?.008f:0.f;
                     lift=std::max(lift,std::max(ground-trim,need*reach-trim*wave));
                 }

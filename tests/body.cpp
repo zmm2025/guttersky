@@ -1670,6 +1670,65 @@ int speedVaults(){
         flat>.058f||eye>.159f||heel>.416f||arm>.377f||ankle>.158f;
 }
 
+// Releasing as the knee folds used to reset the entire reach. Exercise
+// both sides of that decision and the instant the foot pushes off.
+int heldVaults(){
+    int starts=0,leaps=0,steps=0,missed=0;
+    float lens=0,turn=0,clearance=1,heel=0,wrist=0,ankle=0;
+    for(float h:{.771f,.9275f,1.108f})for(float angle:{-.117f,.086f})
+    for(int gait=0;gait<4;gait++)for(int hold:{1,9,11,12,15,25,33,56}){
+        Solid strip[]={{{0,-1,8},{16,2,16}},{{0,-2.12f,-16},{20,2,32}},
+                       {{0,h-.0575f,0},{13,.115f,.105f},Basis{},Kind::Rail}};
+        Runner r;PoseTrack rig;Events ev;
+        r.forward=r.torso=r.gait=V{sinf(angle),0,-cosf(angle)};
+        r.v=r.forward*11.9f;r.stride=(gait+.31f)*tau/4.f;
+        r.p=Y*.0002f-r.forward*(2.604f+54*11.9f*tick);
+        V eye{},before{},toe{};int hit=0;
+        for(int j=-54;j<80;j++){
+            Input in;in.advance=1;in.jump=j==0;in.jumpDown=j>=0&&j<hold;
+            r.tick(strip,{},in,ev);
+            rig.advance(r,strip,j*tick);
+            V now=eyes(r,74.f,1.f).p;
+            auto& path=r.reach;
+            if(j==0){
+                if(!path.fast()||!path.spring){missed++;break;}
+                starts++;
+            }
+            if(j>=0){
+                lens=std::max(lens,len(now-eye));
+                turn=std::max(turn,len((now-eye)-(eye-before)));
+                auto& p=rig.now;
+                clearance=std::min({clearance,legRoom(p),legRoom(rig.sample(.5f))});
+                for(int i=0;i<2;i++){
+                    auto& a=p.arms[i];auto& b=rig.last.arms[i];
+                    auto& l=p.legs[i];auto& last=rig.last.legs[i];
+                    if(!naturalArm(p,i))missed++;
+                    wrist=std::max(wrist,len(a.along-b.along));
+                    ankle=std::max(ankle,len((l.end-l.root)-(last.end-last.root)));
+                }
+                if(path.left>0&&path.gather>=.99f){
+                    auto& l=p.legs[path.lead<0];
+                    V ball=l.end-l.normal*Posture::sole+l.along*.148f;
+                    if(len(ball-path.hand-path.stepOn)<.017f){
+                        if(!hit)toe=ball;
+                        heel=std::max(heel,len(ball-toe));
+                        hit++;
+                    }
+                }
+            }
+            before=eye;eye=now;
+        }
+        if((hold==56)!=r.reach.pushed())missed++;
+        if(hold>=15){
+            if(hit<2)missed++;
+            if(r.reach.pushed())leaps++;else steps++;
+        }
+    }
+    printf("Vault holds %d step %d leap %d missed %d eye %.4f turn %.4f legs %.4f toe %.4f wrist %.4f ankle %.4f\n",
+        starts,steps,leaps,missed,lens,turn,clearance,heel,wrist,ankle);
+    return missed||steps<48||leaps<20||lens>.186f||turn>.067f||clearance<0||heel>.023f||wrist>.422f||ankle>.174f;
+}
+
 int vaultEntries(){
     int vaulted=0,pushed=0,late=0,missed=0,invalid=0;
     float clearance=1,lift=0,turn=0,glove=0;
@@ -1971,7 +2030,7 @@ int movingLip(){
 }
 }
 int main(){
-    int failed=oneHandVaults()+speedVaults()+vaultEntries()+reverseCuts()+changesOfDirection()+runningJumps()+runCorners()+wallHands()+transfers()+splitCoping()+slideBanks()+slideInterruptions()+slideGates()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
+    int failed=oneHandVaults()+speedVaults()+heldVaults()+vaultEntries()+reverseCuts()+changesOfDirection()+runningJumps()+runCorners()+wallHands()+transfers()+splitCoping()+slideBanks()+slideInterruptions()+slideGates()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
     failed+=levelGait()+runningSteps()+runAcrossGaps()+stepInterruptions()+standingJumps()+runOffEdge()+jumpRecovery()+jumpClearance()+coveredJumps();
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})

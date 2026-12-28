@@ -94,6 +94,24 @@ struct Reach {
         float sink=ease(-.021f,.057f,t)*ease(.174f,.064f,t);
         return fall*(.22f*width*top-.0044f*sink);
     }
+    // A hold brings the opposite shoe through to the same rail.
+    // A short tap leaves the ordinary one-hand vault in place.
+    float gather=0,send=0,depart=0;
+    float pushHeight(float gap)const{
+        return .517f+.033f*ease(.337f,.891f,gap)+.116f*ease(.359f,-.034f,gap);
+    }
+    float impulse()const{
+        // Start driving before the launch frame. A little flexion is
+        // left at the ankle when the collision shape starts to climb.
+        float f=sat(runOut/.061f);
+        return -.102f*(1-(1-f)*sq(1.f-f))*ease(.191f,.061f,runOut);
+    }
+    bool pushed()const{return send>0;}
+    float brace()const{
+        float w=smooth(gather);
+        if(pushed())return w;
+        return w*ease(.356f,.166f,vaultTime());
+    }
     // While the hand carries weight, the hips pass the cap more slowly
     // than the running pace. Integrate the two changes of speed. Fit the
     // middle to whole ticks so the last step off the wall, like the first
@@ -122,9 +140,10 @@ struct Reach {
         left=duration-passage+load*(1.f-low/speed);
     }
     bool fast()const{return sweepRate>0;}
-    float recovery()const{return std::max(0.f,runOut-descent);}
+    float recovery()const{return pushed()?runOut:std::max(0.f,runOut-descent);}
     float vaultTime()const{
         if(crossing<=0)return 0;
+        if(pushed())return send+runOut*1.97f;
         if(descent>0){
             float x=(crossing-left)*sweepRate;
             float load=std::min(x,.186f);
@@ -137,7 +156,10 @@ struct Reach {
     }
     float handTime()const{
         float t=vaultTime();
-        if(fast())return t*3.068f;
+        if(fast()){
+            float peel=.063f*brace()*ease(.016f,.168f,t);
+            return (t+peel)*3.068f;
+        }
         // The exit shoulder comes to the end of its reach sooner
         // over a wide wall or with a long diagonal step off the lip.
         float early=.131f*ease(.174f,.458f,depth)+.058f*ease(.921f,1.15f,rise)+
@@ -181,6 +203,7 @@ struct Reach {
             float riseUp=ease(-.239f,.032f,t);
             float fold=ease(-.047f,.109f,t)*ease(.323f,.137f,t);
             float neck=rise+.949f+.131f*ease(.117f,.357f,t)-.079f*fold;
+            if(descent>0)neck+=brace()*(.083f*ease(-.101f,.127f,t)+.079f*ease(.087f,.188f,t));
             if(descent<=0){
                 // The eye is above the rising hip, then leads it down.
                 // Reach the normal eye line one step beyond the mat.
@@ -1267,10 +1290,13 @@ struct Runner {
         return true;
     }
     void doReach(Scene scene,float dt,Events& ev,Input input){
-        float decide=std::clamp((reach.duration-reach.crossing)*.614f,.057f,.106f);
-        if(reach.descent>0&&reach.spring&&held>decide){
-            // A hold plants the shoe instead of swinging the legs past.
-            reach.crossing=reach.descent=reach.sweepRate=0;
+        if(reach.descent>0&&reach.spring){
+            bool press=held>std::clamp((reach.duration-reach.crossing)*.52f,.031f,.092f);
+            float pace=10.7f+6.4f*ease(1.1f,.36f,(reach.duration-reach.crossing)*reach.carry);
+            // After the knee starts folding toward the tread there
+            // isn't room to swing it out again. A release still
+            // cancels the jump, but runs off the supporting foot.
+            if(press||reach.gather>0)reach.gather=std::min(1.f,reach.gather+dt*pace);
         }
         if(reach.descent>0)reach.advanceVault(dt);
         else reach.left=std::max(0.f,reach.left-dt);
@@ -1361,6 +1387,11 @@ struct Runner {
                 // The foot is lower here on a short rail than on a wide box.
                 float load=vaultHips(gap)+.081f*ease(.08f,.69f,t);
                 reach.preload=std::clamp(load+dot(reach.hand-p,reach.normal),.201f,.457f);
+                if(reach.descent>0){
+                    reach.send=std::max(.004f,reach.vaultTime());
+                    reach.preload=dot(reach.hand-p,up)+reach.pushHeight(gap);
+                    reach.depart=reach.passingEye()-dot(p-reach.from,up);
+                }
                 reach.left=0;reach.spring=false;
                 spring=.31f;drive=std::min(2.18f,drive+.58f);
                 launch(10.82f,ev,Cue::Jump);
@@ -1660,7 +1691,7 @@ struct Runner {
         V dir=norm(wish,forward);
         if(reach.left>0){doReach(scene,dt,ev,input);return;}
         if(reach.crossing>0&&reach.recovery()>=Reach::follow)
-            reach.crossing=reach.descent=reach.sweepRate=0;
+            reach.crossing=reach.descent=reach.sweepRate=reach.send=reach.gather=0;
         if(reach.crossing>0)reach.runOut+=dt;
         decay(seat.lock);
         float wind=0;
@@ -2158,13 +2189,18 @@ struct Runner {
             float step=dot(p-reach.from,up);
             eye=reach.crossing>0?reach.passingEye()-step:
                 std::clamp(reach.eyeHeight+arc-step,reach.high?.201f:.837f,1.68f);
+        }else if(reach.pushed()&&!reach.released&&reach.runOut<.242f){
+            float tuck=reach.depart+reach.impulse();
+            eye=lerp(tuck,desired,ease(.012f,.224f,reach.runOut));
         }else if(reach.fast()&&reach.descent<=0&&!reach.released&&grounded&&reach.runOut<.208f){
             float over=dot(reach.to-reach.from,up);
             eye=lerp(reach.passingEye()-over,desired,ease(.082f,.208f,reach.runOut));
         }else if(reach.descent>0&&!reach.released&&!grounded){
             float t=reach.vaultTime();
             float lift=ease(.251f,.48f,t);
-            eye=lerp(.948f+.612f*lift,desired,ease(.451f,.566f,t));
+            float leave=reach.passingEye()-dot(reach.to-reach.from,up);
+            float track=lerp(leave,.948f+.612f*lift,ease(.0f,.097f,reach.runOut));
+            eye=lerp(track,desired,ease(.451f,.566f,t));
         }else eye=damp(eye,desired,downRate(),dt);
         // The foot stops first. The load reaches the hip as the knee
         // yields, then decays through the supporting step.
@@ -2252,7 +2288,7 @@ struct Runner {
         if(reach.crossing>0&&reach.left<=0){
             if(reach.descent>0&&!standing&&grounded)
                 reach.descent=std::clamp(reach.descent,std::max(dt,reach.runOut-dt),std::max(dt,reach.runOut));
-            if(reach.descent>0&&!grounded&&!reach.released&&dot(v,up)<-.4f){
+            if(reach.descent>0&&!reach.pushed()&&!grounded&&!reach.released&&dot(v,up)<-.4f){
                 // Recheck the deck underneath the projected foot. The
                 // runner can change lanes during the drop or clear the
                 // originally predicted landing.
