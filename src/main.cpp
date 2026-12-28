@@ -704,6 +704,15 @@ struct App {
         }
         if(len2(track)>1.e-4f){
             V hip=pose.p+pose.up*(.92f-.31f*pose.compression-pose.takeoff.lower);
+            // When a vault tucks the feet, the collision base can be
+            // above the knee. Keep the hand in frame by following the
+            // runner's actual rise, with a little lead from the eye.
+            if(float w=pose.reach.crossingWeight();w>0&&rig.live){
+                V center=rig.sample(sat(float(accumulator/tick))).pelvis;
+                float rise=dot(center-pose.p,pose.up);
+                float target=lerp(rise,pose.eye-.616f,.37f);
+                hip+=pose.up*(w*(target-dot(hip-pose.p,pose.up)));
+            }
             V offset=pose.right()*track.x+pose.forward*track.z+pose.up*track.y;
             if(len2(reject(offset,pose.up))>.0001f)return {hip+offset,-norm(offset),pose.up,48};
         }
