@@ -1,6 +1,7 @@
 #pragma once
 #include "game/airborne.hpp"
 #include "game/sliding.hpp"
+#include "game/rolling.hpp"
 #define RAYMATH_DISABLE_CPP_OPERATORS
 #include "raymath.h"
 
@@ -78,6 +79,8 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
         if(prev.takeoff.sole.fixed&&next.takeoff.sole.fixed)
             r.takeoff.age=lerp(prev.takeoff.age,next.takeoff.age,f);
     }
+    if(prev.roll>0&&next.roll>0)r.roll=lerp(prev.roll,next.roll,f);
+    r.landingRoll.prepare=lerp(prev.landingRoll.prepare,next.landingRoll.prepare,f);
     float delta=next.stride-prev.stride;
     if(delta<-pi)delta+=tau;
     if(fabsf(delta)<.56f)r.stride=prev.stride+delta*f;
@@ -93,9 +96,8 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
     r.gravity.mix=lerp(prev.gravity.mix,next.gravity.mix,f);
     return r;
 }
-inline Lens eyes(const Runner& r,float fov,float motion){
+inline Lens eyes(const Runner& r,float fov,float motion,bool fullRoll=false){
     float sway=cosf(r.stride-.837f)*(.014f*r.runTime+.005f*r.stepping);
-    float turn=sinf(pi*sat(r.roll/Runner::rollTime));
     float brace=r.reach.high?r.reachArm*r.reach.lead*ease(.217f,.513f,r.reach.phase())*ease(.912f,.577f,r.reach.phase()):0;
     float support=r.reach.high?0.f:r.vaultPose*.184f;
     if(r.reach.crossing>0){
@@ -103,7 +105,7 @@ inline Lens eyes(const Runner& r,float fov,float motion){
         support=.153f*ease(-.237f,.144f,t)*(r.reach.fast()?ease(.513f,.229f,t):ease(.782f,.413f,t));
         support*=r.reach.crossingWeight();
     }
-    float bank=(brace*.053f-r.twist*.041f-r.lean*.151f-r.swing*r.grip.hand*.11f+r.compression*.052f+sway*.53f+support*r.reach.lead+turn*r.kickOff*.356f)*motion;
+    float bank=(brace*.053f-r.twist*.041f-r.lean*.151f-r.swing*r.grip.hand*.11f+r.compression*.052f+sway*.53f+support*r.reach.lead)*motion;
     V p=r.p+r.up*std::min(r.clearance-.075f,r.eye+(r.bob+r.recoil)*motion)+r.right()*((sway-.016f*brace)*motion-.052f*r.lean);
     p-=r.up*(r.takeoff.lower+.617f*motion*r.absorption.head);
     if(r.step.active||r.step.tail>0){
@@ -218,11 +220,10 @@ inline Lens eyes(const Runner& r,float fov,float motion){
         }
         tilt-=(.108f*vault+.29f*glance)*ease(.894f,.149f,fabsf(r.pitch));
     }
-    p+=r.right()*(turn*r.kickOff*.089f*motion);
     // Nod about the player's right axis, even at the pitch limits. Projecting
     // gravity into the image flips both axes as a nod passes through vertical.
     V right=r.right();
-    float nod=r.brakeLoad*.033f-r.slideDrive()*.068f-turn*.183f+r.recoil*.135f-r.landing*.063f-r.pushOff*.066f
+    float nod=r.brakeLoad*.033f-r.slideDrive()*.068f+r.recoil*.135f-r.landing*.063f-r.pushOff*.066f
               -(r.reach.high?.019f:.063f)*r.vaultPose+tilt+(r.grip.overhead?.119f:0.f)*r.swing;
     if(r.leap.active){
         float t=r.followThrough().age-r.leap.release;
@@ -283,6 +284,66 @@ inline Lens eyes(const Runner& r,float fov,float motion){
         p+=(limit(flat,.234f)-flat)*(w*narrow);
         bank+=stroke.roll.z*(.48f*w*motion);
         nod-=w*(.106f*pitch+.165f*stroke.bend.y);
+    }
+    if(r.roll>0||r.landingRoll.prepare>0){
+        // Follow the brow down to the catch, then look past the
+        // supporting shoulder. The player keeps control of the aim
+        // as the rest of the skeleton passes the eye.
+        RollMotion body(r);
+        static constexpr MotionKey brow[]={
+            {-.297f,{.129f,1.479f,0}}, {-.097f,{.138f,1.509f,-.008f}}, {0,{.214f,1.516f,-.03f}},
+            {.085f,{.307f,1.236f,-.028f}}, {.179f,{.474f,.851f,-.069f}}, {.236f,{.465f,.619f,-.063f}},
+            {.29f,{.392f,.402f,-.081f}}, {.35f,{.266f,.247f,-.092f}}, {.423f,{-.097f,.173f,-.107f}},
+            {.498f,{-.384f,.166f,-.147f}}, {.584f,{-.528f,.205f,-.132f}},
+            {.663f,{-.611f,.326f,-.087f}}, {.756f,{-.482f,.556f,-.033f}},
+            {.848f,{-.228f,.749f,-.022f}}, {.952f,{.055f,.873f,0}}, {1.139f,{.214f,1.057f,.027f}},
+            {1.39f,{.109f,1.423f,.032f}}, {1.456f,{.126f,1.514f,0}}
+        };
+        // With the horizon upright, look from over the supporting
+        // shoulder until the other boot has cleared the sight line.
+        static constexpr MotionKey steady[]={
+            {-.297f,{.129f,1.479f,0}}, {-.091f,{.138f,1.509f,-.008f}}, {0,{.214f,1.516f,-.03f}},
+            {.085f,{.307f,1.236f,-.028f}}, {.179f,{.474f,.884f,-.043f}}, {.253f,{.468f,.725f,-.056f}},
+            {.343f,{.455f,.68f,-.051f}}, {.466f,{.455f,.673f,-.009f}}, {.589f,{.401f,.893f,.064f}},
+            {.721f,{.298f,1.083f,.153f}}, {.837f,{.228f,1.049f,.124f}}, {.964f,{.185f,.987f,.057f}},
+            {1.162f,{.196f,1.071f,.029f}}, {1.31f,{.172f,1.296f,.028f}}, {1.456f,{.126f,1.514f,0}}
+        };
+        bool follow=fullRoll&&motion>0;
+        V at=follow?MotionKey::sample(brow,body.t):MotionKey::sample(steady,body.t);
+        at.y+=.316f*body.extension*ease(1.019f,1.179f,body.t)*ease(1.395f,1.241f,body.t);
+        V head=r.p+body.f*at.x+body.right*at.z+
+               r.up*std::min(r.clearance-.081f,at.y);
+        float w=body.weight;
+        p=lerp(p,head,w);
+        if(follow){
+            static constexpr MotionKey turn[]={
+                {-.226f,{}}, {-.063f,{1,1,.01f}}, {0,{5,2,.041f}},
+                {.086f,{19,3,.154f}}, {.215f,{53,8,.576f}},
+                {.318f,{83,13,.879f}}, {.423f,{123,15,1}},
+                {.527f,{196,12,1}}, {.643f,{276,6,1}},
+                {.728f,{320,2,1}}, {.835f,{347,-3,.863f}},
+                {.963f,{361,-5,.611f}}, {1.103f,{365,-2,.204f}},
+                {1.354f,{360,0,0}},{1.456f,{360,0,0}}
+            };
+            V arc=MotionKey::sample(turn,body.t);
+            float bend=arc.x*rad*(body.t<.144f?w:1.f);
+            float extra=nod*motion*ease(1.546f,1.149f,nod<0?-r.pitch:r.pitch);
+            float look=lerp(extra,-r.pitch*arc.z,w);
+            V dir=rotate(r.facing(),right,look-bend);
+            V up=rotate(norm(cross(right,dir),r.up),dir,lerp(bank,-body.side*rad*arc.y,w));
+            return {p,dir,up,fov+(r.fovSpeed*8.5f+1.8f*r.landing)*motion};
+        }
+        static constexpr MotionKey watch[]={
+            {-.3f,{}}, {-.052f,{.12f,.011f,0}}, {.089f,{.336f,.041f,0}},
+            {.249f,{.69f,.232f,0}}, {.411f,{.813f,.649f,0}},
+            {.527f,{.462f,.872f,0}}, {.714f,{-.071f,.58f,0}},
+            {.927f,{-.141f,.137f,0}}, {1.129f,{.074f,-.051f,0}},
+            {1.456f,{}}
+        };
+        V look=MotionKey::sample(watch,body.t);
+        float quiet=.524f;
+        nod=lerp(nod,-look.x*quiet,w);
+        bank=lerp(bank,-look.y*quiet*motion*body.side,w);
     }
     float angle=nod*motion*ease(1.546f,1.149f,nod<0?-r.pitch:r.pitch);
     V dir=rotate(r.facing(),right,angle);
@@ -352,7 +413,8 @@ struct Chase {
         // line of sight. Keep the head in the world shadow throughout.
         external=distance>.825f;
         float blend=ease(.295f,1.031f,distance);
-        Lens first=eyes(r,fov,motion);
+        // A shortened chase boom should never blend opposing sight lines.
+        Lens first=eyes(r,fov,motion,false);
         V eye=orbit?pivot:first.p;
         V pos=lerp(eye,pivot+dir*distance,blend);
         V gaze=norm(lerp(orbit?aim:first.dir,aim,blend),aim);

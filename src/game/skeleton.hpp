@@ -180,12 +180,28 @@ struct Skeleton {
         V throat=pose[Ribs].p+rotate(spine,ear,-.561f*nod.x)*.077f+ribs.z*.008f;
         if(r.skid>0)head=head.turn(face,r.slideLead*.078f*r.slideSeat());
         if(r.roll>0){
-            head=upright(p.waist,p.balance);
-            head=head.turn(head.x,-1.198f*p.tuck);
-            face=-head.z;
+            // Fold from the upper back. Clear the weighted shoulder
+            // with the chin before it meets the ground.
+            float t=r.rollAge();
+            float load=ease(.051f,.276f,t)*ease(1.259f,.837f,t);
+            V side=ribs.x*r.kickOff;
+            V curl=rotate(spine,ribs.x,-.91f*p.tuck);
+            neck=norm(lerp(neck,curl+side*(.161f*p.tuck),load),neck);
+            float rise=ease(.787f,.999f,t);
+            V skull=rotate(-ribs.z,ribs.x,-1.374f*p.tuck*(1.f-rise)+.35f*rise);
+            face=norm(lerp(face,skull-side*(.196f*p.tuck),load),-ribs.z);
+            V temple=norm(reject(lerp(ear,ribs.x,load),face),ear);
+            head={temple,norm(cross(temple,face),p.y),-face};
+            throat=lerp(throat,pose[Ribs].p+neck*.074f,load);
         }
         V hinge=throat+neck*(.122f-.051f*p.tuck)+face*.054f;
-        if(p.tuck>0)hinge+=p.y*std::max(0.f,.128f-dot(hinge+p.pelvis-r.p,p.y));
+        if(p.tuck>0){
+            V n=r.floorN;
+            float gap=dot(hinge+p.pelvis-r.p-(r.up-n)*radius,n);
+            float level=.211f+.023f*ease(.481f,.411f,r.rollAge());
+            float need=level-gap;
+            hinge+=n*(.5f*(need+sqrtf(need*need+.0011f)));
+        }
         pose[Neck]={throat,upright(ribs.x+head.x,hinge-throat)};
         pose[Head]={hinge,head};
         float exert=ease(2,11,r.speed());
@@ -250,6 +266,9 @@ struct Skeleton {
                     float t=r.reach.handTime();
                     rim.bend=contact[i]*ease(-.137f,.096f,t)*ease(.681f,.294f,t)*ease(1.318f,.284f,pitch);
                 }
+            }else if(r.roll>0){
+                contact[i]=RollMotion::palmLoad(r.rollAge(),i==(r.kickOff>0))*
+                           ease(.66f,.972f,dot(arm.normal,r.floorN));
             }else if(r.slidePalm()>.49f&&r.grounded&&i==(r.slideLead<0)){
                 contact[i]=ease(.492f,.883f,r.slidePalm())*ease(.71f,.987f,dot(arm.normal,r.floorN));
             }else if(!holding&&hand.surface!=Support::None&&hand.weight>.001f){

@@ -378,22 +378,30 @@ struct Ui {
         digits("Typefaces under SIL Open Font License 1.1",72,y+68,15,fog);
         digits("Runner anatomy adapted from Blender Studio Human Base Meshes (CC0)",72,y+93,15,fog);
     }
+    static constexpr int settingTop=163,settingStep=40;
     void controlsPanel(const Options &opts,int selected){
         panel("Settings");
-        float y=(h-720)*.5f+163;
-        const char *names[]={"Look sensitivity","Vertical field of view","Camera motion","Master volume","Music","Effects","Print texture","Graphics","Invert Y","Automatic sprint"};
-        for(int i=0;i<10;i++){
-            if(selected==i)slash(66,y,527,40,8,hot);
-            float vals[]={opts.sensitivity*1000,opts.fov,opts.motion*100,opts.volume*100,opts.music*100,opts.effects*100,opts.ink*100};
+        float y=(h-720)*.5f+settingTop;
+        static constexpr const char* names[]={"Look sensitivity","Vertical field of view","Camera motion",
+            "Roll camera","Master volume","Music","Effects","Print texture","Graphics","Invert Y","Automatic sprint"};
+        static_assert(std::size(names)==Options::count);
+        const float vals[]={opts.sensitivity*1000,opts.fov,opts.motion*100,0,opts.volume*100,opts.music*100,
+                            opts.effects*100,opts.ink*100};
+        const char* quality[]={"Low","Medium","High"};
+        for(int i=0;i<Options::count;i++){
+            if(selected==i)slash(66,y,527,settingStep-3,8,hot);
             Color tone=i==selected?dark:paper;
-            const char* quality[]={"Low","Medium","High"};
-            const char* val=i==7?quality[opts.quality]:i==8?(opts.invert?"On":"Off"):i==9?(opts.autoRun?"On":"Off"):TextFormat("%.0f",vals[i]);
-            text(plain,names[i],87,y+4,26,tone);
-            text(plain,"<",438,y+4,26,tone);text(plain,val,503,y+4,26,tone,.5f);
-            text(plain,">",558,y+4,26,tone);
-            y+=44;
+            const char* val=i==3?(opts.fullRoll?"Full":"Steady"):i==8?quality[opts.quality]:
+                i==9?(opts.invert?"On":"Off"):i==10?(opts.autoRun?"On":"Off"):TextFormat("%.0f",vals[i]);
+            text(plain,names[i],87,y+3,26,tone);
+            text(plain,"<",435,y+3,26,tone);text(plain,val,503,y+3,26,tone,.5f);
+            text(plain,">",562,y+3,26,tone);
+            y+=settingStep;
         }
-        digits("Arrows or click to adjust",72,y+8,15,fog);
+        const char* help=selected==3?(opts.motion<=0?"Camera motion at zero keeps the view upright.":
+            opts.fullRoll?"Follow the shoulder through a full turn.":"Dip and bank while keeping the horizon upright."):
+            "Arrows or click to adjust";
+        digits(help,72,y+8,15,fog);
     }
 };
 } // namespace gs

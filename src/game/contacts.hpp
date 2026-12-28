@@ -309,6 +309,13 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
         float align=std::remainder(signedYaw(bearing)-old,tau);
         yaw=lerp(yaw,damp(0.f,align,21.f,dt),lock);
     }
+    if(roll>0){
+        // Look around a shoulder without dragging the loaded palm
+        // or standing heel into the turn. The stride takes over as
+        // the free leg swings through on the way up.
+        float align=std::remainder(signedYaw(direction)-old,tau);
+        yaw=damp(0.f,align,23.f,dt);
+    }
     if(wall){
         V tangent=norm(reject(reject(v,up),wallN),direction);
         float align=std::remainder(signedYaw(tangent)-old,tau);
@@ -498,7 +505,7 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
         }else if(!grounded&&leap.stepOff)shorten[i]=std::max(0.f,shorten[i]-dt*2.12f);
         else if(!grounded||step.active||slide||roll>0)shorten[i]=0;
         bool loaded=pace>.85f||(pace>.134f&&foot.fixed&&foot.surface==Support::Floor);
-        bool landed=grounded&&steppingNow&&roll<=0&&loaded&&phase<std::max(foot.first,stridePath.stance);
+        bool landed=grounded&&steppingNow&&roll<=landingRoll.recover()&&loaded&&phase<std::max(foot.first,stridePath.stance);
         if(step.active&&side==step.side&&step.distance< -step.approach)landed=false;
         const auto& prior=previousStep;
         bool carried=step.active&&prior.active&&side!=prior.side&&
@@ -579,9 +586,15 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
             }
             if(landed&&!foot.fixed&&foot.weight<=.001f&&phase<.138f){
                 V base=stridePath.position(*this,phase,side)-stridePath.travel*shorten[i];
+                V toe=norm(lerp(torso,gait,.17f)+cross(torso,up)*(.074f*side),torso);
+                if(roll>0&&side!=kickOff){
+                    // The load is already on this heel. Use the
+                    // roll's landing mark for the first running step.
+                    toe=norm(reject(landingRoll.direction,floorN),toe);
+                    base=landingRoll.mark+toe*(landingRoll.heel()+.058f)+cross(toe,floorN)*(.116f*side);
+                }
                 auto hit=Footfall::tread(scene,base,up);
                 if(hit){
-                    V toe=norm(lerp(torso,gait,.17f)+cross(torso,up)*(.074f*side),torso);
                     foot.place(hit,toe,Support::Floor);
                     if(leap.active&&strike>.164f&&side!=kickOff)foot.weight=1;
                 }

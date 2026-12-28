@@ -181,6 +181,22 @@ struct Footwork {
     }
 };
 
+// From the balcony above Heat Exchange. Step off, sight the lower
+// roof, roll across it and leave on the first running stride.
+struct RoofDrop {
+    static Anchor start(){return {{},{-12.17f,4.324f,.87f},X,Y};}
+    Input input(const Game& g)const{
+        Input in;
+        auto& r=g.r;
+        int k=int(round(g.clock/tick));
+        in.advance=k>=65&&k<371;
+        in.duck=(!r.grounded&&r.airTime>.161f)||(r.roll>0&&r.rollAge()<.063f);
+        float sight=ease(106,217,float(k))*ease(316,243,float(k));
+        in.lookY=(r.pitch+.116f+.354f*sight)*.094f;
+        return in;
+    }
+};
+
 // Starting on the upper shelf at the loom, jump toward the wall, keep
 // running alongside it, then kick back to the floor on the opposite bank.
 struct WallPass {

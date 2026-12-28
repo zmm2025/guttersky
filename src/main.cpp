@@ -308,7 +308,7 @@ struct App {
                 if(cap.destination()>=0||cap.take=="walkto")gaze=r.facing();
                 r.forward=norm(reject(gaze,Y));r.pitch=asinf(gaze.y);
                 pose=previous=r;
-                Lens camera=eyes(r,opts.fov,opts.motion);
+                Lens camera=eyes(r,opts.fov,opts.motion,opts.fullRoll);
                 routes::Request req{game.city.origin,game.city.seed,r.p,camera.p,camera.dir,{},1,cap.elapsed,r.carrier};
                 routes::Atlas map(req);
                 auto goal=cap.take=="navigate"||cap.take=="pin"||cap.take=="ticket"?map.pick(req.eye,req.aim):
@@ -349,6 +349,11 @@ struct App {
             }
             if(cap.take=="footwork"||cap.take=="glide"||cap.take=="gather"){
                 game.restart(game.city.seed,Footwork::start());
+                pose=previous=game.r;
+            }
+            if(cap.take=="roll"||cap.take=="steady"){
+                game.restart(game.city.seed,RoofDrop::start());
+                opts.fullRoll=cap.take=="roll";
                 pose=previous=game.r;
             }
             if(cap.take=="wallpass"){
@@ -526,11 +531,11 @@ struct App {
                 change(active?Screen::Pause:Screen::Title);return;
             }
             if(screen==Screen::Settings){
-                if(IsKeyPressed(KEY_UP)||IsKeyPressed(KEY_W))setting=(setting+9)%10;
-                if(IsKeyPressed(KEY_DOWN)||IsKeyPressed(KEY_S))setting=(setting+1)%10;
+                if(IsKeyPressed(KEY_UP)||IsKeyPressed(KEY_W))setting=(setting+Options::count-1)%Options::count;
+                if(IsKeyPressed(KEY_DOWN)||IsKeyPressed(KEY_S))setting=(setting+1)%Options::count;
                 int d=int(IsKeyPressed(KEY_RIGHT)||IsKeyPressed(KEY_D)||IsKeyPressedRepeat(KEY_RIGHT))-
                     int(IsKeyPressed(KEY_LEFT)||IsKeyPressed(KEY_A)||IsKeyPressedRepeat(KEY_LEFT));
-                for(int i=0;i<10;i++)if(ui.hovered(63,off+163+i*44,543,43)){
+                for(int i=0;i<Options::count;i++)if(ui.hovered(63,off+Ui::settingTop+i*Ui::settingStep,543,Ui::settingStep-1)){
                     if(moved||click)setting=i;
                     if(click)d=GetMousePosition().x/ui.s<509?-1:1;
                     if(GetMouseWheelMove()!=0)d=GetMouseWheelMove()>0?1:-1;
@@ -566,7 +571,7 @@ struct App {
         }
         skipMouse=false;
         if(IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE)){
-            auto camera=eyes(game.r,opts.fov,opts.motion);
+            auto camera=eyes(game.r,opts.fov,opts.motion,opts.fullRoll);
             guide.mark(game,camera.p,camera.dir);
         }
         guide.button(IsMouseButtonDown(MOUSE_BUTTON_MIDDLE),GetFrameTime());
@@ -616,6 +621,7 @@ struct App {
                     else if(cap.take=="corner")in=corner.input(game);
                     else if(cap.take=="footwork"||cap.take=="glide")in=Footwork{}.input(game,cap.take=="glide");
                     else if(cap.take=="gather")in=Footwork{}.gather(game);
+                    else if(cap.take=="roll"||cap.take=="steady")in=RoofDrop{}.input(game);
                     else if(cap.take=="wallpass")in=WallPass{}.input(game);
                     else if(cap.take=="siphon")in=cable.input(game);
                     else if(cap.take=="swift")in=silk.input(game);
@@ -688,7 +694,7 @@ struct App {
         if(photo)return view;
         if(screen==Screen::Starts)return lookout;
         if(screen==Screen::Replay){
-            if(firstPerson)return eyes(take.runner,opts.fov,opts.motion);
+            if(firstPerson)return eyes(take.runner,opts.fov,opts.motion,opts.fullRoll);
             return follow.view(take.runner,prospect.near,float(GetScreenWidth())/GetScreenHeight(),
                                opts.fov,opts.motion,dt);
         }
@@ -719,7 +725,7 @@ struct App {
         }
         if(captureChase)return follow.view(pose,game.city.near,float(GetScreenWidth())/GetScreenHeight(),
             opts.fov,opts.motion,screen==Screen::Play?dt:0.f);
-        return eyes(pose,opts.fov,opts.motion);
+        return eyes(pose,opts.fov,opts.motion,opts.fullRoll);
     }
     void paint(float dt,bool capture){
         bool watching=screen==Screen::Replay;
