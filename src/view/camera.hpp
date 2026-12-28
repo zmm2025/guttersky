@@ -48,6 +48,18 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
         r.grip.length=lerp(prev.grip.length,next.grip.length,f);
     }
     if(next.grip.lock>0&&prev.grip.lock>0)r.grip.lock=lerp(prev.grip.lock,next.grip.lock,f);
+    auto step=[&](Runner::RunningStep& current,const Runner::RunningStep& before){
+        if(current.active&&before.active&&current.age>=before.age&&len2(current.origin-before.origin)<.0001f){
+            current.distance=lerp(before.distance,current.distance,f);
+            current.age=lerp(before.age,current.age,f);
+        }
+    };
+    step(r.step,prev.step);
+    if(r.step.tail>0&&prev.step.tail>0){
+        r.step.tail=lerp(prev.step.tail,r.step.tail,f);
+        r.step.distance=lerp(prev.step.distance,r.step.distance,f);
+    }
+    step(r.previousStep,prev.previousStep.active?prev.previousStep:prev.step);
     r.takeoff.lower=lerp(prev.takeoff.lower,next.takeoff.lower,f);
     float delta=next.stride-prev.stride;
     if(delta<-pi)delta+=tau;
@@ -71,6 +83,14 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     float bank=(brace*.053f-r.twist*.041f-r.lean*.151f-r.swing*r.grip.hand*.11f+r.compression*.052f+sway*.53f+(r.reach.high?0.f:r.vaultPose*r.reach.lead*.184f)+turn*r.kickOff*.356f)*motion;
     V p=r.p+r.up*std::min(r.clearance-.075f,r.eye+(r.bob+r.recoil)*motion)+r.right()*((sway-.016f*brace)*motion-.052f*r.lean);
     p-=r.up*r.takeoff.lower;
+    if(r.step.active||r.step.tail>0){
+        auto follow=[&](const Runner::RunningStep& s){
+            float lift=s.hipHeight()-.934f-dot(r.p-s.origin,r.up);
+            return lift;
+        };
+        float rise=lerp(r.previousStep.active?follow(r.previousStep):0.f,follow(r.step),r.step.weight());
+        p+=r.up*(rise*motion*.74f);
+    }
     // Roll the eye forward about the base of the skull as the gaze lowers.
     // Keep it inside the horizontal radius used by the collision capsule.
     float down=ease(.35f,1.38f,-r.pitch);
@@ -149,7 +169,7 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     if(vault>0){
         float gap=dot(r.reach.hand-r.p,r.reach.dir);
         float glance=ease(.028f,.761f,r.reachArm)*ease(2.354f,.942f,gap)*ease(-.681f,.605f,gap);
-        tilt-=(.078f*vault+.235f*glance)*ease(.894f,.149f,fabsf(r.pitch));
+        tilt-=(.108f*vault+.29f*glance)*ease(.894f,.149f,fabsf(r.pitch));
     }
     p+=r.right()*(turn*r.kickOff*.089f*motion);
     // Nod about the player's right axis, even at the pitch limits. Projecting

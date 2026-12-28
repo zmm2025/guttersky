@@ -235,6 +235,56 @@ int actual(Route route,bool flying=false){
     return c.result(names[route]);
 }
 
+// Exercise the full stride, including samples on both sides of an
+// impact. Near full extension a smooth ankle path can still flip the
+// knee several centimetres in one tick. Measure it in hip space.
+int levelGait(){
+    Solid floor({0,-1,0},{60,2,140});
+    Scene scene(&floor,1);
+    int bad=0,count=0;
+    float worst=0,slip=0;
+    for(float speed:{4.2f,5.16f,5.2f,7.f,8.3f,10.4f,11.9f})for(float phase:{0.f,.053f,.314f}){
+        Runner r;Events ev;PoseTrack rig;
+        r.p={0,.001f,18};r.v=-Z*speed;r.stride=phase;
+        float low=2,high=-2,roll=0,tilt=0;
+        int strikes[2]{};
+        V delta[2]{};
+        for(int j=0;j<288;j++){
+            r.tick(scene,{},Input{.advance=speed/11.9f},ev);
+            rig.advance(r,scene,j*tick);
+            if(j<90)continue;
+            const auto& p=rig.now;
+            low=std::min(low,p.pelvis.y);
+            high=std::max(high,p.pelvis.y);
+            roll=std::max(roll,fabsf(p.waist.y));
+            tilt=std::max(tilt,fabsf(p.carriage.y));
+            if(!legsClear(rig))bad++;
+            for(int i=0;i<2;i++){
+                auto& foot=p.legs[i];auto& before=rig.last.legs[i];
+                V step=(foot.joint-foot.root)-(before.joint-before.root);
+                if(j>90){
+                    float change=len(step-delta[i]);
+                    worst=std::max(worst,change);
+                    if(change>.012f+.0026f*(speed-4))bad++;
+                }
+                delta[i]=step;
+                if(!naturalArm(p,i))bad++;
+                const auto& sole=r.soles[i];
+                if(!sole.fixed)continue;
+                if(sole.weight<.5f)strikes[i]++;
+                if(sole.weight<.999f)continue;
+                V ball=foot.end-foot.normal*Posture::sole+foot.along*.148f;
+                slip=std::max(slip,len(ball-sole.at-sole.along*.148f));
+            }
+            count++;
+        }
+        if(strikes[0]<2||strikes[1]<2||roll<.065f||tilt<.019f||high-low<.028f)bad++;
+    }
+    printf("Level running %d poses, knee delta %.1f mm, slip %.1f mm, %d invalid\n",
+           count,1000*worst,1000*slip,bad);
+    return bad||slip>.004f;
+}
+
 // Jump on each part of the stride, including the gap between supports.
 // The collision path can leave the ground early. The shoe and camera must
 // still finish the push, with the same foot carrying it until release.
@@ -295,6 +345,111 @@ int runningJumps(){
 }
 
 // The inside forearm must pass around the waist during a hard turn.
+// A rising step, a short running stride between benches and a
+// longer jump with just enough room to put both shoes down.
+int runningSteps(){
+    int invalid=0,plants[2]{},steps=0,land=0,launch=0;
+    float drift=0,gap=1,hand=0,belt=0,head=0,leg=0;
+    for(float pace:{3.97f,4.67f,5.6f,6.7f,8.f,9.8f,11.9f})for(int phase=0;phase<8;phase++){
+        Solid course[]={
+            {{0,-.3f,0},{24,.6f,50}},
+            {{0,.264f,-.79f},{.72f,.528f,1.58f}},
+            {{0,.264f,-3.92f},{.72f,.528f,1.58f}},
+            {{0,.264f,-7.68f},{.72f,.528f,.76f}}
+        };
+        Runner r;Events ev;PoseTrack rig;
+        r.p={0,.0007f,5};r.v=-Z*pace;r.stride=phase*tau/8;
+        float near=1,off=0;
+        int n=0,m=0,gather=0;
+        float speed=0,angular=0;
+        for(int i=0;i<int(15.75f*120/pace);i++){
+            Input keys{.advance=pace/11.9f};
+            keys.jump=(r.p.z<-.51f&&n==0)||(r.p.z<-3.52f&&n==1);
+            n+=keys.jump;
+            r.tick(course,{},keys,ev);
+            rig.advance(r,course,i*tick);
+            const auto& s=r.step;
+            if(s.active&&s.age<1.1f*tick)m++;
+            if(r.reach.left>0)invalid++;
+            if(s.active&&s.distance>=s.touch()&&s.distance<s.touch()+pace*tick){
+                land++;
+                if(s.gather.fixed)gather++;
+            }
+            if(!i)continue;
+            if(!s.active&&s.tail<=0)continue;
+            steps++;
+            auto half=rig.sample(.5f);
+            near=std::min({near,legRoom(rig.now),legRoom(half)});
+            for(int j=0;j<2;j++){
+                auto& a=rig.now.arms[j];auto& b=rig.last.arms[j];
+                auto& l=rig.now.legs[j];auto& g=rig.last.legs[j];
+                speed=std::max(speed,len((a.end-a.root)-(b.end-b.root))/tick);
+                angular=std::max(angular,acosf(std::clamp(dot(norm(l.end-l.joint),norm(g.end-g.joint)),-1.f,1.f))/rad);
+                if(!naturalArm(rig.now,j)||!naturalArm(half,j))invalid++;
+                auto& sole=r.soles[j];
+                if(!s.active||!sole.fixed||sole.weight<.999f)continue;
+                plants[j]++;
+                V dst=l.end-l.normal*Posture::sole-sole.at;
+                off=std::max(off,std::min(len(dst),len(dst+(l.along-sole.along)*.148f)));
+            }
+            belt=std::max(belt,fabsf(dot(rig.now.waist,r.up)));
+            head=std::max(head,rig.now.carriage.x);
+        }
+        // At full sprint the second edge warrants a full jump.
+        if(m!=(pace>9?1:3)||(pace<5&&gather!=1))invalid++;
+        launch+=m;
+        drift=std::max(drift,off);
+        gap=std::min(gap,near);hand=std::max(hand,speed);leg=std::max(leg,angular);
+    }
+    printf("Bench run %d, %d steps, %d contacts, plants %d/%d, slip %.1f mm, clearance %.1f mm, hand %.1f shin %.1f belt %.2f head %.2f, %d invalid\n",steps,launch,land,plants[0],plants[1],drift*1000,gap*1000,hand,leg,belt,head,invalid);
+    return invalid||land!=launch||plants[0]<1100||plants[1]<1100||belt<.21f||head<.58f||
+           drift>.006f||gap<0||hand>13.f||leg>19.f;
+}
+
+int stepInterruptions(){
+    int invalid=0;
+    Solid scene[]={{{0,-.5f,0},{24,1,48}},{{0,.255f,-3},{3,.51f,6}}};
+    // Test cancellation in the wind-up as well as loss of the target
+    // after takeoff and a second jump buffered just before contact.
+    enum Act {Jump,Walk,Turn,Duck,Brake,Drift,Gravity,Block,Missing,Wind,Further,Buffer};
+    for(int i=0;i<=Buffer;i++){
+        Runner r;Events ev;
+        std::vector<Field> fields;
+        r.p={0,.0007f,4.3f};r.v=-Z*6.4f;
+        Input keys{.advance=6.4f/11.9f};
+        int j=0;
+        auto& s=r.step;
+        float start=i==Buffer?.92f:i==Further?1.13f:i==Block?.4f:i==Missing?.66f:-.32f;
+        while((!s.active||s.stroke()<start)&&j++<148)r.tick(scene,{},keys,ev);
+        if(!s.active){invalid++;continue;}
+        V axis=Y;
+        Solid stage[]={scene[0],scene[1],{{0,.5f,0},{1,2,.3f}}};
+        int count=2;
+        if(i==Jump||i==Further||i==Buffer)keys.jump=keys.jumpDown=true;
+        if(i==Walk)keys.walk=true;
+        if(i==Turn)keys.lookX=.31f;
+        if(i==Duck)keys.duck=true;
+        if(i==Brake)keys.advance=0;
+        if(i==Drift||i==Wind)fields.push_back({r.p,3,15,(unsigned)(i==Drift)});
+        if(i==Gravity)axis=norm(Y+X*.12f);
+        if(i==Missing)count=1;
+        if(i==Block){
+            count=3;
+            stage[2].c=r.p+Y*.95f-Z*(.15f+radius+.006f);
+        }
+        r.tick(Scene(stage,count),fields,keys,ev,tick,axis);
+        keys.jump=false;
+        if(i==Buffer)for(int k=0;k<18&&s.active;k++)r.tick(scene,fields,keys,ev,tick,axis);
+        bool action=i==Jump||i==Further||i==Buffer;
+        bool bad=s.active||(action&&(r.jumpAge!=0||r.grounded||r.v.y<8.f))||
+             (i==Drift&&!r.floating)||(i==Duck&&!r.slide)||(i==Turn&&r.v.x<.03f)||
+             (i==Missing&&r.grounded)||(i==Brake&&r.speed()>6.39f);
+        if(bad)invalid++;
+    }
+    printf("Step interruptions %d invalid\n",invalid);
+    return invalid!=0;
+}
+
 int runCorners(){
     Solid floor({0,-1,0},{240,2,250});
     Scene scene(&floor,1);
@@ -1288,6 +1443,7 @@ int movingLip(){
 }
 int main(){
     int failed=vaultEntries()+reverseCuts()+changesOfDirection()+runningJumps()+runCorners()+wallHands()+transfers()+splitCoping()+slideBanks()+slideInterruptions()+slideGates()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
+    failed+=levelGait()+runningSteps()+stepInterruptions();
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
         failed+=inclined(s,angle,Basis{}.turn(Y,s*.3f).turn(X,1.237f*s));

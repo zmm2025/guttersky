@@ -5,7 +5,7 @@ namespace gs {
 // the trailing ankle room to leave a tread before the hip climbs too far.
 struct Footfall {
     V across,travel;
-    float rise,span,front,stance,back;
+    float rise,span,front,stance,back,running,sprint;
     explicit Footfall(const Runner& r){
         V n=r.grounded?r.floorN:r.up;
         V heading=norm(reject(r.gait,r.up),r.forward);
@@ -20,6 +20,22 @@ struct Footfall {
         rise=dot(travel,r.up);
         front=(.054f-.011f*ease(7.2f,11.7f,r.speed()))*span+.339f*rise;
         stance=std::clamp((.919f-.094f*ease(7.2f,11.7f,r.speed())-fabsf(rise)*.309f)/span,.127f,.337f);
+        if(r.grounded&&!r.slide&&r.skid<=0&&r.stairGrade==0){
+            float slower=ease(7.86f,4.63f,r.speed())*ease(.61f,.12f,fabsf(rise));
+            float leading=lerp(.287f,.229f,ease(1.94f,4.45f,r.speed()))-.114f*r.pushOff;
+            front=lerp(front,leading+.287f*rise,slower);
+            float time=std::clamp((.852f-.219f*fabsf(rise))/span,.145f,.467f);
+            stance=lerp(stance,time,slower);
+        }
+        running=ease(2.28f,4.12f,r.speed())*ease(.482f,.095f,fabsf(rise))*
+                ease(.69f,.978f,dot(travel,r.torso))*(1.f-r.brakeLoad);
+        float push=running*(1.f-r.compression);
+        front=lerp(front,.206f+.016f*ease(6.f,10.9f,r.speed())+.29f*rise-.054f*r.pushOff,push);
+        // Shorten the last part of stance at jogging speed so the toe
+        // releases before the rising hip straightens the knee.
+        sprint=sat((r.speed()-4.12f)/7.78f);
+        float carry=.904f-.056f*sq(1.f-sprint)-.19f*fabsf(rise)-.053f*r.pushOff;
+        stance=lerp(stance,std::clamp(carry/span,.127f,.382f),push);
         if(r.brakeLoad>0){
             float weight=r.brakeLoad;
             front=lerp(front,.106f+.206f*ease(1,7,r.speed())+.27f*rise,weight);
@@ -39,16 +55,20 @@ struct Footfall {
         float shortStep=std::clamp((front+.332f)/span,.081f,.331f);
         stance=lerp(stance,std::min(stance,shortStep),low);
     }
+    static float heelRoll(float pressure){
+        return 1.196f*sq(pressure)*(.105f+pressure*(.944f-.049f*pressure));
+    }
     V position(const Runner& r,float t,float side) const{
         V wide=norm(cross(r.torso,r.up),r.right());
         float sweep=side*dot(travel,wide);
-        float width=.108f+.149f*ease(.093f,.616f,sweep);
+        float line=running*ease(.17f,.0f,fabsf(sweep));
+        float width=.108f-.055f*line+.149f*ease(.093f,.616f,sweep);
         V step=wide*(side*width)+travel*(front-t*span);
         // Step around the loaded foot as the direction of travel turns
         // across the hips. Keep the measured contact fixed once planted.
         float lane=side*dot(step,wide);
         float bias=ease(.239f,.808f,fabsf(dot(travel,wide)));
-        float offset=std::clamp(lane,.103f+bias*.022f,.423f);
+        float offset=std::clamp(lane,.103f-.055f*line+bias*.022f,.423f);
         return r.p+step+wide*(side*(offset-lane));
     }
     static RayHit ground(Scene scene,V base,V up){
@@ -79,7 +99,8 @@ inline void Runner::leaveGround(Scene scene,V base){
     // pavement the incoming foot is closer than the one behind us.
     auto& old=soles[kickOff>0];
     bool carry=old.fixed&&old.surface==Support::Floor&&phase<.175f;
-    float late=std::min(.153f,Footfall(*this).stance-.005f);
+    Footfall path(*this);
+    float late=std::min(.153f,path.stance-.005f);
     // On a cut, a foot can already have rolled off the ground before
     // the end of its usual stance. Let the incoming foot finish the step.
     if(!old.fixed&&old.surface==Support::Floor&&old.weight>.001f)late=std::min(late,.096f);
@@ -89,8 +110,9 @@ inline void Runner::leaveGround(Scene scene,V base){
     }
     if(carry){
         t.sole=old;
-        float pressure=sat(phase/Footfall(*this).stance);
-        t.roll=.812f*sq(pressure)*lerp(.47f,1.f,ease(.86f,11.8f,pace));
+        float pressure=sat(phase/path.stance);
+        float roll=.812f*sq(pressure)*lerp(.47f,1.f,ease(.86f,11.8f,pace));
+        t.roll=lerp(roll,Footfall::heelRoll(pressure),path.running*(1-compression));
     }
     else{
         float ahead=lerp(.053f*kickOff,.158f+t.land*pace,ease(.41f,6.f,pace));
@@ -182,6 +204,19 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
         float align=std::remainder(signedYaw(direction)-old,tau);
         yaw=lerp(yaw,align*ease(.62f,4.11f,pace),slideWeight);
     }
+    // Pivot around the planted contacts. Looking away from a vault
+    // must not pull the pelvis through the wrists or the leading calf.
+    if(reach.left>0||reachArm>.05f){
+        V bearing=reach.high?-reach.out():reach.dir;
+        float lock=reach.left>0?1.f:ease(.053f,.393f,reachArm);
+        float align=std::remainder(signedYaw(bearing)-old,tau);
+        yaw=lerp(yaw,damp(0.f,align,21.f,dt),lock);
+    }
+    if(wall){
+        V tangent=norm(reject(reject(v,up),wallN),direction);
+        float align=std::remainder(signedYaw(tangent)-old,tau);
+        yaw=damp(0.f,align,22.f,dt);
+    }
     float rate=lerp(12.f,2.15f,takeoffLoad());
     if(skid>.041f)rate=lerp(rate,5.77f,slideWeight);
     torso=rotate(forward,up,old+std::clamp(yaw,-rate*dt,rate*dt));
@@ -205,6 +240,7 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
     }
     if(scramble.active||(pushing&&seekingLip()))reachFor=1;
     if(reach.left>0&&reach.high)reachFor=ease(.223f,.04f,reach.phase());
+    if(step.active)reachFor=0;
     wallSoon=damp(wallSoon,reachFor,reachFor>wallSoon?32.f:18.f,dt);
     float contact=0;
     if(!grounded&&!wall&&!scramble.active&&!grip.active&&reach.left<=0){
@@ -265,9 +301,47 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
                 pad.weight=0;
             }
         };
-        bool step=(!slide&&skid<=shoeCatch())||(slidingStep()&&side!=slideLead);
-        bool landed=grounded&&step&&roll<=0&&pace>.85f&&phase<stridePath.stance;
-        if(wall){
+        bool steppingNow=(!slide&&skid<=shoeCatch())||(slidingStep()&&side!=slideLead);
+        // At rest the shoe is already under the hip. Pin that shoe to
+        // its actual spot instead of jumping ahead for a full stride.
+        bool start=grounded&&steppingNow&&roll<=0&&pace>.134f&&stepping<=.02f&&
+                   pace<.714f&&phase>.205f&&phase<.267f&&stridePath.back<.12f;
+        if(!grounded||phase<.17f||skid>0||step.active)foot.first=0;
+        if(start&&!foot.fixed){
+            V mark=p+cross(torso,up)*(side*.121f)+torso*(side*.054f);
+            auto hit=Footfall::ground(scene,mark,up);
+            if(hit){
+                foot.place(hit,norm(torso+cross(torso,up)*(.114f*side)),Support::Floor);
+                foot.first=.696f;
+            }
+        }
+        if(foot.first>0&&foot.fixed){
+            // A slow start transfers weight through a short period
+            // of double support. At speed the first toe peels earlier.
+            float remaining=.639f-dot(p-foot.at,stridePath.travel);
+            foot.first=std::min(foot.first,phase+std::max(0.f,remaining)/stridePath.span);
+        }
+        bool loaded=pace>.85f||(pace>.134f&&foot.fixed&&foot.surface==Support::Floor);
+        bool landed=grounded&&steppingNow&&roll<=0&&loaded&&phase<std::max(foot.first,stridePath.stance);
+        if(step.active&&side==step.side&&step.distance< -step.approach)landed=false;
+        const auto& prior=previousStep;
+        bool carried=step.active&&prior.active&&side!=prior.side&&
+                     prior.distance<=prior.span+prior.runout&&step.distance<step.touch();
+        if(carried||(step.active&&step.distance>=-step.approach-.017f)){
+            const auto& beat=carried?prior:step;
+            bool pushing=side==beat.side;
+            float begin=pushing?-beat.approach:beat.touch();
+            float stop=pushing?beat.release:beat.span+(beat.gather.fixed?.282f:beat.runout);
+            bool second=pushing&&beat.gather.fixed&&beat.distance>=beat.second();
+            bool held=second||(beat.distance>=begin&&beat.distance<=stop);
+            if(held){
+                float load=foot.fixed?foot.weight:0.f;
+                foot=second?beat.gather:pushing?beat.push:beat.land;
+                foot.at-=foot.along*.148f;
+                foot.weight=load;
+            }else foot.fixed=false;
+            hand.fixed=false;
+        }else if(wall){
             V upWall=norm(reject(up,wallN),up);
             V along=norm(cross(upWall,wallN))*sign(dot(cross(upWall,wallN),v));
             V body=p-up*takeoff.lower;
@@ -305,9 +379,19 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
         }else{
             if(!landed||foot.surface!=Support::Floor||foot.carrier!=carrier||
                len2(p-foot.at)>sq(.74f))foot.fixed=false;
+            // A lower tread can leave the loaded leg out of reach
+            // before the planned end of stance. Transfer the weight as
+            // the ball rolls off that tread, before the pelvis is pulled
+            // down a second time to keep an impossible contact.
+            if(landed&&foot.fixed&&stairGrade>0&&dot(p-foot.at,up)>.136f){
+                V pivot=foot.at+foot.along*.148f;
+                V lowHip=p+up*.787f+cross(torso,up)*(side*.095f)-torso*.054f;
+                if(dot(p-pivot,foot.along)>.187f&&len2(lowHip-pivot)>sq(1.069f))
+                    landed=foot.fixed=false;
+            }
             V lane=cross(torso,up)*side;
             float inside=dot(foot.at-p,lane)+std::min(0.f,.184f*dot(foot.along,lane));
-            if(landed&&foot.fixed&&inside<.078f){
+            if(landed&&foot.fixed&&inside<.078f-.05f*stridePath.running){
                 // Turn on the ball, then release before the planted shoe
                 // passes under the opposite knee during a direction change.
                 landed=foot.fixed=false;
@@ -330,13 +414,13 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
                 hand.fixed=reach.phase()<.429f;
             else hand.fixed=hand.surface==Support::Ledge&&reach.left>0;
         }
-        if(foot.fixed&&phase<dt*.5f*cadence()&&strike<.115f&&!scramble.active&&
+        if(foot.fixed&&(!step.active||step.side==side)&&phase<dt*.5f*cadence()&&strike<.115f&&!scramble.active&&
            (!wall||wallTime>.038f)){
             ev.emit(Cue::Step,.38f+.62f*ease(1,10,pace),wall?wallSide*.58f:side*.22f,
                     wall?Kind::Wall:groundKind,wall?wallTread:tread);
         }
         foot.weight=approach(foot.weight,foot.fixed?1.f:0.f,dt*(foot.fixed?(foot.surface==Support::Floor?53.f:foot.surface==Support::Climb?23.f:28.f):21.f));
-        hand.weight=approach(hand.weight,hand.fixed?1.f:0.f,dt*(hand.fixed?30.f:20.f));
+        hand.weight=approach(hand.weight,hand.fixed?1.f:0.f,dt*(hand.fixed?(hand.surface==Support::Climb&&grounded?12.f:30.f):20.f));
     }
 }
 

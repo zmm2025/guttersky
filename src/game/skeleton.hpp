@@ -50,7 +50,7 @@ struct Skeleton {
             bool thumb=digit==4;
             float wrap=curl*(1.03f-.053f*digit);
             float relaxed=hold?0.f:ease(.08f,.46f,open)*ease(1.f,.935f,open);
-            wrap=lerp(wrap,curl*(1.034f-.091f*digit),relaxed);
+            wrap=lerp(wrap,curl*(.83f-.047f*digit),relaxed);
             float flex[3]={.941f,1.56f,.847f};
             if(!hold){
                 flex[0]-=.235f*relaxed;
@@ -82,6 +82,9 @@ struct Skeleton {
                         const float extend[4]={.513f,.508f,.492f,.495f};
                         b=b.turn(palm.x,-splay).turn(palm.z,side*extend[digit]*press);
                     }
+                    // The metacarpals in the rest glove incline into the
+                    // palm. Uncup them as the fingers swing open.
+                    if(!j)b=b.turn(palm.z,side*(.226f*relaxed*open*(1.f-press)));
                     b=b.turn(palm.z,-side*flex[j]*wrap);
                 }
                 place(k,parent,b);
@@ -101,13 +104,20 @@ struct Skeleton {
     }
     void sleeve(int root,const Posture::Limb& arm,V origin,Basis torso,float side,bool hold,float press){
         V shoulder=arm.root-origin;
-        V socket=pose[Ribs].p+torso.x*(side*.193f);
         V u=norm(arm.root-arm.joint,Y),v=norm(arm.joint-arm.end,Y);
         Basis elbow=upright(arm.bearing,u);
         Basis fore=follow(elbow,v);
         Basis palm=upright(arm.normal*side,-arm.along);
-        pose[root+Clavicle]={pose[Ribs].p+torso*V{side*.062f,.026f,.005f}+
-                               (shoulder-socket)*.36f,torso};
+        // Follow the shoulder around the rib cage from the inner end
+        // of the collarbone. Keep the neckline on the chest even when
+        // one shoulder is reaching forward and the other is dropping.
+        V hinge=pose[Ribs].p+torso*(rest[root+Clavicle].p-rest[Ribs].p);
+        V span=torso*(rest[root+Upper].p-rest[root+Clavicle].p);
+        V target=norm(shoulder-hinge,torso.x*side);
+        V axis=cross(span,target);
+        float turn=atan2f(len(axis),dot(span,target));
+        Basis blade=torso.turn(norm(axis,torso.y),std::min(turn,.732f));
+        pose[root+Clavicle]={hinge,blade};
         pose[root+Upper]={shoulder,elbow.turn(u,-arm.twist*.085f)};
         pose[root+Elbow]={shoulder,elbow};
         pose[root+Lower]={arm.joint-origin,fore.turn(v,arm.twist*.16f)};
@@ -117,26 +127,39 @@ struct Skeleton {
     }
     Skeleton(const Frames& bind,const Posture& p,const Runner& r,float time):rest(bind){
         V spine=norm(p.chest-p.pelvis,p.y);
-        Basis belt=upright(p.waist,norm(lerp(p.balance,spine,.42f),p.y));
-        Basis ribs=upright(p.shoulders,spine);
+        // Take the lateral axis from the hip sockets. Rebuilding it
+        // perpendicular to the spine discards the drop of the free hip.
+        V back=norm(cross(p.waist,lerp(p.balance,spine,.42f)),-p.f);
+        Basis belt{p.waist,cross(back,p.waist),back};
+        belt=belt.turn(belt.x,p.carriage.z);
+        V chestUp=norm(reject(spine,p.shoulders),spine);
+        Basis ribs=upright(p.shoulders,norm(lerp(spine,chestUp,.55f)));
         pose[Pelvis]={zero,belt};
-        pose[Abdomen]={(p.chest-p.pelvis)*.457f,upright(p.waist+p.shoulders,spine)};
+        V lumbar=norm(lerp(spine,belt.y,.19f),spine);
+        pose[Abdomen]={lumbar*(len(p.chest-p.pelvis)*.457f),upright(p.waist+p.shoulders,lumbar)};
         pose[Ribs]={p.chest-p.pelvis,ribs};
-        V throat=pose[Ribs].p+spine*.077f+ribs.z*.008f;
         float look=r.reach.high?r.reachArm*ease(.0f,.163f,r.reach.phase()):0;
         float tilt=lerp(r.ascent*.243f,r.reach.gaze(),look);
         if(r.skid>0)tilt+=r.slideSeat()*(.077f+.121f*r.slideLoad()-.214f*r.slideDrive());
         V aim=p.headFacing();
         V ear=norm(cross(aim,p.y),p.x);
-        V face=rotate(aim,ear,std::clamp(r.pitch*.64f+tilt,-1.153f,.719f));
+        // Flex the neck forward from the base, then nod at the skull.
+        // The inspection mesh can follow a landing without imposing
+        // that rotation on the first-person view.
+        V nod=p.carriage;
+        float pitch=std::clamp(r.pitch*.64f+tilt-.662f*nod.x,-1.153f,.719f);
+        V face=rotate(aim,ear,pitch);
         Basis head{ear,norm(cross(ear,face),p.y),-face};
+        head=head.turn(face,nod.y);
+        V neck=rotate(norm(p.balance+spine*.42f,p.y),ear,-nod.x);
+        V throat=pose[Ribs].p+rotate(spine,ear,-.561f*nod.x)*.077f+ribs.z*.008f;
         if(r.skid>0)head=head.turn(face,r.slideLead*.078f*r.slideSeat());
         if(r.roll>0){
             head=upright(p.waist,p.balance);
             head=head.turn(head.x,-1.198f*p.tuck);
             face=-head.z;
         }
-        V hinge=throat+norm(p.balance+spine*.42f,p.y)*(.122f-.051f*p.tuck)+face*.054f;
+        V hinge=throat+neck*(.122f-.051f*p.tuck)+face*.054f;
         if(p.tuck>0)hinge+=p.y*std::max(0.f,.128f-dot(hinge+p.pelvis-r.p,p.y));
         pose[Neck]={throat,upright(ribs.x+head.x,hinge-throat)};
         pose[Head]={hinge,head};
