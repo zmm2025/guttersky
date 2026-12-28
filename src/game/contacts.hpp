@@ -84,6 +84,12 @@ struct Footfall {
         }
         return hit;
     }
+    // Keep a swinging heel from seeking a lower terrace through
+    // the current roof. Step down within the same reach as the body.
+    static RayHit tread(Scene scene,V base,V up){
+        auto hit=ground(scene,base,up);
+        return hit&&!hit.hit->stairs()&&dot(base-hit.point,up)>.235f?RayHit{}:hit;
+    }
 };
 
 inline void Runner::leaveGround(Scene scene,V base){
@@ -206,7 +212,8 @@ inline void Runner::takeoffStep(float dt){
     float recovery=t.other.fixed?.303f:leap.active?.224f+blend:.224f;
     float room=std::max(.041f,t.window-t.lift-.036f);
     recovery=std::min(recovery,room);
-    if(u>=recovery||grounded||jumpAge>t.age+.012f){t={};return;}
+    if(u>=recovery||grounded||(!leap.stepOff&&jumpAge>t.age+.012f)){t={};return;}
+    if(leap.stepOff)return;
     if(t.pressSpeed>0){
         // A slide jump begins with bent knees. Let the upper body
         // leave the slope at its incoming speed, even on a short
@@ -355,7 +362,7 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
             float down=-dot(v,up);
             float eta=.35f;
             if(down>0){
-                float g=floating?10.8f:24.8f;
+                float g=verticalJump.airborne?StandingJump::gravity:floating?10.8f:24.8f;
                 float ahead=std::clamp(leap.remaining,.0f,.276f);
                 V above=p+reject(v,up)*ahead+up*.174f;
                 auto ground=ray(above,-up,down*.35f+1.73f,scene);
@@ -439,6 +446,30 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
             float remaining=.639f-.183f*drive-dot(p-foot.at,stridePath.travel);
             foot.first=std::min(foot.first,phase+std::max(0.f,remaining)/stridePath.span);
         }
+        // Near the end of a walkway an ordinary stride may aim just
+        // beyond the edge. Bring the last plant back onto the deck
+        // during swing. The other foot will then lead into the drop.
+        bool late=phase>.711f;
+        if(phase>.164f&&!late)shorten[i]=0;
+        if(grounded&&!foot.fixed&&late&&pace>.89f&&pace<6.91f&&!carrier&&
+           !step.active&&step.tail<=0&&skid<=0&&stairGrade==0&&roll<=0&&
+           dot(up,floorN)>.984f&&dot(stridePath.travel,torso)>.937f){
+            V predicted=stridePath.position(*this,phase-1.f,side);
+            V along=stridePath.travel;
+            float offset=0;
+            auto under=ray(predicted+up*.174f,-up,.414f,scene);
+            if(!under){
+                auto rim=ray(predicted-up*.069f,-along,.263f,scene);
+                if(rim&&dot(rim.normal,along)>.79f&&rim.hit->kind!=Kind::Rail){
+                    V land=predicted-along*(rim.t+.155f);
+                    auto top=Footfall::ground(scene,land,up);
+                    if(top&&top.hit==rim.hit&&dot(up,top.normal)>.981f)
+                        offset=rim.t+.155f;
+                }
+            }
+            shorten[i]=approach(shorten[i],offset,dt*4.081f);
+        }else if(!grounded&&leap.stepOff)shorten[i]=std::max(0.f,shorten[i]-dt*2.12f);
+        else if(!grounded||step.active||slide||roll>0)shorten[i]=0;
         bool loaded=pace>.85f||(pace>.134f&&foot.fixed&&foot.surface==Support::Floor);
         bool landed=grounded&&steppingNow&&roll<=0&&loaded&&phase<std::max(foot.first,stridePath.stance);
         if(step.active&&side==step.side&&step.distance< -step.approach)landed=false;
@@ -515,8 +546,8 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
                 landed=foot.fixed=false;
             }
             if(landed&&!foot.fixed&&foot.weight<=.001f&&phase<.138f){
-                V base=stridePath.position(*this,phase,side);
-                auto hit=Footfall::ground(scene,base,up);
+                V base=stridePath.position(*this,phase,side)-stridePath.travel*shorten[i];
+                auto hit=Footfall::tread(scene,base,up);
                 if(hit){
                     V toe=norm(lerp(torso,gait,.17f)+cross(torso,up)*(.074f*side),torso);
                     foot.place(hit,toe,Support::Floor);

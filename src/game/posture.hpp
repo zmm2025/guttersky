@@ -9,7 +9,7 @@ struct Posture {
     struct Limb {
         V root{},joint{},end{},along{},normal{};
         V bearing=X;
-        float open=1,twist=0;
+        float open=1,twist=0,forefoot=0;
         // Transport the previous bend plane when a limb changes direction.
         // Projecting a nearly straight knee onto the new target can put
         // the knee on the opposite side of the hip in a single step.
@@ -289,6 +289,10 @@ struct Posture {
         // never has to move to make room for the other one.
         float passing=ease(.296f,.542f,u)*ease(.801f,.554f,u);
         stepping+=path.across*(side*.032f*flow*passing);
+        if(r.shorten[i]>0){
+            float load=t>.5f?ease(.719f,.973f,t):ease(.17f,.019f,t);
+            stepping-=path.travel*(load*r.shorten[i]);
+        }
         V base=lerp(stance,stepping,run);
         V n=y,forward=norm(lerp(f,r.gait,.17f*run)+x*(side*(.114f-.062f*run+.158f*duck)),f);
         if(r.grounded&&(!r.slide||r.slidingStep())){
@@ -299,7 +303,7 @@ struct Posture {
                         len2(lock.at-base)<sq(.53f);
             bool supporting=lock.surface==Support::Floor&&(lock.fixed||trail)&&lock.weight>.001f;
             if(weight>.001f&&(!supporting||lock.weight<.999f)){
-                auto hit=Footfall::ground(scene,base,y);
+                auto hit=Footfall::tread(scene,base,y);
                 if(hit){
                     V surface=hit.hit->treadAt(hit.point);
                     base+=y*(dot(surface-base,y)*weight);
@@ -917,7 +921,7 @@ struct Posture {
                 // Sweep the shoe back before contact. Its speed relative
                 // to the ground should approach zero at the actual plant.
                 float eta=std::max(0.f,bound.remaining);
-                float k=sat((eta-.5f*tick)/.064f);
+                float k=sat((eta-(bound.stepOff?.881f:.5f)*tick)/.064f);
                 float reach=.139f*smooth(k)+.064f*r.speed()*k*sq(1.f-k);
                 V mark=path.position(r,0,side)+path.travel*reach;
                 V stay=origin+Runner::stanceOffset(f,x,side);
@@ -944,7 +948,7 @@ struct Posture {
             float roll=lerp(jump.roll,std::max(jump.roll,.957f),release);
             // A late jump can begin halfway through heel lift.
             // Spread the extra roll over the hip's remaining travel.
-            roll=std::max(roll,1.143f*ease(.063f,.568f,trail));
+            if(!r.leap.stepOff)roll=std::max(roll,1.143f*ease(.063f,.568f,trail));
             V along=rotate(pad.along,axis,-roll);
             V soleN=rotate(pad.normal,axis,-roll);
             float leave=std::max(0.f,jump.age-jump.lift);
@@ -2703,6 +2707,7 @@ struct PoseTrack {
                     support=std::max(support,ease(r.reach.plantTime()-.043f,r.reach.plantTime(),r.reach.phase()));
             }
             ankle(l,std::max(support,r.skid));
+            l.forefoot=std::max(0.f,last.legs[i].forefoot-.193f);
             // Once a shoe plants it has its own measured ground point.
             // This can differ from the pelvis plane on a curved canopy.
             bool rising=r.compression>.027f&&r.groundKind!=Kind::Stair;
@@ -2722,6 +2727,38 @@ struct PoseTrack {
             // crossing the tread as the other knee absorbs the landing.
             bool leaving=r.takeoff.sole.fixed&&r.takeoff.age<r.takeoff.lift+.087f;
             bool passing=r.verticalJump.weight>0&&r.verticalJump.phase==Runner::StandingJump::Leaving;
+            if(r.leap.stepOff&&!r.grounded&&r.airTime<.319f){
+                // The old roof can still be under the back of the
+                // boot after the heel joint has passed the lip. Test
+                // the heel and ball separately before lowering it.
+                V sole=l.end-l.normal*Posture::sole;
+                // Include the back of the contact patch even when
+                // its centre has just gone past a sharp corner.
+                V heel=norm(reject(l.along,r.up),now.f)*.029f;
+                float lift=0;
+                for(float end:{-.077f,.062f,.15f,.217f}){
+                    V at=sole+l.along*end;
+                    auto floor=Footfall::ground(scene,at-heel,r.up);
+                    if(!floor)continue;
+                    V n=floor.hit->stairs()?floor.hit->localUp:floor.normal;
+                    float width=.043f*fabsf(dot(cross(l.along,l.normal),n));
+                    float gap=dot(at-floor.hit->treadAt(floor.point),n)-width;
+                    if(end>.14f){
+                        float roll=asinf(std::clamp(-dot(l.along,n),0.f,.846f));
+                        l.forefoot=std::max(l.forefoot,roll*ease(.089f,.003f,gap));
+                        if(end>.2f){
+                            V toes=rotate(l.along,norm(cross(l.along,l.normal),now.x),roll);
+                            gap+=dot((toes-l.along)*.069f,n)+.002f;
+                        }
+                    }
+                    if(gap<.002f&&gap>-.293f)
+                        lift=std::max(lift,(.002f-gap)/std::max(.62f,dot(n,r.up)));
+                }
+                if(lift>0){
+                    l.end+=r.up*lift;
+                    l.bend(l.joint-l.root,Posture::thigh,Posture::shin);
+                }
+            }
             if((r.grounded||leaving)&&!r.slide&&r.skid<=0&&!r.wall&&!r.seat.active&&
                !r.scramble.active&&!r.grip.active&&r.reach.left<=0&&r.roll<=0&&
                (passing||!r.soles[i].fixed||support<.983f)&&(passing||!leaving||!r.takeoff.carries(i,r.kickOff)||r.takeoffLoad()<.997f)){
@@ -3133,6 +3170,7 @@ struct PoseTrack {
             l.joint=lerp(old.joint,l.joint,t);
             l.aim(axis(old.along,l.along),axis(old.normal,l.normal));
             l.open=lerp(old.open,l.open,t);
+            l.forefoot=lerp(old.forefoot,l.forefoot,t);
             l.bearing=axis(old.bearing,l.bearing);l.twist=lerp(old.twist,l.twist,t);
         };
         for(int i=0;i<2;i++){

@@ -213,7 +213,7 @@ struct Skeleton {
                 float rise=Runner::StandingJump::arc(t)*sq(span);
                 load=std::max(load,hinge*ease(.128f,.014f,rise));
             }
-            foot(start(i),l,p.pelvis,belt.x,load);
+            foot(start(i),l,p.pelvis,belt.x,std::max(load,l.forefoot));
             auto& hand=r.palms[i];
             auto& arm=p.arms[i];
             bool holding=r.grip.active&&(r.grip.overhead||i==(r.grip.hand>0));

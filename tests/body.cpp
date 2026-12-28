@@ -417,6 +417,62 @@ int standingJumps(){
     return bad||step>.004f||swing>19.f||shake>.045f||clearance<0;
 }
 
+// Walk and sprint over an edge between different parts of the
+// stride. A departing capsule must not follow the old roof's rounded
+// collision normal, or repeatedly "land" on that same corner.
+int runOffEdge(){
+    int drops=0,bad=0;
+    float slip=0,turn=0,speedLoss=0;
+    auto ball=[](const auto& l){return l.end-l.normal*Posture::sole+l.along*.148f;};
+    for(float pace:{2.15f,4.68f,7.45f,11.9f})for(float height:{.367f,1.4f,5.8f})
+    for(int phase=0;phase<12;phase++){
+        Solid scene[]={Solid({0,-.175f,6},{40,.35f,12}),Solid({0,-.175f-height,-27},{40,.35f,54})};
+        Runner r;PoseTrack rig;Events ev;
+        r.v=-Z*pace;r.p={0,.0007f,pace*.469f};r.stride=phase*tau/24;
+        r.runTime=ease(.46f,8.7f,pace);r.stepping=ease(.12f,2.3f,pace);
+        rig.advance(r,scene,0);
+        int off=-1,land=-1;
+        V support{};
+        for(int t=1;t<=185;t++){
+            Input in;in.advance=pace/11.9f;
+            r.tick(scene,{},in,ev);
+            rig.advance(r,scene,t*tick);
+            if(t<38)continue;
+            if(!r.grounded&&off<0){
+                off=t;
+                speedLoss=std::max(speedLoss,pace-r.speed());
+                if(r.v.y<-.25f||!r.leap.stepOff)bad++;
+            }
+            if(off<0)continue;
+            if(land<0&&r.grounded){
+                land=t;
+                if(fabsf(r.p.y+height)>.01f||fabsf((land-off)*tick-sqrtf(2*height/24.8f))>.031f)bad++;
+                support=ball(rig.now.legs[r.kickOff<0]);
+            }
+            if(land>=0){
+                if(t>land+20)break;
+                int lead=r.kickOff<0;
+                if(!r.grounded||(!r.soles[lead].fixed&&t<land+3))bad++;
+                if(t<land+4)slip=std::max(slip,len(ball(rig.now.legs[lead])-support));
+            }
+            if(!legsClear(rig))bad++;
+            for(int i=0;i<2;i++){
+                if(!naturalArm(rig.now,i))bad++;
+                auto angle=[&](V a,V b){
+                    turn=std::max(turn,acosf(std::clamp(dot(norm(a),norm(b)),-1.f,1.f))/rad);
+                };
+                auto& a=rig.now.legs[i];auto& b=rig.last.legs[i];
+                angle(a.joint-a.root,b.joint-b.root);
+                angle(a.end-a.joint,b.end-b.joint);
+            }
+        }
+        if(land<0)bad++;
+        drops++;
+    }
+    printf("Step off %d drops, speed loss %.4f, turn %.1f, slip %.4f, %d invalid\n",drops,speedLoss,turn,slip,bad);
+    return bad||speedLoss>.01f||turn>18.f||slip>.004f;
+}
+
 // Trigger ordinary jumps from different parts of the stride. A level
 // floor, a long drop and a low gravity field have different flight times.
 int jumpRecovery(){
@@ -1694,7 +1750,7 @@ int movingLip(){
 }
 int main(){
     int failed=vaultEntries()+reverseCuts()+changesOfDirection()+runningJumps()+runCorners()+wallHands()+transfers()+splitCoping()+slideBanks()+slideInterruptions()+slideGates()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
-    failed+=levelGait()+runningSteps()+stepInterruptions()+standingJumps()+jumpRecovery()+jumpClearance()+coveredJumps();
+    failed+=levelGait()+runningSteps()+stepInterruptions()+standingJumps()+runOffEdge()+jumpRecovery()+jumpClearance()+coveredJumps();
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
         failed+=inclined(s,angle,Basis{}.turn(Y,s*.3f).turn(X,1.237f*s));

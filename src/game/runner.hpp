@@ -177,6 +177,7 @@ struct Footprint {
 struct Runner {
     Gravity gravity;
     std::array<Footprint,2> soles{},palms{};
+    float shorten[2]{};
     // The collision arc starts on the input tick. The runner finishes
     // loading the takeoff leg and rolls over the ball of that foot.
     struct Takeoff {
@@ -197,6 +198,7 @@ struct Runner {
     struct Leap {
         bool active=false;
         float release=0,pace=0,remaining=1,brake=0;
+        bool stepOff=false;
     } leap;
     // A jump from complete rest has no incoming stride. Keep the
     // capsule on the floor while loading both feet. Player movement
@@ -1179,6 +1181,32 @@ struct Runner {
         p+=v*dt;
         grounded=false;
         float support=-1.f;
+        // On a convex edge the closest point can be the corner of
+        // the old floor. Its normal rotates toward the runner as the
+        // capsule departs. Following that normal would bend the whole
+        // stride downwards, even at the end of a perfectly level roof.
+        auto departing=[&](const Solid& s,V n){
+            // At walking speed the sphere can still brush the lip
+            // for several steps after the centre has crossed it.
+            // A rotating car carries both the roof and its passenger.
+            // A changing world normal there doesn't mean separation.
+            if(s.kind==Kind::Carrier)return false;
+            bool crossing=airTime<.19f&&jumpAge>airTime&&dropMeter<.245f;
+            if((!snapping&&!crossing)||dot(travel,n)<.003f||s.stairs())return false;
+            if(s.form==Solid::Form::Cylinder)return false;
+            if(s.form==Solid::Form::Face){
+                V face=norm(cross(s.b.y-s.b.x,s.b.z-s.b.x));
+                if(fabsf(dot(n,face))>.99995f)return false;
+            }else{
+                V a=abs3(s.b.local(n));
+                if(std::max({a.x,a.y,a.z})>.99995f)return false;
+            }
+            // A seam in a bent road can have the same rounded contact.
+            // If a walkable face continues the old plane, follow it.
+            V next=p+norm(travel)*.167f+up*.239f;
+            auto foothold=ray(next,-up,.458f,scene);
+            return !foothold||dot(foothold.normal,up)<.69f;
+        };
         auto resolve=[&](const Solid& s,Contact col){
             float tilt=dot(col.n,up);
             p+=col.n*(col.depth+.00015f);
@@ -1187,7 +1215,7 @@ struct Runner {
                 v-=col.n*into;
                 if(tilt<=.68f)canTurn=false;
             }
-            if(tilt>.68f && tilt>support && (snapping||fall<=4.5f) && plant<=0){
+            if(tilt>.68f && tilt>support && (snapping||fall<=4.5f) && plant<=0&&!departing(s,col.n)){
                 support=tilt;grounded=true;floorN=col.n;groundKind=s.kind;tread=footing(s);
                 onFlight(s);
                 carrier=s.kind==Kind::Carrier?s.key:0;supportVelocity=s.velocityAt(col.point);
@@ -1261,7 +1289,7 @@ struct Runner {
                 auto col=collide(p,up,h,radius,s,gap);
                 float cosine=dot(col.n,up);
                 float supportLimit=s.stairs()?.699f:.78f;
-                if(col&&cosine>supportLimit&&-col.depth/cosine<gap){
+                if(col&&cosine>supportLimit&&-col.depth/cosine<gap&&!departing(s,col.n)){
                     gap=-col.depth/cosine;supportHit=col;
                 }
             }
@@ -1930,6 +1958,11 @@ struct Runner {
                 jump.time=Stand::air;
             }else if(grounded||jump.time>Stand::air||speed()>1.84f){
                 jump.phase=Stand::Leaving;
+                if(jump.airborne){
+                    // When steering from a two-foot jump into a stride,
+                    // gather for the floor at its new elevation.
+                    leap={true,0,speed(),.35f,0,true};
+                }
             }
         }
         if(jump.phase!=Stand::Idle&&jump.phase!=Stand::Leaving){
@@ -1939,11 +1972,39 @@ struct Runner {
             if(interrupt)jump.phase=Stand::Leaving;
         }
         if(standing&&!grounded)kickOff=lastStep<.5f?1.f:-1.f;
+        bool lateJump=leap.stepOff&&jumpAge==0&&!standing&&!onWall&&dot(v,up)>4.f;
         if(jumpAge==0||wall||grip.active||seat.active||reach.left>0||scramble.active||
            roll>0||(grounded&&strike<=0))leap={};
         if(jumpAge==0){
             takeoff={};
+            if(lateJump&&!grip.active&&reach.left<=0&&!wall)leap={true,0,speed(),.35f,0};
             if(plantable&&!grounded&&!jump.airborne&&reach.left<=0&&!grip.active)leaveGround(scene,prev);
+        }
+        // A stride can leave a roof without a jump press. Keep its
+        // leading leg, but let the actual drop decide when to reach
+        // for the next surface. A coyote jump can still replace it.
+        if(!grounded&&plantable&&jumpAge>0&&airTime>0&&
+           !wall&&!grip.active&&reach.left<=0&&!scramble.active&&!seat.active&&
+           !step.active&&step.tail<=0&&roll<=0&&jump.phase==Stand::Idle&&speed()>.65f){
+            leap={true,0,speed(),.35f,0,true};
+            // If the next foot found only air, it is still in
+            // front. Don't scissor the legs to invent a last plant.
+            if(!soles[kickOff>0].fixed&&footPhase(kickOff)<.168f)
+                kickOff=-kickOff;
+            const auto& heel=soles[kickOff>0];
+            float forwardSpeed=dot(heel.along,v);
+            if(heel.fixed&&heel.surface==Support::Floor&&forwardSpeed>.72f*speed()){
+                // The hips can pass the roof edge before the rear
+                // toe. Only carry the part of stance still in reach.
+                float behind=dot(prev-heel.at,heel.along);
+                takeoff={};
+                takeoff.sole=heel;
+                takeoff.base=prev;
+                takeoff.approach=stepping;
+                takeoff.roll=std::clamp((behind-.119f)*1.422f,0.f,1.07f)
+                            *lerp(1.f,1.25f,ease(2.4f,7.91f,speed()));
+                takeoff.lift=std::clamp((.501f-behind)/forwardSpeed,0.f,.06f);
+            }
         }
         takeoffStep(dt);
         if(leap.active){

@@ -193,6 +193,7 @@ struct VerticalStroke {
 // ground prediction can interrupt either, including on a higher roof.
 struct JumpMotion {
     float time=0,weight=0,run=0,carry=0,arrive=0,remaining=0,hang=0,aloft=0;
+    bool stepOff=false;
     JumpMotion()=default;
     JumpMotion(const Runner& r,const Runner::Flight& air){
         if(!r.leap.active)return;
@@ -218,6 +219,21 @@ struct JumpMotion {
         run=ease(.49f,4.16f,r.leap.pace);
         carry=ease(.372f,3.64f,r.speed())*(1.f-.72f*r.leap.brake*ease(6.78f,2.31f,r.speed()));
         arrive=ease(.226f,.046f,remaining);
+        stepOff=r.leap.stepOff;
+        if(stepOff){
+            // Keep running through the edge. A small drop needs
+            // the reach almost immediately. A long one has time for
+            // the trailing heel and both arms to open out first.
+            float total=remaining+flight;
+            float high=ease(.283f,.646f,total);
+            float span=std::clamp(total*.61f,.109f,.259f);
+            arrive=ease(span,.024f,remaining);
+            float settle=ease(span+.073f,.012f,remaining);
+            time=lerp(std::min(.393f,.067f+flight*.741f),.643f-remaining,settle);
+            hang=high*ease(.111f,.344f,flight)*ease(.058f,.319f,remaining);
+            float start=std::clamp(.694f*total,.098f,.152f);
+            weight=ease(.0f,start,air.age)*ease(-.141f,-.019f,remaining)*ease(.491f,.022f,transfer);
+        }
     }
     // Bank toward the loaded foot. The raised knee turns the pelvis
     // first. The rib cage comes over the opposite leg before contact.
@@ -248,6 +264,14 @@ struct JumpMotion {
             tilt=lerp(tilt,V{-3.2f*lean,10.3f+opening*9.f-3.4f*lean,wind*13.f+2.2f},hang);
             turn=lerp(turn,V{-6.1f*wind,-10.f*wind-1.46f,6.f*lean},hang);
             gaze=lerp(gaze,V{13.71f+6.f*wind,3.4f*lean,5.31f-4.f*lean},hang);
+        }
+        if(stepOff){
+            float catchStep=ease(.306f,.009f,remaining);
+            float turn=sinf(aloft*6.71f+.36f);
+            float weight=ease(-.107f,-.007f,remaining);
+            V tiltOut={1.3f+3.f*turn,11.f+4.f*turn+7*catchStep,9.f*turn-6*catchStep};
+            tilt=lerp(tilt,tiltOut,weight);
+            gaze=lerp(gaze,{12+5*catchStep,3*turn,4+3*catchStep},weight);
         }
         float asymmetry=lerp(run,carry,arrive);
         float brake=arrive*(1.f-carry);
@@ -287,6 +311,14 @@ struct JumpMotion {
             V leading={55.f+12.f*open-7.f*fold,57.f-19.f*open-12.f*fold,-13.f+19.f*open};
             angle=lerp(angle,push?trailing:leading,hang);
         }
+        if(stepOff){
+            float weight=ease(.341f,.101f,remaining);
+            float load=run*(1.f-weight*.79f)*ease(-.12f,-.021f,remaining);
+            float fold=ease(.012f,.211f,aloft);
+            V lead={53.f-8.f*fold,76.f-32.f*fold,-24.f+16.f*fold};
+            V heel={-24.f+46.f*fold,47.f+53.f*fold,-71.f-21.f*fold};
+            angle=lerp(angle,push?heel:lead,load*(1.f-hang));
+        }
         return angle*rad;
     }
     // The opposite arm drives up with the knee. Open both elbows a
@@ -321,14 +353,26 @@ struct JumpMotion {
             V balance={drive?7.f+32.f*open:2.f-19.f*open,39.f+14*breathe,58.f+11*sweep+6*breathe};
             a=lerp(a,balance,hang);
         }
+        if(stepOff){
+            // The forward hand checks the rotation into the leading
+            // foot. Let the other arm trail, then open on a longer fall.
+            float turn=ease(.0f,.23f,aloft);
+            float swing=ease(.194f,-.042f,remaining);
+            V ahead={40.f+29.f*turn-48.f*swing,105.f-8.f*turn-14.f*swing,16.f+9.f*turn+9.f*swing};
+            V trail={-51.f+26.f*turn+19.f*swing,62.f-21.f*turn+11.f*swing,20.f+27.f*turn-7.f*swing};
+            float follow=run*ease(-.124f,.012f,remaining)*(1.f-.79f*hang);
+            a=lerp(a,drive?ahead:trail,follow);
+        }
         float open=ease(.021f,.289f,time)*ease(-.13f,.113f,remaining);
         float turn=.22f-.204f*ease(24.f,51.f,a.z);
         float together=(1.f-run)*ease(-.106f,.013f,time)*ease(.258f,.074f,time);
         turn+=.243f*together;
         float roll=.115f+.807f*open+.303f*together+.19f*hang*breathe;
+        if(stepOff&&drive)roll*=1.f-.66f*run*ease(.03f,.164f,aloft)*ease(-.023f,.079f,remaining);
         float trail=.074f*cosf(time*14.36f+(drive?.37f:1.47f));
         trail+=.096f*(1.f-run)*ease(-.091f,.0f,time)*ease(.347f,.118f,time);
         float fist=drive?run*ease(-.076f,.012f,time)*ease(.209f,.046f,time):0.f;
+        if(stepOff&&drive)fist=std::max(fist,run*ease(.354f,.104f,aloft));
         return {f,up,side,a,turn,trail,roll,.58f+.288f*open+.056f*breathe-.183f*together-.266f*fist};
     }
 };

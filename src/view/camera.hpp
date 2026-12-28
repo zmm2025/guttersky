@@ -195,7 +195,7 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     float nod=r.brakeLoad*.033f-r.slideDrive()*.068f-turn*.183f+r.recoil*.135f-r.landing*.063f-r.pushOff*.066f
               -(r.reach.high?.019f:.063f)*r.vaultPose+tilt+(r.grip.overhead?.119f:0.f)*r.swing;
     if(r.leap.active){
-        float t=r.jumpAge-r.leap.release;
+        float t=r.followThrough().age-r.leap.release;
         float push=ease(-r.leap.release,.073f,t);
         float land=ease(-.108f,.104f,r.leap.remaining);
         float shift=push*land*r.kickOff*ease(.54f,4.17f,r.leap.pace);
