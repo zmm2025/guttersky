@@ -124,8 +124,53 @@ int viewLimits(){
     return 0;
 }
 
+// The replay can switch lenses at a sub-tick sample. The timeline,
+// body, recording and saved play preference stay on the same landing.
+int rollReplay(){
+    Game g;g.restart(homeSeed,RoofDrop::start());
+    Replay tape;PoseTrack pose;
+    int start=-1;
+    for(int k=0;k<395;k++){
+        g.step(RoofDrop{}.input(g));
+        g.events.sounds.clear();
+        pose.advance(g.r,g.city.near,g.clock);
+        tape.remember(g,pose.now,k*tick,k*400);
+        if(start<0&&g.r.roll>0)start=k;
+    }
+    Options opts;
+    opts.fullRoll=false;
+    tape.start(opts);
+    if(start<0||tape.rolls.size()!=1||tape.rolls[0]!=start||tape.fullRoll)return 1;
+    tape.paused=true;
+    int over=0;
+    for(double k=start-2.5;k<tape.end();k+=.5){
+        tape.seek(k);
+        auto a=tape.read(tween);
+        Lens upright=eyes(a.runner,opts.fov,opts.motion,tape.fullRoll);
+        tape.fullRoll=true;
+        tape.advance(.05f);
+        auto b=tape.read(tween);
+        Lens turn=eyes(b.runner,opts.fov,opts.motion,tape.fullRoll);
+        if(upright.up.y<.61f||!std::isfinite(turn.up.y))return 2;
+        if(tape.cursor!=k||a.audio!=b.audio||a.clock!=b.clock||len(a.body.pelvis-b.body.pelvis)>.00001f)return 3;
+        over+=turn.up.y<-.75f;
+        tape.fullRoll=false;
+    }
+    if(over<4||opts.fullRoll)return 4;
+    opts.fullRoll=true;
+    tape.start(opts);
+    if(!tape.fullRoll||tape.rolls.size()!=1)return 5;
+    opts.motion=0;
+    tape.start(opts);
+    if(!tape.rolls.empty())return 6;
+    tape.clear();
+    tape.start();
+    if(!tape.rolls.empty()||tape.available())return 7;
+    return 0;
+}
+
 int main(){
-    int film=trail(),sound=audio(),view=viewLimits();
-    printf("Replay movement %d sound %d view %d\n",film,sound,view);
-    return film||sound||view;
+    int film=trail(),sound=audio(),view=viewLimits(),roll=rollReplay();
+    printf("Replay movement %d sound %d view %d roll %d\n",film,sound,view,roll);
+    return film||sound||view||roll;
 }

@@ -128,7 +128,7 @@ struct App {
     bool firstPerson=false,grab=false,scrub=false,held=false;
     void startPlayback(){
         grab=scrub=held=firstPerson=false;follow={};
-        reel.start();
+        reel.start(opts);
         prospect.reset(game.city.seed,reel.at(0).origin);
         draw.prime=true;
     }
@@ -144,6 +144,8 @@ struct App {
         bool click=IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
         if(IsKeyPressed(KEY_TAB)||(click&&ui.onButton(ui.cameraX()))){
             firstPerson=!firstPerson;follow={};
+        }else if(firstPerson&&!reel.rolls.empty()&&(IsKeyPressed(KEY_C)||(click&&ui.onRoll()))){
+            reel.fullRoll=!reel.fullRoll;
         }else if(IsKeyPressed(KEY_R))follow={};
         else if(IsKeyPressed(KEY_SPACE)||(click&&ui.onButton(ui.playX())))reel.toggle();
         else if(IsKeyPressed(KEY_H)||(click&&ui.onButton(ui.rateX())))reel.half=!reel.half;
@@ -694,7 +696,7 @@ struct App {
         if(photo)return view;
         if(screen==Screen::Starts)return lookout;
         if(screen==Screen::Replay){
-            if(firstPerson)return eyes(take.runner,opts.fov,opts.motion,opts.fullRoll);
+            if(firstPerson)return eyes(take.runner,opts.fov,opts.motion,reel.fullRoll);
             return follow.view(take.runner,prospect.near,float(GetScreenWidth())/GetScreenHeight(),
                                opts.fov,opts.motion,dt);
         }
