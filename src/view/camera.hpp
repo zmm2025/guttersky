@@ -39,6 +39,7 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
     if(next.reach.duration==prev.reach.duration){
         r.reach.left=lerp(prev.reach.left,next.reach.left,f);
         r.reach.hand=lerp(prev.reach.hand,next.reach.hand,f);
+        r.reach.runOut=lerp(prev.reach.runOut,next.reach.runOut,f);
     }
     if(next.wallTime>prev.wallTime)r.wallTime=lerp(prev.wallTime,next.wallTime,f);
     if(next.scramble.age>prev.scramble.age)r.scramble.age=lerp(prev.scramble.age,next.scramble.age,f);
@@ -94,7 +95,13 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     float sway=cosf(r.stride-.837f)*(.014f*r.runTime+.005f*r.stepping);
     float turn=sinf(pi*sat(r.roll/Runner::rollTime));
     float brace=r.reach.high?r.reachArm*r.reach.lead*ease(.217f,.513f,r.reach.phase())*ease(.912f,.577f,r.reach.phase()):0;
-    float bank=(brace*.053f-r.twist*.041f-r.lean*.151f-r.swing*r.grip.hand*.11f+r.compression*.052f+sway*.53f+(r.reach.high?0.f:r.vaultPose*r.reach.lead*.184f)+turn*r.kickOff*.356f)*motion;
+    float support=r.reach.high?0.f:r.vaultPose*.184f;
+    if(r.reach.crossing>0){
+        float t=r.reach.vaultTime();
+        support=.153f*ease(-.237f,.144f,t)*ease(.782f,.413f,t);
+        support*=r.reach.crossingWeight();
+    }
+    float bank=(brace*.053f-r.twist*.041f-r.lean*.151f-r.swing*r.grip.hand*.11f+r.compression*.052f+sway*.53f+support*r.reach.lead+turn*r.kickOff*.356f)*motion;
     V p=r.p+r.up*std::min(r.clearance-.075f,r.eye+(r.bob+r.recoil)*motion)+r.right()*((sway-.016f*brace)*motion-.052f*r.lean);
     p-=r.up*(r.takeoff.lower+.617f*motion*r.absorption.head);
     if(r.step.active||r.step.tail>0){
@@ -133,7 +140,11 @@ inline Lens eyes(const Runner& r,float fov,float motion){
         bank+=(sit*(.076f+.055f*load)-drive*.041f)*motion*r.slideLead;
     }
     float vault=0;
-    if(!r.reach.high&&r.reachArm>.001f){
+    if(r.reach.crossing>0){
+        float t=r.reach.vaultTime();
+        vault=r.reach.crossingWeight()*ease(-.193f,.239f,t)*ease(.704f,.32f,t);
+        p+=r.reach.dir*(vault*.216f)+r.right()*(vault*r.reach.lead*.08f);
+    }else if(!r.reach.high&&r.reachArm>.001f){
         // The feet tuck over a rail well above the initial floor. The
         // eye travels with the weight on the supporting hand instead.
         float gap=dot(r.reach.hand-r.p,r.reach.dir);
@@ -186,6 +197,10 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     if(vault>0){
         float gap=dot(r.reach.hand-r.p,r.reach.dir);
         float glance=ease(.028f,.761f,r.reachArm)*ease(2.354f,.942f,gap)*ease(-.681f,.605f,gap);
+        if(r.reach.crossing>0){
+            float t=r.reach.vaultTime();
+            glance=ease(-.259f,.025f,t)*ease(.678f,.247f,t)*r.reach.crossingWeight();
+        }
         tilt-=(.108f*vault+.29f*glance)*ease(.894f,.149f,fabsf(r.pitch));
     }
     p+=r.right()*(turn*r.kickOff*.089f*motion);

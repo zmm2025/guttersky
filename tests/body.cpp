@@ -1506,6 +1506,89 @@ int slideGates(){
 // A late jump reaches a high counter with the takeoff still in
 // progress. A held jump on a lower lip puts a hand and foot on it
 // together. Check the path in between, including the trailing boot.
+int oneHandVaults(){
+    // Forward and diagonal approaches to a divider. Keep input active
+    // throughout, including the first possible rebound and a U-turn.
+    struct Route{float speed,dist,h,w,angle;};
+    Route routes[]={
+        {2.655f,1.614f,.810f,.166f,.193f},{3.68f,1.32f,1.129f,.435f,.427f},
+        {2.17f,1.247f,.670f,.272f,.217f},{4.2f,.905f,.85f,.18f,.292f},
+        {1.74f,.845f,.792f,.18f,.405f},{3.82f,1.559f,.943f,.086f,0}
+    };
+    int crosses=0,touches=0,bad=0,rebound=0;
+    float hip=0,finger=0,gap=1,knee=0,shoe=0,slip=0,tilt=0,reach=0,hand=0,back=1,drift=0;
+    auto angle=[](V a,V b){return acosf(std::clamp(dot(norm(a),norm(b)),-1.f,1.f))/rad;};
+    enum Exit{Forward,Halt,Return,Glance,Jump,Accelerate};
+    for(auto [speed,dist,h,w,yaw]:routes)for(float side:{1.f,-1.f})
+    for(Exit change:{Forward,Halt,Return,Glance,Jump,Accelerate})for(float phase:{.809f,3.85f}){
+        Solid scene[]={{{0,-1,0},{38,2,76}},{{0,h*.5f,w*.5f},{24,h,w}}};
+        Runner r;PoseTrack rig;Events ev;
+        r.forward=r.gait=r.torso={-side*sinf(yaw),0,-cosf(yaw)};
+        r.p=V{0,.0003f,w}-r.forward*(dist+79*speed*tick);
+        r.v=r.forward*speed;r.stride=phase;r.pitch=-.201f;
+        int landed=-1,plants=0;
+        for(int j=-79;j<185;j++){
+            Input in;in.advance=speed/11.9f;
+            in.jump=j==0;in.jumpDown=j>=0&&j<6;
+            if(change==Halt&&j>46)in.advance=0;
+            if(change==Return&&j>65)in.advance=-1.f;
+            if(change==Accelerate&&j>42)in.advance=1;
+            if(change==Glance&&j>21&&j<67)in.lookX=side*(pi/45.f);
+            if(change==Jump&&landed>=0&&j==landed+1)in.jump=in.jumpDown=true;
+            r.tick(scene,{},in,ev);rig.advance(r,scene,j*tick);
+            if(j<0)continue;
+            auto& path=r.reach;
+            if(!j){
+                crosses++;
+                if(path.crossing<=0){bad++;break;}
+            }
+            const auto& p=rig.now;
+            int lead=path.lead>0;
+            auto& a=p.arms[lead];
+            if(landed<0&&path.left<=0){
+                landed=j;touches++;
+                auto& l=p.legs[lead];
+                V ball=l.end-l.normal*Posture::sole+l.along*.148f;
+                V mark=path.stepOn+path.hand+path.dir*.148f;
+                if(!r.grounded||r.p.z>-.42f||!r.soles[lead].fixed)bad++;
+                slip=std::max(slip,len(ball-mark));
+            }
+            if(change==Jump&&landed>=0&&j==landed+2&&!r.grounded)rebound++;
+            if(path.left>0){
+                back=std::min(back,rig.last.pelvis.z-p.pelvis.z);
+                if(path.vaultTime()>.043f&&path.handTime()<.381f){
+                    plants++;
+                    V pad=r.palms[lead].at;
+                    V glove=a.end+a.along*.147f-a.normal*.033f;
+                    drift=std::max(drift,len(reject(glove-pad,Y)));
+                    if(!r.palms[lead].fixed)bad++;
+                }
+            }
+            gap=std::min({gap,legRoom(p),legRoom(rig.sample(.5f))});
+            hip=std::max(hip,len(p.pelvis-rig.last.pelvis));
+            tilt=std::max(tilt,angle(p.shoulders,rig.last.shoulders));
+            for(int i=0;i<2;i++){
+                if(!naturalArm(p,i))bad++;
+                auto& l=p.legs[i];auto& old=rig.last.legs[i];
+                auto& arm=p.arms[i];auto& before=rig.last.arms[i];
+                knee=std::max(knee,angle(l.joint-l.root,old.joint-old.root));
+                shoe=std::max(shoe,angle(l.along,old.along));
+                finger=std::max(finger,angle(arm.along,before.along));
+                hand=std::max(hand,len((arm.end-p.pelvis)-(before.end-rig.last.pelvis)));
+                V socket=p.chest+p.shoulders*(i?.193f:-.193f);
+                reach=std::max(reach,len(arm.root-socket));
+            }
+            if(landed>=0&&j-landed>=70)break;
+        }
+        if(landed<0||plants<17)bad++;
+    }
+    printf("Low crossings %d/%d, rebounds %d, faults %d, gap %.4f, hip %.3f, backward %.4f, ribs %.2f, fingers %.2f knee %.2f shoe %.2f, hand %.3f, reach %.3f, toe %.4f press %.3f\n",
+           touches,crosses,rebound,bad,gap,hip,back,tilt,finger,knee,shoe,hand,reach,slip,drift);
+    return bad||touches!=crosses||rebound*6!=crosses||gap<0||hip>.101f||
+        back<-.001f||tilt>12.f||finger>23.f||knee>23.f||shoe>25.f||hand>.142f||
+        reach>.132f||slip>.004f||drift>.059f;
+}
+
 int vaultEntries(){
     int vaulted=0,pushed=0,late=0,missed=0,invalid=0;
     float clearance=1,lift=0,turn=0,glove=0;
@@ -1807,7 +1890,7 @@ int movingLip(){
 }
 }
 int main(){
-    int failed=vaultEntries()+reverseCuts()+changesOfDirection()+runningJumps()+runCorners()+wallHands()+transfers()+splitCoping()+slideBanks()+slideInterruptions()+slideGates()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
+    int failed=oneHandVaults()+vaultEntries()+reverseCuts()+changesOfDirection()+runningJumps()+runCorners()+wallHands()+transfers()+splitCoping()+slideBanks()+slideInterruptions()+slideGates()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
     failed+=levelGait()+runningSteps()+runAcrossGaps()+stepInterruptions()+standingJumps()+runOffEdge()+jumpRecovery()+jumpClearance()+coveredJumps();
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})

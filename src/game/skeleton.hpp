@@ -40,7 +40,7 @@ struct Skeleton {
     // The bind glove is cupped. During a plant the knuckles come
     // down and the fingers extend back along the support plane.
     std::array<float,2> contact{};
-    void digits(int root,float side,float open,bool hold,float press){
+    void digits(int root,float side,float open,bool hold,float press,float extend){
         // The little finger closes first. The thumb opposes the fingers
         // into the palm, then wraps across the index on a tight grip.
         const Basis palm=pose[root+Hand].b;
@@ -83,10 +83,9 @@ struct Skeleton {
                 }else{
                     float splay=(1.48f-digit)*(.052f*(open-.52f)-(.093f-.041f*release)*relaxed);
                     if(!j){
-                        const float extend[4]={.513f,.508f,.492f,.495f};
-                        b=b.turn(palm.x,-splay).turn(palm.z,side*extend[digit]*press);
-                    }
-                    if(!j){
+                        const float flat[4]={.513f,.508f,.492f,.495f};
+                        float reach=flat[digit]*press+extend*(.964f+.016f*digit);
+                        b=b.turn(palm.x,-splay).turn(palm.z,side*reach);
                         float lift=(.361f+.022f*digit)*release;
                         b=b.turn(palm.z,side*lift*(1-press));
                     }
@@ -107,7 +106,7 @@ struct Skeleton {
         pose[root+Heel]={l.end-origin,shoe};
         place(root+Toe,root+Heel,shoe.turn(shoe.x,load));
     }
-    void sleeve(int root,const Posture::Limb& arm,V origin,Basis torso,float side,bool hold,float press){
+    void sleeve(int root,const Posture::Limb& arm,V origin,Basis torso,float side,bool hold,float press,float extend){
         V shoulder=arm.root-origin;
         V u=norm(arm.root-arm.joint,Y),v=norm(arm.joint-arm.end,Y);
         Basis elbow=upright(arm.bearing,u);
@@ -128,7 +127,7 @@ struct Skeleton {
         pose[root+Lower]={arm.joint-origin,fore.turn(v,arm.twist*.16f)};
         pose[root+Cuff]={arm.joint-origin,fore.turn(v,arm.twist*.867f)};
         pose[root+Hand]={arm.end-origin,palm.turn(palm.z,-side*.211f*press)};
-        digits(root,side,arm.open,hold,press);
+        digits(root,side,arm.open,hold,press,extend);
     }
     Skeleton(const Frames& bind,const Posture& p,const Runner& r,float time):rest(bind){
         V spine=norm(p.chest-p.pelvis,p.y);
@@ -217,14 +216,20 @@ struct Skeleton {
             auto& hand=r.palms[i];
             auto& arm=p.arms[i];
             bool holding=r.grip.active&&(r.grip.overhead||i==(r.grip.hand>0));
-            if(r.slidePalm()>.49f&&r.grounded&&i==(r.slideLead<0)){
+            float extend=0;
+            if(r.reach.crossing>0&&hand.surface==Support::Ledge&&i==(r.reach.lead>0)){
+                VaultStroke stroke(r);
+                float pitch=atan2f(-dot(arm.along,stroke.up),dot(arm.along,stroke.forward));
+                contact[i]=r.reach.contact()*ease(.69f,.986f,arm.open);
+                extend=stroke.knuckle(pitch)*contact[i];
+            }else if(r.slidePalm()>.49f&&r.grounded&&i==(r.slideLead<0)){
                 contact[i]=ease(.492f,.883f,r.slidePalm())*ease(.71f,.987f,dot(arm.normal,r.floorN));
             }else if(!holding&&hand.surface!=Support::None&&hand.weight>.001f){
                 float height=dot(arm.end-hand.at,hand.normal);
                 contact[i]=hand.weight*ease(.762f,.987f,dot(arm.normal,hand.normal))*
                            ease(.146f,.052f,fabsf(height))*ease(.69f,.99f,arm.open);
             }
-            sleeve(start(i),arm,p.pelvis,ribs,i?1.f:-1.f,holding,contact[i]);
+            sleeve(start(i),arm,p.pelvis,ribs,i?1.f:-1.f,holding,contact[i],extend);
         }
     }
 };

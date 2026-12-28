@@ -71,6 +71,59 @@ struct Reach {
     V stepOn{};
     Kind coping=Kind::Concrete;
     Tread topTread=Tread::Default;
+    // A low crossing can finish with a shoe already on the far side.
+    // The last fingers can still be on the cap at that instant. Keep
+    // this clock running while control passes back to the stride.
+    float crossing=0,runOut=0;
+    bool released=false;
+    static constexpr float catchTime=.554f;
+    float vaultTime()const{
+        return crossing>0?catchTime*(1.f-left/crossing)+runOut:0.f;
+    }
+    float handTime()const{
+        float t=vaultTime();
+        // The exit shoulder comes to the end of its reach sooner
+        // over a wide wall or with a long diagonal step off the lip.
+        float early=.131f*ease(.174f,.458f,depth)+.058f*ease(.921f,1.15f,rise)+
+                    .041f*ease(3.53f,4.97f,approach)+.031f*ease(.31f,.579f,fabsf(dot(edge,dir)));
+        // A short parapet is further below the shoulder at heel
+        // strike. The distance grows with an outside-hand turn.
+        early+=.114f*ease(.813f,.604f,rise)+.091f*ease(.053f,.29f,dot(edge,dir)*lead);
+        early=std::min(.218f,early);
+        return t+early*ease(.161f,.674f-early,t);
+    }
+    float contact()const{
+        if(released)return 0;
+        float t=handTime();
+        return ease(-.105f,.0f,t)*ease(.681f,.612f,t);
+    }
+    static constexpr float follow=.583f;
+    float crossingWeight()const{
+        return crossing>0&&!released?ease(0,.139f,duration-left)*ease(follow,.242f,runOut):0.f;
+    }
+    // The envelope matches speed at both ends and spends the middle
+    // of a short crossing slower. This avoids a velocity step when
+    // control goes back to the player on the far side.
+    float crossingFraction(float u)const{
+        float speed=dot(to-from,dir)/duration;
+        auto run=[](float x){float w=std::max(0.f,1.f-x/.366f);return x*w*w*w;};
+        return u+(approach/speed-1.f)*run(u)-(carry/speed-1.f)*run(1.f-u);
+    }
+    // Rise just enough to clear the cap. The spine and eyes follow a
+    // shallower arc independent of the collision volume.
+    V crossingPoint(float u,V up)const{
+        V at=lerp(from,to,crossingFraction(u));
+        float gap=dot(at-hand,out());
+        float toFace=gap-inset*dot(out(),-dir);
+        float lift=ease(.893f,.273f,toFace)*ease(-depth-.421f,-depth-.307f,toFace);
+        return at+up*((dot(hand-at,up)+.047f)*lift);
+    }
+    float passingEye()const{
+        float t=vaultTime();
+        float dip=ease(-.323f,-.102f,t)*ease(.163f,-.071f,t);
+        float high=ease(-.071f,.283f,t)*ease(.712f,.369f,t);
+        return lerp(eyeHeight-.095f*dip,rise+.948f,high);
+    }
     float lateJump()const{return ease(.068f,.27f,takeoffDrop);}
     float shortPull()const{return ease(1.918f,1.168f,rise);}
     float drive(int i)const{
@@ -439,7 +492,7 @@ struct Runner {
     }
     V gait{},torso{};
     float brush=0,sweep=0,sweepPast=0;
-    float kickOff=1.f,skid=0,landingSoon=0,wallSoon=0,impact=0;
+    float kickOff=1.f,skid=0,landingSoon=0,wallSoon=0,impact=0,gatherLow=0,gatherHand=0;
     float footPhase(float side)const{return fmodf(stride+(side>0?0.f:pi),tau)/tau;}
     // The first foot finds the wall before the arm can open and take load.
     static constexpr float wallCycle=.401f;
@@ -719,10 +772,113 @@ struct Runner {
         plant=.11f;recoilV=std::max(-1.25f,recoilV-.56f);
         ev.emit(type,1,0,groundKind,tread);
     }
+    // At a measured approach speed the lower foot threads between
+    // the planted hand and the leading knee. Only take this line if
+    // the far stride is supported. A drop needs the airborne exit.
+    bool stepThrough(V dir,const RayHit& face,const RayHit& top,Scene scene,Events& ev){
+        if(top.hit!=face.hit||top.hit->form!=Solid::Form::Box||carrier||face.hit->kind==Kind::Carrier||
+           face.t<.714f||dot(up,top.normal)<.997f||dot(up,floorN)<.986f)return false;
+        float rise=dot(top.point-p,up);
+        if(rise<.633f||rise>1.142f)return false;
+        V out=norm(reject(face.normal,up));
+        float direct=-dot(dir,out);
+        if(direct<.767f)return false;
+        float depth=2*dot(abs3(top.hit->b.local(out)),top.hit->r);
+        if(depth<.065f||depth>.49f)return false;
+        Reach path;
+        path.rise=rise;path.from=p;path.dir=dir;path.normal=up;
+        path.coping=top.hit->kind;path.topTread=footing(*top.hit);
+        path.edge=norm(cross(up,out));
+        float angle=dot(path.edge,dir);
+        // A straight approach can go either way. Thread the foot that
+        // is free to swing underneath instead of hopping on the loaded leg.
+        float phase=footPhase(1.f);
+        path.lead=fabsf(angle)>.226f?(angle<0?1.f:-1.f):(phase>.2f&&phase<.7f?1.f:-1.f);
+        path.depth=depth;
+        path.inset=std::min(.099f,.5f*depth)/direct;
+        path.hand=p+dir*(face.t+path.inset)+up*rise;
+        V pin=path.hand+path.edge*(path.lead*(.251f+.173f*fabsf(angle)));
+        auto grip=ray(pin+up*.175f,-up,.23f,scene);
+        if(grip.hit!=top.hit||fabsf(dot(grip.point-pin,up))>.013f)return false;
+        // Let the index finger hang over a narrow edge, but require
+        // enough purchase for the heel of the palm and the thumb.
+        for(float side:{-.059f,.059f}){
+            auto lip=ray(pin+path.edge*side+up*.069f,-up,.11f,Scene(top.hit,1));
+            if(!lip||dot(lip.normal,top.normal)<.983f)return false;
+        }
+        float beyond=(depth+.433f)/direct-path.inset;
+        V stop=path.hand+dir*beyond;
+        auto support=ray(stop+up*.047f,-up,rise+.312f,scene);
+        if(!support||dot(support.normal,up)<.99f||support.hit->stairs()||
+           support.hit->kind==Kind::Carrier||fabsf(dot(support.point-p,up))>.182f)return false;
+        path.to=support.point+up*.001f;
+        // At jogging pace catch the falling hip close to the body.
+        // Lengthen that step as the approach carries more momentum.
+        float reachAhead=lerp(.084f,.186f,ease(2.33f,4.67f,speed()));
+        V step=path.to+dir*reachAhead+path.edge*(.143f*path.lead);
+        auto sole=ray(step+up*.09f,-up,.163f,scene);
+        if(!sole||dot(sole.normal,up)<.987f||sole.hit->kind==Kind::Carrier||
+           fabsf(dot(sole.point-step,up))>.027f)return false;
+        path.stepOn=sole.point-path.hand;
+        if(!clear(path.to,up,height,radius,scene))return false;
+        path.approach=speed();
+        path.carry=std::clamp(path.approach,2.421f,4.872f);
+        float distance=dot(path.to-path.from,dir);
+        float travel=std::max(distance/path.carry,.654f);
+        path.duration=path.left=ceilf(travel/tickPeriod())*tickPeriod();
+        float load=std::clamp(.914f-.164f*(rise-.84f),.811f,.961f);
+        path.carry=std::min(path.carry,1.274f*distance/path.duration);
+        path.crossing=std::min(path.duration-.158f,path.duration*(load+beyond)/distance);
+        path.eyeHeight=eye;
+        for(int j=1;j<12;j++)
+            if(!clear(path.crossingPoint(j/12.f,up),up,crouched+.12f,radius,scene))return false;
+        reach=path;
+        palms={};
+        palms[reach.lead>0].place(grip,-out,Support::Ledge);
+        release();h=crouched+.12f;
+        ev.emit(Cue::Vault,.712f,0,reach.coping);
+        return true;
+    }
+    void crossLow(Scene scene,Events& ev,float dt){
+        V target=reach.crossingPoint(reach.phase(),up);
+        for(int k=0;k<3;k++)for(const auto& s:scene){
+            auto c=collide(target,up,h,radius,s);
+            if(c.depth>0)target+=c.n*(c.depth+.0005f);
+        }
+        float pace=reach.left>0?dot(target-p,reach.dir)/dt:reach.carry;
+        p=target;v=reach.dir*pace;
+        if(!reach.planted&&reach.vaultTime()>=0){
+            reach.planted=true;
+            ev.emit(Cue::Plant,.906f,reach.lead*.4f,reach.coping);
+        }
+        if(reach.left>0)return;
+        airTime=0;jumpAge=.155f;
+        auto support=ray(p+up*.063f,-up,.137f,scene);
+        if(!support||dot(support.normal,up)<.916f)return;
+        p=support.point+up*.0002f;floorN=support.normal;
+        grounded=true;groundKind=support.hit->kind;tread=footing(*support.hit);
+        onFlight(*support.hit);
+        if(clear(p,up,height,radius,scene))h=height;
+        // The other leg is already well into its forward swing.
+        // A slow exit therefore needs less than a full running step.
+        float through=.109f*ease(4.91f,2.53f,reach.approach);
+        stride=(reach.lead>0?0.f:pi)+tau*through;
+        auto step=ray(reach.hand+reach.stepOn+up*.051f,-up,.111f,scene);
+        if(step&&dot(step.normal,up)>.93f){
+            auto& foot=soles[reach.lead>0];
+            foot.place(step,reach.dir,Support::Floor);
+            foot.weight=1;
+        }
+        impact=.22f;strike=.17f;recoilV=-.78f;
+        ev.emit(Cue::Land,.359f,reach.lead*.241f,groundKind,tread);
+    }
     bool startReach(V dir,Scene scene,bool request,Events &ev,bool rising=false){
         if(plant>.07f||boost>0||wall||reach.left>0||dot(dir,forward)<.4f)return false;
         if(!request&&speed()<4.25f)return false;
         float scan=std::clamp(speed()*(request?.25f:.132f)+.22f,.84f,request?3.65f:1.9f);
+        bool approach=request&&grounded&&speed()>1.54f&&speed()<4.89f&&!scramble.active;
+        float proximity=scan;
+        if(approach)scan=std::max(scan,std::clamp(.927f+speed()*.271f,1.359f,1.806f));
         RayHit face=ray(p+up*.46f,dir,scan,scene);
         if(!face)face=ray(p+up*1.2f,dir,scan,scene);
         // An open balustrade has no surface at shin height. Catch its
@@ -738,7 +894,7 @@ struct Runner {
         if(face.hit->kind==Kind::Gate)return false;
         float maxRise=(request?2.45f:1.31f);
         bool bar=face.hit->kind==Kind::Rail;
-        V nose=p+dir*(face.t+(bar?.046f:.12f));
+        V nose=p+dir*(face.t+(bar||approach?.046f:.12f));
         // On a bank the gravity line through the shin can miss a narrow
         // coping or pass far behind it. Follow the plane of the wall up
         // from the actual point of contact to find the lip.
@@ -752,6 +908,8 @@ struct Runner {
         if(!top||dot(top.normal,up)<.77f)return false;
         float rise=dot(top.point-p,up);
         if(rise<.298f||rise>maxRise)return false;
+        if(approach&&stepThrough(dir,face,top,scene,ev))return true;
+        if(face.t>proximity)return false;
         // Meet a low edge as it comes to shoulder height. At speed the
         // legs can otherwise pass the lip before the hands even engage.
         if(scramble.active&&dot(v,climb)>scramble.stroke*6.28f&&rise>1.778f)return false;
@@ -984,6 +1142,7 @@ struct Runner {
     void doReach(Scene scene,float dt,Events& ev,Input input){
         reach.left=std::max(0.f,reach.left-dt);
         if(reach.left<.001f*dt)reach.left=0;
+        if(reach.crossing>0){crossLow(scene,ev,dt);return;}
         float t=reach.phase();
         V delta=reach.to-reach.from;
         float y=dot(delta,up);
@@ -1367,6 +1526,8 @@ struct Runner {
         float effort=len(wish);
         V dir=norm(wish,forward);
         if(reach.left>0){doReach(scene,dt,ev,input);return;}
+        if(reach.crossing>0&&reach.runOut>=Reach::follow)reach.crossing=0;
+        if(reach.crossing>0)reach.runOut=std::min(Reach::follow,reach.runOut+dt);
         decay(seat.lock);
         float wind=0;
         V eddy{};
@@ -1861,7 +2022,8 @@ struct Runner {
                 arc=dot(reach.hand-reach.from,up)+reach.hips(t)+neck-reach.eyeHeight;
             }
             float step=dot(p-reach.from,up);
-            eye=std::clamp(reach.eyeHeight+arc-step,reach.high?.201f:.837f,1.68f);
+            eye=reach.crossing>0?reach.passingEye()-step:
+                std::clamp(reach.eyeHeight+arc-step,reach.high?.201f:.837f,1.68f);
         }else eye=damp(eye,desired,downRate(),dt);
         // The foot stops first. The load reaches the hip as the knee
         // yields, then decays through the supporting step.
@@ -1946,6 +2108,7 @@ struct Runner {
         float lastStep=footPhase(1.f);
         bool onStep=step.active;
         tickMotion(scene,fields,in,dt,ev);
+        if(reach.crossing>0&&reach.left<=0&&(!grounded||grip.active||roll>0||slide||step.active))reach.released=true;
         if(!step.active){
             if(onStep)step.tail=RunningStep::recover;
             if(dot(step.axis,up)<.9999f)step.tail=0;

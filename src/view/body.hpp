@@ -117,6 +117,15 @@ public:
         std::array<Motion,Skeleton::count> motions;
         for(int i=0;i<Skeleton::count;i++)motions[i]=Motion::between(rest[i],rig.pose[i]);
         bool planting=std::max(rig.contact[0],rig.contact[1])>0;
+        // The fabric on the insides of the thighs compresses before
+        // the bones reach their limits. Resolve it on the mid-surface
+        // of the two moving femurs, away from the shared crotch seam.
+        float fold=r.reach.crossingWeight();
+        V socket[2],femur[2];
+        if(fold>0)for(int j=0;j<2;j++){
+            socket[j]=body.legs[j].root-body.pelvis;
+            femur[j]=norm(body.legs[j].joint-body.legs[j].root);
+        }
         for(size_t i=0;i<points.size();i++){
             auto& p=points[i];
             Motion m=motions[p.bone[0]];
@@ -145,6 +154,22 @@ public:
                 float w=ease(.31f,.061f,match);
                 pos=lerp(pos,blend,w);
                 n=norm(lerp(n,normal,w),n);
+            }
+            if(fold>0&&p.p.y<-.064f&&p.p.y>-.42f&&fabsf(p.p.x)<.166f){
+                int side=p.p.x>0;
+                auto away=[&](int j){
+                    V d=pos-socket[j];
+                    return d-femur[j]*std::clamp(dot(d,femur[j]),.013f,Posture::thigh);
+                };
+                V a=away(side),b=away(1-side);
+                float gap=len(b)-len(a);
+                if(gap<.036f){
+                    float form=ease(-.064f,-.112f,p.p.y)*ease(-.42f,-.339f,p.p.y);
+                    V gradient=norm(b)-norm(a);
+                    float need=.007f-gap;
+                    float give=.5f*(need+sqrtf(need*need+.000079f));
+                    pos+=limit(gradient*(form*fold*give/std::max(.62f,len2(gradient))),.036f);
+                }
             }
             // Compress the padding below the thumb as the runner leans
             // on it. Use the actual contact plane, including moving lips.

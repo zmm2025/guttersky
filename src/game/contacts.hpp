@@ -321,8 +321,28 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
         rate*=std::max({.538f*free*space,pivot,ease(.046f,3.43f,pace),exit});
     }
     torso=rotate(forward,up,old+std::clamp(yaw,-rate*dt,rate*dt));
-    // Let a runner gather both arms while still a step away. A tall
-    // wall needs a higher catch than a rail or a door frame.
+    // At a walk the arm can still be behind the hip when jump is
+    // pressed. Shorten the backswing in sight of a low barrier. It
+    // must not count as a catch or steer the player into the obstacle.
+    float gather=0,leading=0;
+    if(grounded&&pace>.791f&&pace<5.89f&&brakeLoad<.37f&&!wall&&!slide&&!step.active&&
+       !grip.active&&!scramble.active&&reach.left<=0&&dot(direction,forward)>.879f){
+        float look=1.82f+.307f*pace;
+        auto rail=ray(p+up*.612f,direction,look,scene);
+        if(rail&&rail.hit->form==Solid::Form::Box&&rail.hit->kind!=Kind::Gate&&
+           dot(rail.normal,direction)<-.786f&&fabsf(dot(rail.normal,up))<.063f){
+            V edge=norm(reject(rail.normal,up));
+            float width=2*dot(abs3(rail.hit->b.local(edge)),rail.hit->r);
+            float top=dot(rail.hit->c-p,up)+dot(abs3(rail.hit->b.local(up)),rail.hit->r);
+            if(top<1.16f&&top>.611f&&width<.497f){
+                gather=ease(look,1.347f+.128f*pace,rail.t)*ease(5.89f,4.34f,pace)*ease(.791f,1.55f,pace);
+                leading=std::clamp(-dot(cross(up,edge),direction)*8.f,-1.f,1.f);
+            }
+        }
+    }
+    gatherLow=damp(gatherLow,gather,gather>gatherLow?18.f:8.2f,dt);
+    gatherHand=damp(gatherHand,leading,22.f,dt);
+    // A tall wall needs a higher catch than a rail or a door frame.
     float reachFor=0;
     if(pushing&&pace>3.26f&&!wall&&!slide&&!grip.active&&!scramble.active&&reach.left<=0&&
        dot(direction,forward)>.79f){
