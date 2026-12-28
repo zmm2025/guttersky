@@ -1533,6 +1533,12 @@ int slideRedirects(){
     Scene scene(&ground,1);
     int cases=0,fail=0;
     float camera=0,limb=0,shake=0,clearance=1,fold=0,top=0,room=1;
+    float gap=0,swing=0;
+    auto bottom=[](const auto& shoe){
+        float edge=.053f*fabsf(cross(shoe.along,shoe.normal).y);
+        float pitch=shoe.along.y;
+        return shoe.end.y-Posture::sole*shoe.normal.y-edge+std::min(-.068f*pitch,.184f*pitch);
+    };
     auto angle=[](V a,V b){return acosf(std::clamp(dot(norm(a),norm(b)),-1.f,1.f))/rad;};
     for(float pace:{6.43f,8.22f,11.9f})for(int phase=0;phase<4;phase++)
     for(int at:{3,11,23,44})for(int turn:{0,1,-1,2}){
@@ -1568,6 +1574,14 @@ int slideRedirects(){
                 }
                 if(launch>0&&r.grounded)touches++;
                 if(touches>25)break;
+                // One shoe must still carry the hips throughout the
+                // transfer, including halfway between physics frames.
+                if((j-start)*tick<Runner::StandingJump::transfer){
+                    gap=std::max({gap,std::min(bottom(p.legs[0]),bottom(p.legs[1])),
+                                      std::min(bottom(mid.legs[0]),bottom(mid.legs[1]))});
+                    int free=r.slideLead<0;
+                    swing=std::max(swing,len(p.legs[free].end-track.last.legs[free].end)/tick);
+                }
                 camera=std::max(camera,len(change));
                 shake=std::max(shake,len(change-velocity));
                 top=std::max(top,p.pelvis.y);
@@ -1582,12 +1596,12 @@ int slideRedirects(){
             }
             velocity=change;
         }
-        if(start<0||launch-start<48||launch-start>69||!touches)fail++;
+        if(start<0||fabsf((launch-start)*tick-Runner::StandingJump::fromHip)>tick||!touches)fail++;
         cases++;
     }
-    printf("Slide redirection %d, eye %.3f shake %.3f above collar %.3f arms %.1f fold %.1f hip %.3f gap %.3f, %d invalid\n",
-           cases,camera,shake,room,limb,fold,top,clearance,fail);
-    return fail||camera>.063f||shake>.039f||room<.055f||limb>14.f||fold>134.f||top>1.63f||clearance<0;
+    printf("Slide redirection %d, eye %.3f shake %.3f above collar %.3f arms %.1f fold %.1f hip %.3f gap %.3f shoe %.3f swing %.2f, %d invalid\n",
+           cases,camera,shake,room,limb,fold,top,clearance,gap,swing,fail);
+    return fail||gap>.012f||swing>6.2f||camera>.063f||shake>.039f||room<.055f||limb>14.f||fold>134.f||top>1.63f||clearance<0;
 }
 
 int slideStops(){

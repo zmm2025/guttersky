@@ -2393,19 +2393,23 @@ struct PoseTrack {
                 else arm[i].sample(p.arms[i],top,p.chest,tau,w,false,arc);
                 auto& foot=p.legs[i];
                 V home=foot.end,toe=foot.along,normal=foot.normal;
+                V targetKnee=foot.joint-foot.root;
                 leg[i].sample(foot,at,p.pelvis,tau,w,true);
                 if(plant!=0){
                     // Step out of the split stance one foot at a time.
-                    // Start at the actual shoe positions on the ground.
+                    // Land the loose foot before releasing the loaded heel.
                     bool front=i==(plant>0);
                     V before=hip.from+leg[i].socket.from+leg[i].end.from;
                     float u=elapsed/span;
-                    float phase=front?ease(.346f,.998f,u):ease(.0f,.593f,u);
-                    float high=.086f*ease(.027f,.272f,len(home-before));
+                    float phase=front?ease(.584f,.997f,u):ease(.0f,.553f,u);
+                    float high=front?.055f:.079f;
+                    high*=ease(.027f,.272f,len(home-before));
+                    high*=ease(.273f,.107f,dot(before-home,p.y));
                     foot.end=lerp(before,home,phase)+p.y*(high*sinf(pi*phase));
                     foot.aim(lerp(leg[i].along,toe,phase),lerp(leg[i].normal,normal,phase));
                     V forward=p.f+p.x*(i?.171f:-.171f);
-                    V pole=lerp(leg[i].joint.from,forward,ease(.019f,.534f,u));
+                    V pole=lerp(leg[i].joint.from,forward,ease(.024f,front?.63f:.496f,u));
+                    pole=lerp(pole,targetKnee,ease(.682f,.989f,u));
                     foot.bend(pole,Posture::thigh,Posture::shin);
                 }
             }
@@ -2683,6 +2687,17 @@ struct PoseTrack {
             hip.from+=travel;
             int i=r.slideLead>0;
             Limb support=p.legs[i];
+            // Aim straight at the landing mark while the normal
+            // standing pose still contains part of the slide. A
+            // moving ankle target here can pop the loose knee up.
+            if(plant!=0&&r.verticalJump.phase==Runner::StandingJump::Loading&&p.vertical.weight<1){
+                for(int j=0;j<2;j++){
+                    float side=j?1.f:-1.f;
+                    auto& foot=p.legs[j];
+                    foot.end=r.p+Runner::stanceOffset(p.f,p.x,side)+p.y*Posture::sole;
+                    foot.aim(p.f+p.x*(.114f*side),p.y);
+                }
+            }
             blend(p,release-remaining,release);
             if(r.catchFront()&&r.takeoff.sole.fixed&&r.kickOff==r.slideLead){
                 auto& l=p.legs[i];

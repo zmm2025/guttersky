@@ -355,7 +355,9 @@ struct Runner {
         enum Phase { Idle, Loading, Flight, Settling, Leaving };
         Phase phase=Idle;
         static constexpr float load=.825f,air=.625f,gravity=9.81f;
-        static constexpr float fromHip=.547f,transfer=.262f;
+        // Gather the loose foot, change support and square the
+        // leading foot before extending both legs into the jump.
+        static constexpr float transfer=.377f,fromHip=transfer+.287f;
         float time=0,weight=0;
         bool airborne=false;
         float prior=0,overlap=0;
