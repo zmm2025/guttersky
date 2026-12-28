@@ -1,5 +1,5 @@
 #pragma once
-#include "locomotion.hpp"
+#include "airborne.hpp"
 
 namespace gs {
 
@@ -124,6 +124,7 @@ struct Posture {
         headTurn=std::clamp(target,-1.207f,1.207f);
     }
     Runner::Flight flight{};
+    JumpMotion bound{};
     static constexpr float thigh=.459f,shin=.452f,humerus=.326f,forearm=.309f;
     static constexpr float sole=.094f,palm=.040f;
 
@@ -485,7 +486,13 @@ struct Posture {
         }
         if(r.takeoff.lower>0){
             pelvis-=y*r.takeoff.lower;
+            if(r.takeoff.other.fixed){
+                float u=r.takeoff.age/r.takeoff.lift;
+                float rock=ease(0,.46f,u)*ease(1.f,.46f,u);
+                pelvis-=f*(.119f*rock*sat(r.takeoff.lift/.21f));
+            }
             float step=r.takeoff.contact()*(r.takeoff.pressSpeed>0?ease(.0f,.046f,r.takeoff.age):1.f);
+            if(r.leap.active)step*=ease(.0f,.057f,r.takeoff.age);
             spine+=f*(.186f*step)-x*(r.kickOff*.064f*step);
         }
         float launch=r.kickOff*air*(1.f-r.swing)*ease(.834f,.075f,flight.age);
@@ -627,6 +634,34 @@ struct Posture {
                    +.275f*fold+.253f*catchStep+.357f*r.landing+.14f*r.brakeLoad,
                    lerp(-.047f*load*effort,.049f*cosf(r.stride-1.257f),running)+.059f*launch+.53f*bank,
                    .093f*effort+.209f*fold+.15f*r.landing}*free;
+        if(bound.weight>0){
+            auto body=bound.body();
+            float side=r.kickOff,w=bound.weight;
+            V onLine=norm(y+f*tanf(body.tilt.y)+x*(bank+side*tanf(body.tilt.x)));
+            V belt=rotate(x,y,side*body.turn.y)+y*(side*tanf(body.turn.x));
+            V rib=rotate(x,y,side*body.tilt.z+.184f*r.twist)+y*(side*tanf(body.turn.z));
+            V look=body.gaze;look.y=side*look.y+.531f*bank;
+            if(bound.hang>0){
+                // The belt moves back as the knees tuck. The pelvis
+                // and the centre of mass have different trajectories.
+                float wrap=sinf(bound.aloft*3.86f+.257f);
+                float depth=.026f+.023f*wrap;
+                pelvis-=(f*depth+y*(.024f+.013f*wrap))*bound.hang*w;
+            }
+            V vertical=norm(lerp(spine,onLine,w),y);
+            chest=pelvis+vertical*(.488f+breath);
+            shoulders=norm(lerp(shoulders,norm(rib,x),w),x);
+            waist=norm(lerp(waist,norm(belt,x),w),x);
+            carriage=lerp(carriage,look,w);
+        }
+        if(r.absorption.depth>0){
+            float load=r.absorption.depth*free;
+            V axis=norm(chest-pelvis,y);
+            float length=len(chest-pelvis);
+            pelvis-=(y+f*.516f)*load;
+            chest=pelvis+norm(axis+f*(load*1.355f),axis)*length;
+            carriage.x+=load*.617f;
+        }
         if(r.skid>.001f){
             // Turn the loaded shoulder toward the floor. This both
             // shortens its reach and lets the chest open to the side.
@@ -796,7 +831,14 @@ struct Posture {
         float side=i?1.f:-1.f,t=r.footPhase(side);
         l.root=pelvis+waist*(side*.095f);
         l.root+=y*r.takeoff.lower;
-        step(r,scene,path,i,side,std::max(run,r.stepping),duck);
+        // With a planted landing leg, start its next ground cycle at
+        // impact. Only the other leg keeps finishing the airborne arc.
+        bool landed=r.leap.active&&r.grounded;
+        bool contact=landed&&(side!=r.kickOff||r.speed()<.134f);
+        float stride=std::max(run,r.stepping);
+        if(landed)stride=std::max(stride,ease(.123f,1.6f,r.speed()));
+        if(contact)air=0;
+        step(r,scene,path,i,side,stride,duck);
         l.root-=y*r.takeoff.lower;
         // Keep the ankle target through residual slide, air and vault
         // motion. Only the unloaded leg should follow those poses.
@@ -846,17 +888,46 @@ struct Posture {
                 l.toward(shoe,rotate(f,x,ankle),rotate(y,x,ankle),support*ease(.075f,.962f,jump.approach));
             }
         }
-        if(r.takeoff.sole.fixed&&side==r.kickOff){
+        if(bound.weight>0&&!contact){
+            bool pushing=side==r.kickOff;
+            V angle=bound.leg(pushing);
+            V origin=r.p-y*r.takeoff.lower;
+            V top=rotate(-y,x,angle.x);
+            V calf=rotate(-y,x,angle.x-angle.y);
+            V foot=l.root+top*thigh+calf*shin+x*(side*.019f);
+            float press=bound.arrive*(pushing?1.f-bound.carry:1.f);
+            if(press>0){
+                // Sweep the shoe back before contact. Its speed relative
+                // to the ground should approach zero at the actual plant.
+                float eta=std::max(0.f,bound.remaining);
+                float k=sat((eta-.5f*tick)/.064f);
+                float reach=.139f*smooth(k)+.064f*r.speed()*k*sq(1.f-k);
+                V mark=path.position(r,0,side)+path.travel*reach;
+                V stay=origin+x*(side*.121f)+f*(side*.054f);
+                float moving=ease(.57f,1.44f,r.speed());
+                V target=lerp(stay,mark,moving)+y*(sole+std::min(.109f,eta)*.417f);
+                // Soft extension keeps the leg off the straight-knee
+                // singularity while the shin swings ahead of the hip.
+                V d=target-l.root;
+                float over=len(d)-.888f;
+                target-=norm(d,-y)*(.5f*(over+sqrtf(sq(over)+.000041f)));
+                foot=lerp(foot,target,press);
+                angle.z*=1.f-press;
+            }
+            l.toward(foot,rotate(f,x,angle.z),rotate(y,x,angle.z),bound.weight);
+        }
+        if(r.takeoff.sole.fixed&&r.takeoff.carries(i,r.kickOff)){
             const auto& jump=r.takeoff;
-            const auto& pad=jump.sole;
-            float release=jump.extend();
+            const auto& pad=side==r.kickOff?jump.sole:jump.other;
+            float release=jump.other.fixed?sat(jump.lift/.21f)*ease(.55f*jump.lift,jump.lift,jump.age):
+                                            jump.extend();
             V axis=norm(cross(pad.along,pad.normal),x);
             V pivot=pad.at+pad.along*.148f;
             float trail=dot(l.root-pivot,pad.along);
             float roll=lerp(jump.roll,std::max(jump.roll,.957f),release);
             // A late jump can begin halfway through heel lift.
             // Spread the extra roll over the hip's remaining travel.
-            roll=std::max(roll,1.026f*ease(.063f,.568f,trail));
+            roll=std::max(roll,1.143f*ease(.063f,.568f,trail));
             V along=rotate(pad.along,axis,-roll);
             V soleN=rotate(pad.normal,axis,-roll);
             float leave=std::max(0.f,jump.age-jump.lift);
@@ -1136,6 +1207,32 @@ struct Posture {
             l.toward(reach,fingers,n,air);
             l.open=lerp(l.open,.734f+.141f*fall+.106f*gather,air);
             pole=lerp(pole,-f*.78f-y*.744f+x*side*.374f,air);
+        }
+        if(bound.weight>0){
+            float w=bound.weight;
+            V high=norm(chest-pelvis,y);
+            V facing=norm(cross(high,shoulders),f);
+            auto reach=bound.arm(facing,high,side,side==r.kickOff);
+            V socket=chest+reach.socket(facing,high,side);
+            V arm=reach.upper*humerus;
+            l.root=lerp(l.root,socket,w);
+            l.toward(socket+arm+reach.lower*forearm,reach.fingers,reach.back,w);
+            l.open=lerp(l.open,reach.open,w);
+            upper=lerp(upper,arm,w);
+            freeRun=lerp(freeRun,1.f,w);
+        }
+        // Open the elbow before the rising thigh passes the fingers.
+        // The free wrist follows the upper arm around the knee instead
+        // of relying on a separation impulse inside the backswing.
+        if(r.leap.active&&bound.run>0&&r.takeoff.sole.fixed){
+            V outside=x*side;
+            float lane=side==r.kickOff?.253f:.378f;
+            float wide=ease(.0f,.056f,r.takeoff.age)*ease(.149f,.003f,bound.time);
+            float pass=ease(.586f,.291f,fabsf(dot(l.end-pelvis,f)));
+            float margin=std::max(0.f,lane-dot(l.end-pelvis,outside));
+            float pivot=margin*bound.run*wide*pass;
+            l.end+=outside*pivot;
+            upper=norm(upper+outside*(pivot*.462f))*humerus;
         }
         if(crouch>.001f){
             float bank=r.skid>.001f?r.slideLead:1.f;
@@ -1797,6 +1894,7 @@ struct Posture {
         }
         x=norm(cross(f,y),r.right());
         flight=r.followThrough();
+        bound=JumpMotion(r,flight);
         float run=r.runTime,air=flight.weight;
         const Transfer a(r);
         float duck=r.compression*(1.f-a.grip)*(1.f-r.swing);
@@ -1852,8 +1950,10 @@ struct PoseTrack {
         Follow hip,spine,belt,ribs,neck;
         struct Chain {Follow upper,lower,along,normal;};
         std::array<Chain,2> arms{},legs{};
+        V entry{},tangent{},velocity[2]{};
         void rebase(Basis b){
             for(auto* p:{&hip,&spine,&belt,&ribs})p->velocity=b*p->velocity;
+            for(V* v:{&entry,&tangent,&velocity[0],&velocity[1]})*v=b*(*v);
             for(auto* limbs:{&arms,&legs})for(auto& c:*limbs)
                 for(auto* p:{&c.upper,&c.lower,&c.along,&c.normal})p->velocity=b*p->velocity;
         }
@@ -1906,12 +2006,23 @@ struct PoseTrack {
             for(int i=0;i<2;i++){
                 float side=i?1.f:-1.f;
                 float foot=std::max(task,r.soles[i].fixed?1.f:0.f);
-                if(i==(r.kickOff>0))foot=std::max(foot,push);
+                float lift=r.takeoff.age-r.takeoff.lift;
+                bool springOff=r.leap.active&&!r.takeoff.other.fixed&&side==r.kickOff&&r.takeoff.sole.fixed;
+                if(r.takeoff.carries(i,r.kickOff)){
+                    // After toe-off keep the angular velocity acquired
+                    // during extension as the foot starts to fold back.
+                    float lock=springOff?ease(.006f,0,lift):1.f;
+                    foot=std::max(foot,push*lock);
+                }
+                if(r.plantedPair())foot=1;
                 if(r.step.active){
                     const auto& s=r.step;
                     float until=side==s.side?-s.approach-s.distance:s.touch()-s.distance;
                     if(s.gather.fixed&&side==s.side&&s.distance>s.release)until=s.second()-s.distance;
                     if(until>0)foot=std::max(foot,ease(.298f,.012f,until));
+                }else if(!r.grounded&&r.leap.active){
+                    float settle=side==r.kickOff?1-p.bound.carry:1.f;
+                    foot=std::max(foot,settle*ease(.113f,.004f,p.bound.remaining));
                 }else if(r.grounded){
                     // Match the heel velocity to the pavement in the
                     // last part of swing, before Footfall locks it.
@@ -1923,11 +2034,12 @@ struct PoseTrack {
                 // Preserve the unloaded leg's incoming angular velocity
                 // as the takeoff changes the stride clock.
                 float response=spring+.039f;
+                if(springOff)response=lerp(.395f,response,ease(.006f,.056f,lift));
                 if(r.takeoff.sole.fixed&&i!=(r.kickOff>0))
                     response*=lerp(.534f,1.f,ease(.0f,.074f,r.takeoff.age));
                 swing(legs[i],p.legs[i],old.legs[i],hipShift,foot,true,response);
                 const auto& pushOff=r.takeoff;
-                if(pushOff.sole.fixed&&i==(r.kickOff>0)&&pushOff.land>.029f&&
+                if(pushOff.sole.fixed&&i==(r.kickOff>0)&&(pushOff.land>.029f||r.leap.active)&&
                    pushOff.age<pushOff.land&&task==0){
                     // The incoming foot still has part of a step to
                     // finish. Arrive at the support at the end of that
@@ -1947,10 +2059,23 @@ struct PoseTrack {
                     // loaded shoe a tick earlier snaps a folded ankle flat.
                     l.aim(toe,lerp(up,mark.normal,w));
                     V land=mark.at+mark.normal*Posture::sole;
-                    V step=prev.end+reject(travel,r.up)*(1.f-plant);
-                    V delta=land-step;
-                    V sweepDown=reject(delta,r.up)*std::min(1.f,w*(1.f+.721f*plant));
-                    l.end=lerp(l.end,step+sweepDown+r.up*(w*dot(delta,r.up)),swing);
+                    // Intercept the takeoff mark from the actual swing
+                    // velocity. The foot can be anywhere between heel lift
+                    // and the last fraction of the downswing.
+                    if(r.leap.active){
+                        if(pushOff.age<=tick+.0001f){
+                            entry=prev.end-land;
+                            tangent=limit(velocity[i],.207f)*(pushOff.land/tick);
+                        }
+                        float u=sat(plant);
+                        V release=r.up*(.92f*pushOff.land);
+                        l.end=land+entry*(1.f-smooth(u))+(tangent*(1.f-u)+release*u)*(u*(1.f-u));
+                    }else{
+                        V step=prev.end+reject(travel,r.up)*(1.f-plant);
+                        V delta=land-step;
+                        V sweepDown=reject(delta,r.up)*std::min(1.f,w*(1.f+.721f*plant));
+                        l.end=lerp(l.end,step+sweepDown+r.up*(w*dot(delta,r.up)),swing);
+                    }
                     l.bend(l.joint-l.root,Posture::thigh,Posture::shin);
                 }
                 float hand=std::max(task,r.palms[i].fixed?1.f:0.f);
@@ -1963,6 +2088,7 @@ struct PoseTrack {
     } motion;
     Posture last{},now{};
     V previousFoot{};
+    float previousLift=0;
     bool live=false;
     void rebase(Frame3 m){
         if(!live)return;
@@ -2344,7 +2470,7 @@ struct PoseTrack {
     void separate(const Runner& r){
         auto load=[&](int i){
             float w=r.soles[i].fixed?r.soles[i].weight:0.f;
-            if(i==(r.kickOff>0))w=std::max(w,r.takeoffLoad());
+            if(r.takeoff.carries(i,r.kickOff))w=std::max(w,r.takeoffLoad());
             if(r.reach.high&&r.reach.left>0){
                 w=std::max(w,r.reach.drive(i));
                 if(i==(r.reach.lead>0))w=std::max(w,ease(.71f,.84f,r.reach.phase()));
@@ -2388,7 +2514,13 @@ struct PoseTrack {
             motion={};
             live=true;
         }else{
-            motion.follow(now,last,r,r.p-previousFoot);
+            // Work in the frame of the loaded foot. The collision volume
+            // rises on the input tick, before the leg finishes extending.
+            // Passing that rise into the spring applies the impulse twice.
+            V travel=r.p-previousFoot;
+            if(r.takeoff.sole.fixed&&r.takeoff.pressSpeed<=0)
+                travel+=r.up*(previousLift-r.takeoff.lower);
+            motion.follow(now,last,r,travel);
             // The sternum follows the feet through a fast impact. Keep
             // the hands free to reach their actual points of support.
             if(r.strike>0&&r.roll<=0){
@@ -2424,7 +2556,8 @@ struct PoseTrack {
                 auto& foot=r.soles[i];
                 settle(now.arms[i],last.arms[i],false,grip);
                 float load=foot.fixed?foot.weight:0.f;
-                if(i==(r.kickOff>0))load=std::max(load,r.takeoffLoad());
+                if(r.takeoff.carries(i,r.kickOff))load=std::max(load,r.takeoffLoad());
+                if(r.plantedPair())load=1;
                 if(r.reach.high&&r.reach.left>0&&i==(r.reach.lead>0)){
                     float plant=r.reach.plantTime(),t=r.reach.phase();
                     load=std::max(load,ease(plant-.144f,plant,t));
@@ -2469,7 +2602,8 @@ struct PoseTrack {
         for(int i=0;i<2;i++){
             auto& l=now.legs[i];
             float support=r.soles[i].weight;
-            if(i==(r.kickOff>0))support=std::max(support,r.takeoffLoad());
+            if(r.takeoff.carries(i,r.kickOff))support=std::max(support,r.takeoffLoad());
+            if(r.plantedPair())support=1;
             if(r.spring>0&&i!=(r.reach.lead>0))support=std::max(support,ease(.21f,.285f,r.spring));
             if(r.reach.high&&r.reach.left>0){
                 support=std::max(support,r.reach.drive(i));
@@ -2497,7 +2631,7 @@ struct PoseTrack {
             bool leaving=r.takeoff.sole.fixed&&r.takeoff.age<r.takeoff.lift+.087f;
             if((r.grounded||leaving)&&!r.slide&&r.skid<=0&&!r.wall&&!r.seat.active&&
                !r.scramble.active&&!r.grip.active&&r.reach.left<=0&&r.roll<=0&&
-               (!r.soles[i].fixed||support<.983f)&&(!leaving||i!=(r.kickOff>0)||r.takeoffLoad()<.997f)){
+               (!r.soles[i].fixed||support<.983f)&&(!leaving||!r.takeoff.carries(i,r.kickOff)||r.takeoffLoad()<.997f)){
                 V sole=l.end-l.normal*Posture::sole;
                 if(dot(sole-r.p,r.grounded?r.floorN:r.up)<.224f){
                     auto base=Footfall::ground(scene,sole,r.up);
@@ -2885,6 +3019,8 @@ struct PoseTrack {
         if(!fresh)now.glance(r.forward,&last);
         if(fresh)last=now;
         previousFoot=r.p;
+        previousLift=r.takeoff.lower;
+        for(int i=0;i<2;i++)motion.velocity[i]=now.legs[i].end-last.legs[i].end;
     }
     Posture sample(float t)const{
         Posture out=now;

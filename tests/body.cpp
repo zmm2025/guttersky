@@ -344,7 +344,129 @@ int runningJumps(){
     return invalid||!plants[0]||!plants[1]||slip>.005f||shoe>19.f||hinge>19.f||wrist>29.f||eye>10.5f;
 }
 
-// The inside forearm must pass around the waist during a hard turn.
+// Trigger ordinary jumps from different parts of the stride. A level
+// floor, a long drop and a low gravity field have different flight times.
+int jumpRecovery(){
+    int invalid=0,samples=0;
+    float guard=1,peak=0,toe=0,drive=1,gather=0,sink=0,tip=0,trunk=0,step=0;
+    auto angle=[](V a,V b){return acosf(std::clamp(dot(norm(a),norm(b)),-1.f,1.f))/rad;};
+    auto ball=[](const auto& l){return l.end-l.normal*Posture::sole+l.along*.148f;};
+    enum Trial { Stationary, Stride, ReverseAir, Light, Drop, Brake };
+    for(Trial mode:{Stationary,Stride,ReverseAir,Light,Drop,Brake})for(int phase:{0,5,12,20,39,47}){
+        bool still=mode==Stationary;
+        float height=mode==Drop?10.8f:0;
+        Solid floor({0,-1,0},{145,2,145});
+        Solid start({0,height-.175f,9.f},{14,.35f,18});
+        Solid scene[]={floor,start};
+        Scene course(scene,height>0?2:1);
+        std::vector<Field> fields;
+        if(mode==Light)fields.push_back({{0,-.1f,0},140.f,60.f,1});
+        Runner r;PoseTrack rig;Events ev;
+        r.p={0,height+.001f,7.66f};r.stride=phase*tau/48;
+        r.v=still?V{}:-Z*11.9f;
+        int land=0,off=0;float high=-1,minHip=1,low=1,heel=0,open=0;
+        V knee[2]{},sole[2]{};
+        for(int j=-60;j<282;j++){
+            Input in;
+            in.jump=j==0;in.jumpDown=j>=0&&j<11;
+            in.advance=still?0.f:1.f;
+            if(mode==ReverseAir&&j>17)in.advance=-1.f;
+            if(mode==Brake&&j>36)in.advance=0.f;
+            r.tick(course,fields,in,ev);
+            rig.advance(r,course,j*tick);
+            if(j<0)continue;
+            const auto& p=rig.now;
+            const auto& t=r.takeoff;
+            if(!j){
+                if(!r.leap.active||still!=t.other.fixed)invalid++;
+                off=int(t.lift/tick)-1;
+            }
+            if(!land&&r.grounded)land=j;
+            if(land&&j>land+56)break;
+            samples++;
+            Posture mid=rig.sample(.5f);
+            guard=std::min({guard,legRoom(p),legRoom(mid)});
+            if(j<=off)minHip=std::min(minHip,p.pelvis.y);
+            if(land)low=std::min(low,p.pelvis.y);
+            trunk=std::max(trunk,angle(p.chest-p.pelvis,rig.last.chest-rig.last.pelvis));
+            for(int i=0;i<2;i++){
+                auto& l=p.legs[i];auto& a=p.arms[i];
+                auto& m=rig.last.legs[i];auto& b=rig.last.arms[i];
+                if(!naturalArm(p,i)||!naturalArm(mid,i))invalid++;
+                if(j==0)sole[i]=ball(m);
+                if(still&&j<=off)toe=std::max(toe,len(ball(l)-sole[i]));
+                if(still&&j==off)drive=std::min(drive,a.end.y-a.root.y);
+                if(land&&j==land)sole[i]=ball(l);
+                if(land&&j<land+(still?34:5)&&(still||(r.soles[i].fixed&&r.soles[i].weight>.999f)))
+                    step=std::max(step,len(ball(l)-sole[i]));
+                float turn=std::max({angle(a.joint-a.root,b.joint-b.root),angle(a.end-a.joint,b.end-b.joint),
+                    angle(l.joint-l.root,m.joint-m.root),angle(l.end-l.joint,m.end-m.joint)});
+                peak=std::max(peak,turn);
+                V speed=l.joint-l.root-(m.joint-m.root);
+                if(j>0&&j<off+16)tip=std::max(tip,len(speed-knee[i]));
+                knee[i]=speed;
+                if(!land&&j>off+6){
+                    high=std::max(high,a.end.y-a.root.y);
+                    heel=std::max(heel,l.end.y-l.root.y+.9f);
+                    open=std::max(open,fabsf(p.waist.y));
+                }
+            }
+        }
+        if(!land||off<0||(mode==Light&&land<145)||(mode==Drop&&land<130))invalid++;
+        if(still){
+            gather=std::max(gather,minHip);
+            sink=std::max(sink,low);
+            if(high<.146f||off<16||off>32||minHip<.646f||low<.59f)invalid++;
+        }
+        if(!still&&(heel<.288f||open<.057f))invalid++;
+    }
+    printf("Jump recovery %d, toe %.4f shift %.4f drive %.3f crouch %.3f %.3f knee %.3f bone %.2f spine %.2f guard %.4f %d invalid\n",
+        samples,toe,step,drive,gather,sink,tip,peak,trunk,guard,invalid);
+    return invalid||toe>.004f||step>.004f||drive<-.119f||gather>.822f||sink>.762f||
+           tip>.097f||peak>19.f||trunk>7.f||guard<0;
+}
+
+// Catch interrupted hops where the physical capsule has already hit
+// a beam but the animation still expects a full takeoff and flight.
+int coveredJumps(){
+    Solid floor({0,-1,0},{90,2,90});
+    float eye=0,under=0,clearance=1;
+    int jumps=0;
+    for(float ceiling:{1.94f,2.04f,2.17f,2.39f,2.8f,3.1f,3.5f})
+    for(float speed:{0.f,5.7f,11.9f}){
+        Solid room[]={floor,Solid({0,ceiling+.1f,0},{90,.2f,90})};
+        Runner r;PoseTrack rig;Events ev;
+        r.p=Y*.001f;r.v=-Z*speed;
+        float before=0;
+        bool air=false;
+        for(int i=-56;i<128;i++){
+            Input input;
+            input.advance=speed/11.9f;
+            input.jump=i==0;
+            input.jumpDown=i>=0&&i<9;
+            r.tick(room,{},input,ev);
+            rig.advance(r,room,i*tick);
+            float y=eyes(r,74,1).p.y;
+            if(i>=0){
+                air|=!r.grounded;
+                if(y>ceiling||y<1.f||!legsClear(rig))return 1;
+                eye=std::max(eye,fabsf(y-before)/tick);
+                const auto& p=rig.now;
+                clearance=std::min(clearance,ceiling-p.chest.y);
+                for(auto& l:p.legs){
+                    V foot=l.end-l.normal*Posture::sole;
+                    under=std::max(under,-foot.y-std::min(.148f*l.along.y,-.068f*l.along.y));
+                }
+            }
+            before=y;
+        }
+        if(!r.grounded||!air)return 1;
+        jumps++;
+    }
+    printf("Covered jumps %d, eye %.1f, chest clearance %.3f, shoe depth %.4f\n",jumps,eye,clearance,under);
+    return eye>10.5f||under>.003f||clearance<.28f;
+}
+
 // A rising step, a short running stride between benches and a
 // longer jump with just enough room to put both shoes down.
 int runningSteps(){
@@ -450,6 +572,7 @@ int stepInterruptions(){
     return invalid!=0;
 }
 
+// The inside forearm must pass around the waist during a hard turn.
 int runCorners(){
     Solid floor({0,-1,0},{240,2,250});
     Scene scene(&floor,1);
@@ -1443,7 +1566,7 @@ int movingLip(){
 }
 int main(){
     int failed=vaultEntries()+reverseCuts()+changesOfDirection()+runningJumps()+runCorners()+wallHands()+transfers()+splitCoping()+slideBanks()+slideInterruptions()+slideGates()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
-    failed+=levelGait()+runningSteps()+stepInterruptions();
+    failed+=levelGait()+runningSteps()+stepInterruptions()+jumpRecovery()+coveredJumps();
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
         failed+=inclined(s,angle,Basis{}.turn(Y,s*.3f).turn(X,1.237f*s));

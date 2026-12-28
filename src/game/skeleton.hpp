@@ -193,10 +193,11 @@ struct Skeleton {
             // A braking stride can open the lock before the shoe has
             // actually cleared the pavement. Keep the forefoot flexed
             // until the ball and the tip have both passed the ground.
-            if(r.grounded&&r.skid<=0&&r.roll<=0&&!r.seat.active&&r.reach.left<=0){
-                V n=r.floorN;
+            bool leaving=r.leap.active&&r.takeoff.sole.fixed&&r.takeoff.age<r.takeoff.lift+.136f;
+            if((r.grounded||leaving)&&r.skid<=0&&r.roll<=0&&!r.seat.active&&r.reach.left<=0){
+                V n=leaving?r.takeoff.sole.normal:r.floorN;
                 V ball=l.end-l.normal*Posture::sole+l.along*.148f;
-                float gap=dot(ball-r.p-r.up*radius,n)+radius;
+                float gap=leaving?dot(ball-r.takeoff.sole.at,n):dot(ball-r.p-r.up*radius,n)+radius;
                 float roll=asinf(std::clamp(-dot(l.along,n),0.f,.846f));
                 load=std::max(load,roll*ease(.082f,.004f,gap));
             }

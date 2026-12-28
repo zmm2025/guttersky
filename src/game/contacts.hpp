@@ -20,7 +20,7 @@ struct Footfall {
         rise=dot(travel,r.up);
         front=(.054f-.011f*ease(7.2f,11.7f,r.speed()))*span+.339f*rise;
         stance=std::clamp((.919f-.094f*ease(7.2f,11.7f,r.speed())-fabsf(rise)*.309f)/span,.127f,.337f);
-        if(r.grounded&&!r.slide&&r.skid<=0&&r.stairGrade==0){
+        if((r.grounded||r.leap.active)&&!r.slide&&r.skid<=0&&r.stairGrade==0){
             float slower=ease(7.86f,4.63f,r.speed())*ease(.61f,.12f,fabsf(rise));
             float leading=lerp(.287f,.229f,ease(1.94f,4.45f,r.speed()))-.114f*r.pushOff;
             front=lerp(front,leading+.287f*rise,slower);
@@ -98,7 +98,11 @@ inline void Runner::leaveGround(Scene scene,V base){
     // A jump can be pressed between strides. In flight over the
     // pavement the incoming foot is closer than the one behind us.
     auto& old=soles[kickOff>0];
-    bool carry=old.fixed&&old.surface==Support::Floor&&phase<.175f;
+    // A starting stride can still have a loaded forefoot well past
+    // the normal sprint contact. Use its physical reach on the floor.
+    float behind=dot(base-old.at,travel);
+    bool carry=old.fixed&&old.surface==Support::Floor&&(phase<.175f||
+        (behind<.54f&&dot(travel,torso)>.812f&&compression<.093f));
     Footfall path(*this);
     float late=std::min(.153f,path.stance-.005f);
     // On a cut, a foot can already have rolled off the ground before
@@ -106,7 +110,8 @@ inline void Runner::leaveGround(Scene scene,V base){
     if(!old.fixed&&old.surface==Support::Floor&&old.weight>.001f)late=std::min(late,.096f);
     if(!carry&&phase>late&&stepping>.36f){
         kickOff=-kickOff;
-        t.land=std::clamp((.5f-phase)*1.18f/std::max(cadence(),2.8f),.012f,.058f);
+        float ground=lerp(1.18f,1.92f,path.running*(1-compression));
+        t.land=std::clamp((.5f-phase)*ground/std::max(cadence(),2.8f),.005f,.058f);
     }
     if(carry){
         t.sole=old;
@@ -115,11 +120,16 @@ inline void Runner::leaveGround(Scene scene,V base){
         t.roll=lerp(roll,Footfall::heelRoll(pressure),path.running*(1-compression));
     }
     else{
-        float ahead=lerp(.053f*kickOff,.158f+t.land*pace,ease(.41f,6.f,pace));
+        float stride=lerp(.158f,path.front,path.running*ease(.053f,.023f,t.land));
+        float ahead=lerp(.053f*kickOff,stride+t.land*pace,ease(.41f,6.f,pace));
         auto find=[&](float distance){
-            V mark=across*(kickOff*.111f)+travel*distance;
+            // Reach for the same lane the incoming shoe was already
+            // descending into. A wider mark here makes the ball skid
+            // sideways on the last frame before a running jump.
+            float laneWidth=.111f-.057f*path.running*ease(.056f,.018f,t.land);
+            V mark=across*(kickOff*laneWidth)+travel*distance;
             V lane=norm(cross(torso,up),right())*kickOff;
-            float set=.111f+std::max(0.f,dot(v,lane))*(t.land+.032f);
+            float set=laneWidth+std::max(0.f,dot(v,lane))*(t.land+.032f);
             mark+=lane*std::max(0.f,set-dot(mark,lane));
             return Footfall::ground(scene,base+mark,up);
         };
@@ -142,6 +152,35 @@ inline void Runner::leaveGround(Scene scene,V base){
         float lift=std::max(t.land+.011f,margin/sweep);
         t.lift=std::min(t.lift,lift);
     }
+    // A vertical jump starts from both real stance points. Keep a
+    // single support if the other shoe is hanging over a lip.
+    if(stepping<.052f&&pace<.58f&&compression<.042f&&skid<=0&&dot(up,floorN)>.956f){
+        V face=norm(reject(torso,up),forward),wide=cross(face,up);
+        auto toe=[&](float side){
+            Footprint foot;
+            auto hit=Footfall::ground(scene,base+(wide*.121f+face*.054f)*side,up);
+            if(hit&&fabsf(dot(hit.point-base,up))<.096f)
+                foot.place(hit,face+wide*(.114f*side),Support::Floor);
+            return foot;
+        };
+        auto a=toe(kickOff),b=toe(-kickOff);
+        if(a.fixed&&b.fixed){
+            t.sole=a;t.other=b;
+            t.roll=t.land=0;
+            t.lift=.21f;
+        }
+    }
+    // Anticipate a shortened jump under a beam. There may be less
+    // time in the entire hop than a full countermovement would need.
+    float gravity=floating?10.8f:24.8f;
+    t.launch=std::max(1.f,dot(v,up)+gravity*gs::tick);
+    auto roof=ray(base+up*(height-.051f),up,1.793f,scene);
+    if(roof&&dot(roof.normal,up)<-.81f&&skid<=.001f){
+        float space=std::max(.012f,roof.t-.051f);
+        float lift=2*space/(t.launch+sqrtf(std::max(0.f,sq(t.launch)-2*gravity*space)));
+        t.window=lift+sqrtf(2*space/gravity);
+        if(t.other.fixed)t.lift=std::clamp(.361f*t.window,.038f,t.lift);
+    }
     t.push=ease(.014f,.064f,t.lift-t.land);
     if(skid>0){
         float approach=dot(v,floorN)/std::max(.603f,dot(up,floorN));
@@ -152,6 +191,8 @@ inline void Runner::leaveGround(Scene scene,V base){
         t.roll=std::max(t.roll,roll);
     }
     t.age=0;
+    if(skid<=.001f&&compression<.098f&&!step.active&&step.tail<=0)
+        leap={true,std::max(0.f,t.lift-gs::tick),pace,.35f,0};
 }
 
 inline void Runner::takeoffStep(float dt){
@@ -159,7 +200,11 @@ inline void Runner::takeoffStep(float dt){
     if(!t.sole.fixed)return;
     t.age+=dt;
     float u=t.age-t.lift;
-    if(u>=.224f||grounded||jumpAge>t.age+.012f){t={};return;}
+    constexpr float blend=.045f;
+    float recovery=t.other.fixed?.303f:leap.active?.224f+blend:.224f;
+    float room=std::max(.041f,t.window-t.lift-.036f);
+    recovery=std::min(recovery,room);
+    if(u>=recovery||grounded||jumpAge>t.age+.012f){t={};return;}
     if(t.pressSpeed>0){
         // A slide jump begins with bent knees. Let the upper body
         // leave the slope at its incoming speed, even on a short
@@ -168,7 +213,25 @@ inline void Runner::takeoffStep(float dt){
         t.lower=t.pressSpeed*t.age*f*f*f;
         return;
     }
-    float height=.009f+.044f*t.push;
+    if(t.other.fixed){
+        // Flex the knees before heel lift. Carry the extension velocity
+        // into flight without delaying the player's control of the jump.
+        float rise=dot(p-t.base,up);
+        float wind=t.lift*.46f;
+        float drive=ease(0,wind,t.age);
+        float load=sat((t.age-wind)/(t.lift-wind));
+        float power=sat(t.lift/.21f);
+        float height=.076f*power,depth=.174f*power;
+        float speed=2*(height+depth)/(t.lift-wind);
+        if(u<=0)t.lower=std::max(0.f,rise+depth*drive-(height+depth)*sq(load));
+        else if(u<=dt)t.lower=std::max(0.f,rise-height-u*speed);
+        else{
+            float k=sat((u-dt)/recovery),next=sat(u/recovery);
+            t.lower*=smooth(1-next)/std::max(.00001f,smooth(1-k));
+        }
+        return;
+    }
+    float height=.008f+.041f*t.push;
     if(u<=0){
         float wind=t.land+(t.lift-t.land)*.319f;
         float drive=sat((t.age-wind)/(t.lift-wind));
@@ -176,9 +239,24 @@ inline void Runner::takeoffStep(float dt){
         t.lower=std::clamp(dot(p-t.base,up)+down-(height+down)*sq(drive),0.f,.849f);
     }else{
         // Return to the ballistic arc with a continuous release speed.
+        // Even at the last instant of a sprint stance the shoe needs
+        // time to accelerate off the floor. Match the end of the loaded
+        // extension to the vertical velocity of the flight over 45 ms.
+        float lead=std::min(blend,recovery*.34f);
+        if(leap.active&&u<lead){
+            float wind=(t.lift-t.land)*.681f;
+            float speed=std::min(6.f,2*(height+.056f*t.push)/wind);
+            float phase=u/lead;
+            float g=floating?10.8f:24.8f;
+            float speedUp=t.launch-t.lift*g;
+            float rise=speed*u+(speedUp-speed)*u*phase*(1.f-phase/3.f)-.5f*g*u*u;
+            t.lower=std::clamp(dot(p-t.base,up)-height-rise,0.f,.849f);
+            return;
+        }
         if(u<=dt)t.lower=std::clamp(dot(p-t.base,up)-u*dot(v,up)-height,0.f,.849f);
-        float k=sat((u-dt)/.224f);
-        float next=sat(u/.224f);
+        if(leap.active){u-=lead;recovery-=lead;}
+        float k=sat((u-dt)/recovery);
+        float next=sat(u/recovery);
         t.lower*=smooth(1-next)/std::max(.00001f,smooth(1-k));
     }
 }
@@ -186,7 +264,10 @@ inline void Runner::takeoffStep(float dt){
 inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
     const float pace=speed();
     V direction=norm(reject(v,up),forward);
-    gait=norm(reject(damp(gait,direction,18.f,dt),up),direction);
+    // Normalising a blend of opposite headings can preserve the old
+    // direction forever. Switch the unloaded stride at the reversal.
+    if(dot(gait,direction)<-.972f&&pace>.037f)gait=direction;
+    else gait=norm(reject(damp(gait,direction,18.f,dt),up),direction);
     // Let the head lead a turn. The ribcage follows the line of travel
     // until the runner is looking far enough sideways to turn the hips.
     auto signedYaw=[&](V d){return atan2f(dot(cross(forward,d),up),dot(forward,d));};
@@ -249,6 +330,29 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
             float ahead=std::min(4.5f,drop*.138f+.29f);
             auto hit=ray(p+up*.097f,-up,ahead,scene);
             if(hit&&dot(up,hit.normal)>.65f)contact=ease(.136f,.016f,(hit.t-.097f)/drop);
+        }
+    }
+    if(leap.active){
+        if(grounded){
+            leap.remaining=strike-.17f;
+        }else{
+            // Start unfolding the landing leg before the heel reaches
+            // the floor probe. Look along the arc, so a gap under the
+            // runner doesn't make the foot retract from a visible ledge.
+            float down=-dot(v,up);
+            float eta=.35f;
+            if(down>0){
+                float g=floating?10.8f:24.8f;
+                float ahead=std::clamp(leap.remaining,.0f,.276f);
+                V above=p+reject(v,up)*ahead+up*.174f;
+                auto ground=ray(above,-up,down*.35f+1.73f,scene);
+                if(ground&&dot(up,ground.normal)>.642f){
+                    float depth=std::max(0.f,ground.t-.174f);
+                    eta=2*depth/(down+sqrtf(sq(down)+2*g*depth));
+                }
+            }
+            float guess=std::min(.35f,leap.remaining-dt);
+            leap.remaining=std::clamp(eta,guess-dt*2.97f,guess+dt*2.f);
         }
     }
     landingSoon=damp(landingSoon,contact,contact>landingSoon?41.f:20.f,dt);
@@ -318,7 +422,8 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
         if(foot.first>0&&foot.fixed){
             // A slow start transfers weight through a short period
             // of double support. At speed the first toe peels earlier.
-            float remaining=.639f-dot(p-foot.at,stridePath.travel);
+            float drive=ease(1.04f,2.92f,pace)*ease(.705f,.97f,dot(stridePath.travel,torso));
+            float remaining=.639f-.183f*drive-dot(p-foot.at,stridePath.travel);
             foot.first=std::min(foot.first,phase+std::max(0.f,remaining)/stridePath.span);
         }
         bool loaded=pace>.85f||(pace>.134f&&foot.fixed&&foot.surface==Support::Floor);
@@ -402,6 +507,7 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
                 if(hit){
                     V toe=norm(lerp(torso,gait,.17f)+cross(torso,up)*(.074f*side),torso);
                     foot.place(hit,toe,Support::Floor);
+                    if(leap.active&&strike>.164f&&side!=kickOff)foot.weight=1;
                 }
             }
             if(front){

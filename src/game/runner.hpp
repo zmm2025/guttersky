@@ -180,9 +180,11 @@ struct Runner {
     // The collision arc starts on the input tick. The runner finishes
     // loading the takeoff leg and rolls over the ball of that foot.
     struct Takeoff {
-        Footprint sole{};
+        Footprint sole{},other{};
+        bool carries(int i,float side)const{return i==(side>0)||other.fixed;}
         V base{};
         float age=0,land=0,lift=0,lower=0,push=0,roll=0,approach=0,pressSpeed=0;
+        float window=1.f,launch=0;
         float contact() const{
             if(!sole.fixed||age>lift+.068f)return 0;
             float press=land>0?ease(0,land,age):1.f;
@@ -190,6 +192,40 @@ struct Runner {
         }
         float extend() const{return ease(land,land+std::max(.051f-.027f*roll,lift-land),age);}
     } takeoff;
+    // The plant can start a fraction of a stride after a jump press.
+    // Keep its actual release time after the toe anchor has expired.
+    struct Leap {
+        bool active=false;
+        float release=0,pace=0,remaining=1,brake=0;
+    } leap;
+    // Displacement of the load-bearing leg, in metres. A running
+    // catch has less time before the shoe rolls off the ground. A
+    // two-foot catch can keep yielding through the next quarter second.
+    struct Landing {
+        float depth=0,speed=0,rate=13.f,head=0;
+        bool feet=false;
+        void catchFall(float down,float pace){
+            feet=pace<.134f;
+            float stride=ease(.42f,8.7f,pace);
+            rate=lerp(12.42f,25.f,stride);
+            speed=std::min(10.47f,down*.896f)*lerp(1.f,.361f,stride)*ease(2.17f,6.88f,down);
+        }
+        void advance(float dt,bool supported){
+            // The neck follows compression instead of receiving the
+            // entire ground impulse on the first frame of contact.
+            if(depth==0&&speed==0&&head==0)return;
+            head=damp(head,depth,48.f,dt);
+            if(depth==0&&head<.00012f)head=0;
+            // Closed form of a critically damped return. Keep the
+            // velocity continuous if the next jump comes in early.
+            float w=supported?rate:std::max(rate,28.f);
+            float decay=expf(-w*dt);
+            float v=(speed+w*depth)*dt;
+            depth=std::max(0.f,(depth+v)*decay);
+            speed=(speed-w*v)*decay;
+            if(depth<.00012f&&speed<0)depth=speed=0;
+        }
+    } absorption;
     // A running step is bracketed by two actual forefoot contacts. Keep
     // the anchors in world space so neither gravity folds nor a look
     // around during the transfer can move a loaded shoe.
@@ -291,6 +327,10 @@ struct Runner {
     float takeoffLoad() const{
         if(wall||scramble.active||reach.left>0||grip.active)return 0.f;
         return takeoff.contact();
+    }
+    bool plantedPair()const{
+        return absorption.feet&&absorption.depth>0&&grounded&&speed()<.134f&&!slide&&
+               !wall&&!grip.active&&roll<=0&&reach.left<=0&&!seat.active;
     }
     V gait{},torso{};
     float brush=0,sweep=0,sweepPast=0;
@@ -554,7 +594,7 @@ struct Runner {
         supportVelocity=f.b*supportVelocity;gait=f.b*gait;
         torso=f.b*torso;
         step.rebase(f);previousStep.rebase(f);
-        takeoff.base=f.point(takeoff.base);takeoff.sole.rebase(f);
+        takeoff.base=f.point(takeoff.base);takeoff.sole.rebase(f);takeoff.other.rebase(f);
         for(auto &foot:soles)foot.rebase(f);
         for(auto &hand:palms)hand.rebase(f);
         reach.edge=f.b*reach.edge;reach.normal=f.b*reach.normal;
@@ -1560,6 +1600,7 @@ struct Runner {
                 recoilV=-std::max(.9f,force*(soft?2.4f:5.5f));
                 touchdown={flight(),-falling,landingSoon,ease(.41f,.63f,airTime-jumpAge),airPose};
                 impact=std::max(.17f,force);strike=.17f;
+                if(leap.active&&!soft)absorption.catchFall(falling,speed());
                 ev.emit(Cue::Land,.31f+force*.82f,0,groundKind,tread);
                 if(falling>14.f&&!soft)v*=std::max(.53f,1-(falling-14.f)*.028f);
                 else if(soft)reward(Link::Roll,.72f);
@@ -1656,6 +1697,7 @@ struct Runner {
         // The foot stops first. The load reaches the hip as the knee
         // yields, then decays through the supporting step.
         landing=damp(landing,strike>.118f?impact:0.f,strike>.118f?30.f:12.f,dt);
+        absorption.advance(dt,grounded&&!slide&&roll<=0);
         // A slide bridges several steps. The contact normal of an
         // individual riser rolls from its edge to horizontal every
         // few frames. Carry the inclination under the seat instead.
@@ -1715,7 +1757,7 @@ struct Runner {
             }
             pad.fixed=false;
         };
-        transport(takeoff.sole);
+        transport(takeoff.sole);transport(takeoff.other);
         for(auto& foot:soles)transport(foot);
         for(auto& hand:palms)transport(hand);
         if(reach.left>0&&reach.carrier)for(const auto& s:scene){
@@ -1748,11 +1790,17 @@ struct Runner {
             previousStep.active=false;
         }
         if(standing&&!grounded)kickOff=lastStep<.5f?1.f:-1.f;
+        if(jumpAge==0||wall||grip.active||seat.active||reach.left>0||scramble.active||
+           roll>0||(grounded&&strike<=0))leap={};
         if(jumpAge==0){
             takeoff={};
             if(plantable&&!grounded&&reach.left<=0&&!grip.active)leaveGround(scene,prev);
         }
         takeoffStep(dt);
+        if(leap.active){
+            float stop=sq(in.sideways)+sq(in.advance)<sq(.094f)?1.f:0.f;
+            leap.brake=damp(leap.brake,stop,14.f,dt);
+        }
         if(reach.left>0&&!reach.high)kickOff=-reach.lead;
         if(wall&&!onWall)stride=wallSide>0?0.f:pi;
         path+=len(p-prev);

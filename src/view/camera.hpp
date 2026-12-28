@@ -61,6 +61,13 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
     }
     step(r.previousStep,prev.previousStep.active?prev.previousStep:prev.step);
     r.takeoff.lower=lerp(prev.takeoff.lower,next.takeoff.lower,f);
+    r.absorption.head=lerp(prev.absorption.head,next.absorption.head,f);
+    if(prev.leap.active&&next.leap.active&&next.jumpAge>=prev.jumpAge){
+        r.jumpAge=lerp(prev.jumpAge,next.jumpAge,f);
+        r.leap.remaining=lerp(prev.leap.remaining,next.leap.remaining,f);
+        if(prev.takeoff.sole.fixed&&next.takeoff.sole.fixed)
+            r.takeoff.age=lerp(prev.takeoff.age,next.takeoff.age,f);
+    }
     float delta=next.stride-prev.stride;
     if(delta<-pi)delta+=tau;
     if(fabsf(delta)<.56f)r.stride=prev.stride+delta*f;
@@ -82,7 +89,7 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     float brace=r.reach.high?r.reachArm*r.reach.lead*ease(.217f,.513f,r.reach.phase())*ease(.912f,.577f,r.reach.phase()):0;
     float bank=(brace*.053f-r.twist*.041f-r.lean*.151f-r.swing*r.grip.hand*.11f+r.compression*.052f+sway*.53f+(r.reach.high?0.f:r.vaultPose*r.reach.lead*.184f)+turn*r.kickOff*.356f)*motion;
     V p=r.p+r.up*std::min(r.clearance-.075f,r.eye+(r.bob+r.recoil)*motion)+r.right()*((sway-.016f*brace)*motion-.052f*r.lean);
-    p-=r.up*r.takeoff.lower;
+    p-=r.up*(r.takeoff.lower+.617f*motion*r.absorption.head);
     if(r.step.active||r.step.tail>0){
         auto follow=[&](const Runner::RunningStep& s){
             float lift=s.hipHeight()-.934f-dot(r.p-s.origin,r.up);
@@ -177,6 +184,22 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     V right=r.right();
     float nod=r.brakeLoad*.033f-r.slideDrive()*.068f-turn*.183f+r.recoil*.135f-r.landing*.063f-r.pushOff*.066f
               -(r.reach.high?.019f:.063f)*r.vaultPose+tilt+(r.grip.overhead?.119f:0.f)*r.swing;
+    if(r.leap.active){
+        float t=r.jumpAge-r.leap.release;
+        float push=ease(-r.leap.release,.073f,t);
+        float land=ease(-.108f,.104f,r.leap.remaining);
+        float shift=push*land*r.kickOff*ease(.54f,4.17f,r.leap.pace);
+        float balance=cosf(5.78f*t-.364f);
+        bank+=shift*balance*.017f*motion;
+        p+=right*(shift*balance*.012f*motion);
+        nod+=push*land*(.012f*cosf(5.37f*t)-.007f);
+        if(r.takeoff.other.fixed){
+            float load=r.takeoff.age/r.takeoff.lift;
+            float wind=ease(0,.46f,load)*ease(1.f,.46f,load)*sat(r.takeoff.lift/.21f);
+            nod-=wind*.034f;
+            p+=(r.forward*.047f-r.up*.046f)*(wind*motion);
+        }
+    }
     float angle=nod*motion*ease(1.546f,1.149f,nod<0?-r.pitch:r.pitch);
     V dir=rotate(r.facing(),right,angle);
     V up=rotate(norm(cross(right,dir),r.up),dir,bank);
