@@ -1050,6 +1050,14 @@ struct Posture : Anatomy {
         }
         if(side!=r.slideLead&&r.slideStop()>0)
             hingePole=lerp(hingePole,legPole,r.slideStop());
+        if(side==r.slideLead&&r.skid>.339f){
+            // Let the thigh turn with the rolled heel. The knee
+            // must open in the plane in which the shoe points.
+            V axle=cross(l.along,l.normal);
+            V aim=norm(cross(axle,l.end-l.root),hingePole);
+            float roll=ease(.36f,.636f,r.skid);
+            hingePole=lerp(hingePole,aim,roll*.89f);
+        }
         if(r.grounded&&pad.surface==Support::Floor&&pad.fixed&&pad.weight>.01f){
             l.toward(ankle,shoe,normal,pad.weight);
             // Follow through to the ground on the landing foot while the
@@ -3423,7 +3431,21 @@ struct PoseTrack {
                 if(i==(r.reach.lead>0)&&len2(r.reach.stepOn)>.001f)
                     support=std::max(support,ease(r.reach.plantTime()-.043f,r.reach.plantTime(),r.reach.phase()));
             }
-            ankle(l,std::max(support,r.skid));
+            bool leading=i==(r.slideLead>0);
+            float onHeel=leading?r.slideStop()*ease(.162f,.21f,1.f-r.skid)*ease(.83f,.677f,1.f-r.skid):0.f;
+            ankle(l,std::max({support,r.skid,onHeel}));
+            if(i==(r.slideLead<0)&&r.grounded&&r.skid>.231f){
+                // Carry the instep with the shin. As the hip lifts the
+                // knee, the weight passes onto the corner of the toe.
+                V knee=norm(l.joint-l.end,l.normal);
+                V face=norm(reject(l.joint-l.root,knee),l.along);
+                float turn=Limb::yaw(face,l.along,knee);
+                constexpr float give=.407f;
+                float shift=std::clamp(turn,-give,give)-turn;
+                float swivel=ease(.231f,.481f,r.skid)*(1.f-support);
+                swivel*=ease(1.1f,.53f,dot(knee,norm(l.root-l.joint)));
+                l.aim(rotate(l.along,knee,shift*swivel),rotate(l.normal,knee,shift*swivel));
+            }
             l.forefoot=std::max(0.f,last.legs[i].forefoot-.193f);
             if(r.grounded&&r.reach.fast()&&r.reach.descent>0&&r.reach.recovery()<.153f){
                 V n=r.floorN;
@@ -3480,7 +3502,13 @@ struct PoseTrack {
                 // ball. Roll off the edge onto the sole during the push.
                 float width=.043f+.024f*ease(.061f,.643f,r.skid);
                 width+=.014f*ease(.501f,.652f,r.skid)*ease(.87f,.743f,r.skid);
-                float gap=dot(heel-plane.at,n)+std::min(-.068f*dot(l.along,n),.187f*dot(l.along,n))
+                float back=.068f;
+                if(leading){
+                    float tilt=std::max(ease(.07f,.586f,edge),onHeel);
+                    width=lerp(width,SlideStop::edge,tilt);
+                    back=lerp(back,SlideStop::heel,tilt);
+                }
+                float gap=dot(heel-plane.at,n)+std::min(-back*dot(l.along,n),.187f*dot(l.along,n))
                     -width*edge;
                 if(r.slideStop()>0&&i==(r.slideLead<0))
                     gap-=r.slideStop()*std::max(0.f,-dot(l.along,n))*.019f;

@@ -10,7 +10,18 @@ namespace gs {
 struct SlideStop {
     float t;
     V center,shoulder;
-    static float heelRoll(float t){return .953f*(1.f-ease(.114f,.558f,t));}
+    static constexpr float edge=.047f,heel=.054f;
+    static float heelRoll(float t){return .707f*(1.f-ease(.016f,.311f,t));}
+    static float heelBank(float t){return -.842f*(1.f-ease(.117f,.449f,t));}
+    // The leading shoe rides the edge of the heel as the pelvis
+    // turns over. Keep the point under load still as it rolls flat.
+    static V pivot(float t){
+        float pitch=heelRoll(t),bank=heelBank(t);
+        float drop=heel*sinf(pitch)+Anatomy::sole*cosf(pitch);
+        return {heel*cosf(pitch)-Anatomy::sole*sinf(pitch),
+                drop*cosf(bank)-edge*sinf(bank)+.004f,
+                drop*sinf(bank)+edge*(cosf(bank)-1.f)};
+    }
     explicit SlideStop(const Runner& r):SlideStop(r,1.f-r.skid){}
     SlideStop(const Runner& r,float phase):t(phase){
         static constexpr MotionKey seat[]={
@@ -58,14 +69,15 @@ struct SlideStop {
         // the leg's reach until the free boot can carry the weight.
         V axis=norm(reject(r.torso,r.floorN),r.forward);
         V heel=r.slideHeel.at-r.p;
-        float pitch=heelRoll(t);
-        V goal={dot(heel,axis)+.068f*cosf(pitch)-.094f*sinf(pitch),
-                dot(heel,r.floorN)+.068f*sinf(pitch)+.094f*cosf(pitch),
-                dot(heel,cross(axis,r.floorN))*r.slideLead};
+        V goal=pivot(t)+V{dot(heel,axis),dot(heel,r.floorN),
+                          dot(heel,cross(axis,r.floorN))*r.slideLead};
         float settle=ease(.427f,.711f,t);
         V hip=center+lerp(V{.041f,.053f,.067f},V{.015f,.012f,.093f},settle);
         V line=goal-hip;
-        float over=len(line)-.899f;
+        // The belt tips toward the supporting leg as the free leg
+        // comes through. Leave room to keep the knee just flexed
+        // at the top of the rise, with the whole sole still down.
+        float over=len(line)-(.899f-.013f*ease(.24f,.587f,t));
         float follow=ease(.069f,.201f,t)*ease(.91f,.799f,t);
         float press=ease(.137f,.211f,t)*ease(.794f,.686f,t);
         float pull=.5f*(over+sqrtf(sq(over)+.0003f));
@@ -99,7 +111,7 @@ struct SlideMotion : Anatomy {
         V flat=along*cosf(yaw)+across*(side*sinf(yaw));
         return flat*sqrtf(sq(length)-h*h)+n*h;
     }
-    void tuck(Limb& l,V& pole,V arc,float high,float side,float roll,float blend,float pivot=0)const{
+    void tuck(Limb& l,V& pole,V arc,float high,float side,float roll,float blend)const{
         float root=dot(l.root-at,n);
         // As the hip rises, bring the knee off the ground
         // before the thigh goes vertical. Its horizontal speed
@@ -118,21 +130,8 @@ struct SlideMotion : Anatomy {
             arc.y=arc.x+acosf(std::clamp(arcCos,-1.f,1.f));
             lower=link(arc.y,arc.z-high,shin,side);
         }
-        // Sweep both bones together to keep the boot on its own
-        // side as the other thigh approaches the ground.
-        V out=across*side;
-        float f=dot(upper-lower,along),x=dot(upper-lower,out);
-        float room=lerp(-.218f,-.063f,ease(.337f,.127f,root));
-        room+=pivot*.088f*ease(.405f,.183f,root);
-        float gap=room-x;
-        float shift=.5f*(gap+sqrtf(gap*gap+.00017f));
-        float reach=sqrtf(std::max(.0001f,f*f+x*x));
-        float swing=asinf(std::clamp((x+shift)/reach,-1.f,1.f))-atan2f(x,f);
-        float yaw=ease(.023f,.113f,f)*std::clamp(swing,0.f,.92f);
-        upper=rotate(upper,n,-side*yaw);
-        lower=rotate(lower,n,-side*yaw);
         V ankle=l.root+upper-lower;
-        float turn=std::clamp(arc.y-1.375f+yaw*.697f,-.258f,.349f);
+        float turn=std::clamp(arc.y-1.375f,-.352f,.331f);
         V soleAxis=along*cosf(turn)+across*(side*sinf(turn));
         V toe=soleAxis*cosf(roll)+n*sinf(roll);
         V arch=norm(lower+n*.151f);
@@ -143,13 +142,13 @@ struct SlideMotion : Anatomy {
         constexpr MotionKey turns[]={
             {.348f,{.146f,.079f,.331f}},
             {.468f,{.261f,.154f,.273f}},
-            {.541f,{.341f,.454f,.202f}},
-            {.616f,{.401f,.671f,.132f}},
-            {.679f,{.441f,.859f,.107f}},
-            {.744f,{.547f,1.035f,.103f}},
-            {.856f,{.701f,1.298f,.107f}},
-            {.953f,{.764f,1.359f,.108f}},
-            {1.f,{.753f,1.339f,.108f}},
+            {.541f,{.532f,.667f,.202f}},
+            {.616f,{.816f,1.087f,.132f}},
+            {.679f,{1.013f,1.453f,.107f}},
+            {.744f,{1.156f,1.747f,.103f}},
+            {.816f,{1.167f,1.782f,.107f}},
+            {.917f,{1.156f,1.756f,.108f}},
+            {1.f,{1.094f,1.689f,.108f}},
         };
         V arc=MotionKey::sample(turns,r.skid);
         arc+=V{.067f,.029f,.041f}*r.slideGather();
@@ -165,9 +164,11 @@ struct SlideMotion : Anatomy {
             // lift the free leg, then step back into the stance.
             const auto& pad=r.slideHeel;
             float pitch=SlideStop::heelRoll(t);
-            V toe=rotate(pad.along,across,pitch);
-            V arch=rotate(pad.normal,across,pitch);
-            V target=pad.at+toe*.068f+arch*sole;
+            float bank=SlideStop::heelBank(t)*side;
+            V axle=rotate(across,pad.along,bank);
+            V toe=rotate(pad.along,axle,pitch);
+            V arch=rotate(rotate(pad.normal,pad.along,bank),axle,pitch);
+            V target=pad.at+span(SlideStop::pivot(t),side);
             // Carry the extended leg out to the mark. Resolve the
             // last centimetres along the ground so the knee does
             // not straighten and fold again at heel strike.
@@ -178,7 +179,7 @@ struct SlideMotion : Anatomy {
             V swing=lerp(target,seat,release)+arc;
             float weight=w*std::max(touch,release);
             V reach=swing-l.root;
-            float span=.891f+.008f*ease(.089f,.21f,t);
+            float span=.872f+.027f*ease(.035f,.21f,t);
             float extra=dot(reach,along)-sqrtf(std::max(.0001f,sq(span)-len2(reject(reach,along))));
             float bend=.5f*(extra+sqrtf(sq(extra)+.001296f));
             swing-=along*(bend*ease(.227f,.14f,t));
@@ -190,9 +191,9 @@ struct SlideMotion : Anatomy {
             // knee as the hip rises. Unfold the thigh first. The
             // shin trails, then swings out into the wider step.
             constexpr MotionKey arc[]={
-                {0.f,{.753f,1.339f,.108f}},
-                {.083f,{1.142f,1.747f,.115f}},
-                {.172f,{1.314f,1.872f,.124f}},
+                {0.f,{1.094f,1.689f,.108f}},
+                {.083f,{1.142f,1.742f,.115f}},
+                {.172f,{1.215f,1.784f,.124f}},
                 {.248f,{1.403f,1.703f,.137f}},
                 {.336f,{1.237f,1.347f,.182f}},
                 {.433f,{1.017f,1.093f,.242f}},
@@ -202,8 +203,9 @@ struct SlideMotion : Anatomy {
             float step=ease(.282f,.482f,t);
             if(step<1.f){
                 float roll=.052f-.463f*ease(.189f,.527f,t);
-                float high=.103f+.304f*ease(.196f,.498f,t);
-                tuck(l,pole,MotionKey::sample(arc,t),high,side,roll,w,w);
+                float high=.103f+.304f*ease(.133f,.51f,t);
+                high+=.024f*ease(.063f,.248f,t)*ease(.51f,.293f,t);
+                tuck(l,pole,MotionKey::sample(arc,t),high,side,roll,w);
             }
             if(step<=0)return;
             struct Step {float t; V knee,heel;};
@@ -315,7 +317,7 @@ struct SlideMotion : Anatomy {
         if(r.slideDepth>.7f&&r.slideHold<=0)
             stroke=std::max(stroke,r.slideDepth+.734f*(r.slideDepth-r.skid));
         float draw=ease(.772f,.994f,stroke)*(1.f-r.slideRise());
-        float yaw=2.147f-1.287f*draw-.17f*press+.099f*r.slideGather()-.491f*drive;
+        float yaw=1.928f-1.115f*draw-.17f*press+.099f*r.slideGather()-.491f*drive;
         yaw=lerp(yaw,.823f+.243f*drive,r.slideRecover());
         yaw=lerp(yaw,.679f+1.008f*ease(.928f,.736f,r.skid),r.slideStop());
         V sweep=-along*cosf(yaw)-across*(r.slideLead*sinf(yaw));
@@ -339,7 +341,8 @@ struct SlideMotion : Anatomy {
         float gather=r.slideGather();
         // Roll with the outside of the shin as the knee folds.
         float fold=ease(.381f,.869f,r.skid)*(1.f-.513f*rise);
-        float lay=lead?.078f:(1.181f+.242f*load)*fold;
+        float sweepHeel=ease(.521f,.941f,r.skid)*ease(.703f,.241f,rise);
+        float lay=lead?lerp(.078f,SlideStop::heelBank(0),sweepHeel):(1.181f+.242f*load)*fold;
         float heel=lead?.927f+.051f*load-.263f*drive:.421f-.118f*load-.725f*drive;
         float length=lead?.942f+.051f*load-.016f*drive:.329f-.04f*load-.127f*drive;
         float lane=lead?.128f+.041f*load:-.256f+.008f*load-.022f*drive;
@@ -354,10 +357,12 @@ struct SlideMotion : Anatomy {
             length+=.014f*coil;
             lane+=.139f*coil;
         }else{
-            lane+=.132f*coil;
+            lane+=.179f*coil;
         }
+        if(lead)heel=lerp(heel,SlideStop::heelRoll(0),sweepHeel);
         float bottom=sole*cosf(heel)+(heel<0?-.185f:.068f)*sinf(heel);
-        float high=bottom*cosf(lay)+.064f*sinf(lay)+.004f+floatUp*(1.f-drive);
+        float high=bottom*cosf(lay)+.064f*fabsf(sinf(lay))+.004f+floatUp*(1.f-drive);
+        if(lead)high=lerp(high,SlideStop::pivot(0).y,sweepHeel);
         // The long leg opens from the knee while the other foot
         // is still behind it. Turn the ankle under the seat before
         // rolling onto the outside of the shin.
@@ -394,7 +399,7 @@ struct SlideMotion : Anatomy {
             // Leave enough bend to absorb the heel and keep the
             // ankle from being jerked back into the advancing knee.
             float settle=ease(.466f,.758f,r.skid);
-            float span=.897f-.004f*load-.017f*gather-.012f*drive;
+            float span=.886f-.014f*load-.011f*gather-.009f*drive;
             V axis=shoe-l.root;
             float travel=sqrtf(std::max(.001f,sq(span)-len2(reject(axis,along))));
             shoe+=along*((travel-dot(axis,along))*settle);

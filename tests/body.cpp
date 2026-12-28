@@ -1387,13 +1387,19 @@ int slideBanks(){
                     push=true;
                 }
                 if(j<65||j>=94)continue;
+                bool lead=i==(r.slideLead>0);
                 V sole=leg.end-leg.normal*Posture::sole;
-                float contact=dot(sole,b.y)+std::min(-.068f*dot(leg.along,b.y),.187f*dot(leg.along,b.y))
-                              -.043f*fabsf(dot(cross(leg.along,leg.normal),b.y));
-                // The pants and glove take the load. The calf and
-                // instep roll together instead of dragging both heels.
+                float contact=dot(sole,b.y)+std::min(-(lead?.054f:.068f)*dot(leg.along,b.y),.187f*dot(leg.along,b.y))
+                              -(lead?.047f:.043f)*fabsf(dot(cross(leg.along,leg.normal),b.y));
+                V shin=norm(leg.joint-leg.end);
+                V plane=norm(reject(leg.joint-leg.root,shin));
+                V pointing=norm(reject(leg.along,shin));
+                // The long leg rides the rim of the heel while
+                // the other knee folds. Turn the knee with the toe.
+                if(dot(plane,pointing)<cosf(32*rad))invalid++;
+                if(lead&&contact>.017f)invalid++;
                 heel=std::min(heel,contact);
-                if(contact>.143f||dot(norm(leg.joint-leg.end),leg.normal)<.843f)invalid++;
+                if(contact>.143f||dot(shin,leg.normal)<.843f)invalid++;
                 if(i==(r.slideLead>0)&&len(leg.end-leg.root)<.848f)invalid++;
             }
             if(j>=65&&j<94){
@@ -1424,7 +1430,7 @@ int slideBanks(){
     }
     printf("Slide %d starts (%d left, %d right), glove %.3f heel %.3f knee %.3f wrist %.1f eye %.2f, %d invalid\n",
            cases,left,right,glove,heel,knee,flex,eyeStep,invalid);
-    return invalid||!left||!right||glove>.013f||heel<.018f||knee>.18f||flex>43.f||lateral>.4f||eyeStep>1.87f;
+    return invalid||!left||!right||glove>.013f||heel<.001f||knee>.18f||flex>43.f||lateral>.4f||eyeStep>1.87f;
 }
 
 int slideInterruptions(){
@@ -1635,8 +1641,10 @@ int slideStops(){
                     jolt=std::max(jolt,len(step-r.v*tick));
                 }
                 if(t>.24f&&t<.736f){
-                    V heel=a.end-a.along*.068f-a.normal*Posture::sole;
-                    drift=std::max(drift,len(reject(heel-r.slideHeel.at,Y)));
+                    V edge=cross(a.along,a.normal)*r.slideLead;
+                    V heel=a.end-a.along*.054f-a.normal*Posture::sole-edge*.047f;
+                    V anchor=r.slideHeel.at-cross(r.slideHeel.along,Y)*(.047f*r.slideLead);
+                    drift=std::max(drift,len(reject(heel-anchor,Y)));
                     if(heel.y<-.001f||heel.y>.012f)errors++;
                     stance++;
                 }
