@@ -148,6 +148,18 @@ struct StopRun {
 // air. Keep the same inputs in each camera for side-by-side inspection.
 struct Footwork {
     static Anchor start(){return {{0,0,-5},{31.8f,-15.989f,26.4f},-Z,Y};}
+    // Brake onto one heel, jump from rest, then steer the push
+    // forward as the second shoe comes under the hips.
+    Input gather(const Game& g) const{
+        int k=int(round(g.clock/tick));
+        Input in;
+        in.advance=(k>=54&&k<345)||(k>=460&&k<668);
+        in.duck=k>=289&&k<371;
+        in.jump=k==441;
+        float look=ease(232,359,float(k))*ease(544,416,float(k));
+        in.lookY=(g.r.pitch+.186f+.698f*look)*.098f;
+        return in;
+    }
     Input input(const Game& g,bool glide=false) const{
         int k=int(round(g.clock/tick));
         Input in{};
