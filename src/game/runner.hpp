@@ -198,14 +198,105 @@ struct Runner {
         bool active=false;
         float release=0,pace=0,remaining=1,brake=0;
     } leap;
+    // A jump from complete rest has no incoming stride. Keep the
+    // capsule on the floor while loading both feet. Player movement
+    // can spend the buffered jump on a normal push at any time.
+    struct StandingJump {
+        enum Phase { Idle, Loading, Flight, Settling, Leaving };
+        Phase phase=Idle;
+        static constexpr float load=.825f,air=.625f,gravity=9.81f;
+        float time=0,weight=0;
+        bool airborne=false;
+        float prior=0,overlap=0;
+        float duration=air,overhead=0,tight=0;
+        float front=0,side[2]{},duck=0;
+        static constexpr float arc(float t){return .5f*gravity*t*(air-t);}
+        float advance(float dt)const{return dt*air/duration;}
+        void loadAgain(){
+            // Absorb a buffered jump through the same two feet. Continue
+            // the preceding catch while the next backswing gathers.
+            prior=time;
+            float reset=ease(.96f,1.46f,prior);
+            time=-lerp(.544f,load,reset)-.181f*ease(.91f,air,prior);
+            overlap=.266f;
+            phase=Loading;
+        }
+        void tick(float dt){
+            if(phase==Idle)return;
+            if(phase!=Leaving||time>=0)time+=phase==Flight?advance(dt):dt;
+            if(overlap>0){
+                prior+=dt;
+                overlap=std::max(0.f,overlap-dt);
+            }
+            if(phase==Leaving){
+                weight=std::max(0.f,weight-dt*5.42f);
+                if(weight==0)phase=Idle;
+            }else{
+                weight=std::min(1.f,weight+dt*9.4f);
+                if(phase==Settling&&time>air+1.074f)phase=Leaving;
+            }
+        }
+        float blend()const{return smooth(weight);}
+    } verticalJump;
+    // The same shoe positions anchor a quiet stance, a start and
+    // a two-foot jump. A small stagger leaves both balls loaded.
+    static V stanceOffset(V face,V across,float side,float crouch=0){
+        return across*(side*(.146f+crouch*.033f))+face*(side*.018f-.037f+.028f*crouch);
+    }
+    bool standingRoom(Scene scene,float dt){
+        if(len2(torso)<.9f)torso=forward;
+        V across=cross(torso,up);
+        auto sole=[&](float side){
+            V heel=p+stanceOffset(torso,across,side);
+            return ray(heel+up*.14f,-up,.154f,scene);
+        };
+        auto a=sole(-1),b=sole(1);
+        if(!a||!b||fabsf(a.t-b.t)>.016f)return false;
+        float room=3.f,front=1.2f,back=.95f;
+        for(float x:{-.251f,0.f,.251f}){
+            V base=p+across*x;
+            if(auto roof=ray(base+up*.89f,up,room-.89f,scene))
+                room=std::min(room,.89f+roof.t);
+            for(float y:{.75f,1.32f,1.82f}){
+                if(auto face=ray(base+up*y,torso,front,scene))front=face.t;
+                if(auto rear=ray(base+up*y,-torso,back,scene))back=rear.t;
+            }
+        }
+        // Reserve clearance for the hood. Use whole physics ticks so
+        // the feet reach their last airborne pose together at impact.
+        using Stand=StandingJump;
+        auto& jump=verticalJump;
+        float span=std::max(.031f,room-height-.088f);
+        float duration=sqrtf(8.f*span/Stand::gravity);
+        jump.duration=std::min(Stand::air,std::floor(duration/dt)*dt);
+        jump.overhead=ease(2.99f,2.719f,room);
+        jump.tight=std::max(ease(1.162f,.828f,front),ease(.86f,.599f,back));
+        jump.front=ease(.592f,.312f,front);
+        jump.duck=ease(2.008f,1.876f,room);
+        for(int i=0;i<2;i++){
+            V axis=i?across:-across;
+            float gap=.643f;
+            for(float y:{.77f,1.41f,1.98f}){
+                auto face=ray(p+up*y,axis,.813f,scene);
+                if(face){
+                    float along=dot(axis,-face.normal);
+                    float distance=dot(p+up*y-face.point,face.normal);
+                    gap=std::min(gap,lerp(.643f,distance,ease(.307f,.508f,along)));
+                }
+            }
+            jump.side[i]=ease(.527f,.359f,gap);
+        }
+        return true;
+    }
     // Displacement of the load-bearing leg, in metres. A running
     // catch has less time before the shoe rolls off the ground. A
     // two-foot catch can keep yielding through the next quarter second.
     struct Landing {
         float depth=0,speed=0,rate=13.f,head=0;
+        static constexpr float paired=.34f;
         bool feet=false;
         void catchFall(float down,float pace){
-            feet=pace<.134f;
+            feet=pace<paired;
             float stride=ease(.42f,8.7f,pace);
             rate=lerp(12.42f,25.f,stride);
             speed=std::min(10.47f,down*.896f)*lerp(1.f,.361f,stride)*ease(2.17f,6.88f,down);
@@ -329,7 +420,8 @@ struct Runner {
         return takeoff.contact();
     }
     bool plantedPair()const{
-        return absorption.feet&&absorption.depth>0&&grounded&&speed()<.134f&&!slide&&
+        bool braced=verticalJump.phase==StandingJump::Loading||verticalJump.phase==StandingJump::Settling;
+        return (braced||(absorption.feet&&absorption.depth>0))&&grounded&&speed()<Landing::paired&&!slide&&
                !wall&&!grip.active&&roll<=0&&reach.left<=0&&!seat.active;
     }
     V gait{},torso{};
@@ -1230,6 +1322,7 @@ struct Runner {
         jumpAge+=dt;
         readyGrip=0;
         decay(grip.lock);decay(spring);decay(bound);held=input.jumpDown?held+dt:0;
+        verticalJump.tick(dt);
         if(input.jump){buffer=.168f;roll=0;}
         V wish=limit(forward*input.advance+right()*input.sideways,1.f);
         float effort=len(wish);
@@ -1502,6 +1595,37 @@ struct Runner {
             }
             wall=false;
         }
+        // A sprint, a carrier or a field must still get the regular
+        // launch velocity. A direction pressed during the dip interrupts it.
+        auto& jumpInPlace=verticalJump;
+        using Stand=StandingJump;
+        bool atRest=grounded&&strideAllowed&&!carrier&&pace<.04f&&effort<.025f&&
+            !slide&&!covered&&skid<=0&&stepping<.032f;
+        bool verticalReady=atRest&&!down&&compression<.04f&&
+            step.tail<=0&&dot(floorN,up)>.9997f;
+        bool verticalPush=false;
+        bool still=atRest&&(input.jump||jumpInPlace.phase==Stand::Loading);
+        if(jumpInPlace.phase==Stand::Loading){
+            if(!verticalReady||jumpInPlace.time>=.5f*dt){
+                verticalPush=verticalReady;
+                jumpInPlace.phase=verticalPush?Stand::Flight:Stand::Leaving;
+                if(verticalPush){
+                    jumpInPlace.time=jumpInPlace.advance(dt);
+                    jumpInPlace.airborne=true;
+                }
+                buffer=.1f;
+            }else buffer=0;
+        }else if(buffer>0&&verticalReady&&jumpInPlace.phase==Stand::Settling&&standingRoom(scene,dt)){
+            jumpInPlace.loadAgain();
+            buffer=0;
+        }else if(input.jump&&buffer>0&&verticalReady&&(jumpInPlace.phase==Stand::Idle||
+                 (jumpInPlace.phase==Stand::Leaving&&jumpInPlace.time>=Stand::air+1.f))&&strike==0){
+            // A buffered rebound from a moving jump has already gathered
+            // on the way down. Only a fresh press starts the full dip.
+            jumpInPlace={Stand::Loading,dt-Stand::load,0};
+            if(standingRoom(scene,dt))buffer=0;
+            else jumpInPlace={};
+        }
         // A deep slide needs the foot to come back under the hip.
         // Keep the jump buffered until that step, or the edge of the floor.
         bool loading=skid>shoeCatch()-.034f*ease(.37f,.93f,slideDepth);
@@ -1522,6 +1646,10 @@ struct Runner {
                     }
                     else if(slideJump&&slideTime>.16f&&slideTime<.6f)reward(Link::Slide,.57f);
                 }
+                // Semi-implicit integration subtracts gravity before
+                // moving. Cross the floor skin on the final tick.
+                if(verticalPush)jump=.5f*Stand::gravity*(jumpInPlace.duration+dt)-.002f;
+                else if(still)jump=5.02f;
                 launch(jump,ev,Cue::Jump);
             }else if(wall||wallGrace>0){
                 V normal=norm(reject(wallN,up));
@@ -1563,6 +1691,8 @@ struct Runner {
         }
         V planar=limit(reject(v,up),23.f);
         float pullDown=wall?0.f:grounded?24.f:floating?10.8f:24.8f;
+        if(jumpInPlace.airborne&&!grounded&&!wall&&strideAllowed)
+            pullDown=lerp(Stand::gravity,pullDown,ease(Stand::air,Stand::air+.11f,jumpAge));
         if(wind>0&&!grounded&&!wall){
             float velocity=dot(v,up);
             float lift=std::clamp(24.8f+(18.5f-velocity)*2.3f,0.f,58.f)*wind;
@@ -1789,12 +1919,31 @@ struct Runner {
             }
             previousStep.active=false;
         }
+        auto& jump=verticalJump;
+        using Stand=StandingJump;
+        if(grounded||wall||step.active||scramble.active||grip.active||reach.left>0||seat.active)jump.airborne=false;
+        if(jump.phase==Stand::Flight){
+            // Air control can carry us over an edge, or to a higher
+            // floor. Only play the two-foot catch on a level return.
+            if(grounded&&fabsf(jump.time-Stand::air)<.038f){
+                jump.phase=Stand::Settling;
+                jump.time=Stand::air;
+            }else if(grounded||jump.time>Stand::air||speed()>1.84f){
+                jump.phase=Stand::Leaving;
+            }
+        }
+        if(jump.phase!=Stand::Idle&&jump.phase!=Stand::Leaving){
+            bool interrupt=wall||grip.active||seat.active||reach.left>0||scramble.active||
+                step.active||roll>0||(!grounded&&jump.phase==Stand::Loading);
+            if(jump.phase==Stand::Settling&&(!grounded||speed()>.109f||in.duck))interrupt=true;
+            if(interrupt)jump.phase=Stand::Leaving;
+        }
         if(standing&&!grounded)kickOff=lastStep<.5f?1.f:-1.f;
         if(jumpAge==0||wall||grip.active||seat.active||reach.left>0||scramble.active||
            roll>0||(grounded&&strike<=0))leap={};
         if(jumpAge==0){
             takeoff={};
-            if(plantable&&!grounded&&reach.left<=0&&!grip.active)leaveGround(scene,prev);
+            if(plantable&&!grounded&&!jump.airborne&&reach.left<=0&&!grip.active)leaveGround(scene,prev);
         }
         takeoffStep(dt);
         if(leap.active){

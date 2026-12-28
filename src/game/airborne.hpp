@@ -3,6 +3,191 @@
 
 namespace gs {
 
+// Countermovement from a standstill. Angles are local to the travelling
+// rib cage. During flight the pelvis moves around the ballistic centre
+// of mass. The heels lift and return about the same two forefeet.
+struct VerticalStroke {
+    float t=0,weight=0,prior=0,mix=0;
+    V hip{},bend{},load{},roll{};
+    float tight=0,low=0,front=0,sideRoom[2]{};
+    VerticalStroke()=default;
+    explicit VerticalStroke(const Runner& r){
+        weight=r.verticalJump.blend();
+        if(weight==0)return;
+        t=r.verticalJump.time;
+        tight=r.verticalJump.tight;
+        low=r.verticalJump.overhead;
+        front=r.verticalJump.front;
+        for(int i=0;i<2;i++)sideRoom[i]=r.verticalJump.side[i];
+        prior=r.verticalJump.prior;
+        mix=ease(0,.266f,r.verticalJump.overlap);
+        // Hip height, fore-aft offset, heel angle. Trunk pitch, nod,
+        // pelvic pitch. At contact both the knee and ankle are yielding.
+        struct Key {float t;V base,angle;};
+        constexpr Key curve[]={
+            {-.825f,{.994f,-.029f,  0},{ 3,   0, 0}},
+            {-.731f,{.939f,-.091f,  0},{25,  12, 7}},
+            {-.593f,{.803f,-.157f,  0},{48,  16,19}},
+            {-.454f,{.624f,-.203f,  0},{57,  11,27}},
+            {-.366f,{.584f,-.196f,  0},{58,   5,29}},
+            {-.294f,{.609f,-.161f,  0},{54,  -3,27}},
+            {-.202f,{.691f,-.121f,  0},{42, -12,23}},
+            {-.113f,{.785f,-.091f, -1},{32,-26,16}},
+            {-.041f,{.941f,-.052f, -7},{25,-29,11}},
+            {-.018f,{1.005f,-.023f,-16},{20,-29,9}},
+            { .000f,{1.049f,-.003f,-26},{17,-28, 7}},
+            { .052f,{1.197f,.029f,-33},{13,-24, 6}},
+            { .162f,{1.408f,.053f,-38},{ 6,-22, 1}},
+            { .301f,{1.508f,.064f,-32},{ 0,-25, 0}},
+            { .450f,{1.413f,.076f,-29},{-5,-24,-2}},
+            { .558f,{1.211f,.098f,-32},{-7,-27,-5}},
+            { .604f,{1.101f,.105f,-38},{-7,-26,-6}},
+            { .625f,{1.042f,.102f,-39},{-7,-25,-7}},
+            { .646f,{1.002f,.091f,-31},{-6,-25,-7}},
+            { .683f,{.894f,.063f,-10},{-4,-26,-6}},
+            { .746f,{.764f,-.004f,  0},{ 4,-30,-1}},
+            { .842f,{.678f,-.076f,  0},{17,-32, 8}},
+            { .928f,{.642f,-.137f,  0},{24,-29,13}},
+            {1.012f,{.664f,-.158f,  0},{27,-27,13}},
+            {1.138f,{.760f,-.155f,  0},{24,-25,12}},
+            {1.313f,{.917f,-.094f,  0},{11,-17, 6}},
+            {1.472f,{.990f,-.042f,  0},{ 3,   0, 2}},
+            {1.616f,{.987f,-.028f,  0},{ 2,   6, 1}},
+            {1.781f,{.994f,-.029f,  0},{ 3,   1, 0}}
+        };
+        hip=MotionKey::read(curve,t,&Key::base);
+        // Keys include the rise and fall so the tangent through toe-off
+        // and contact stays continuous. Apply that part via the capsule.
+        if(t>0&&t<Runner::StandingJump::air)
+            hip.x-=Runner::StandingJump::arc(t);
+        bend=MotionKey::read(curve,t,&Key::angle);
+        if(mix>0){
+            hip=lerp(hip,MotionKey::read(curve,prior,&Key::base),mix);
+            bend=lerp(bend,MotionKey::read(curve,prior,&Key::angle),mix);
+        }
+        hip.z=std::min(0.f,hip.z*rad);
+        bend*=rad;
+        hip.y*=1.f-.54f*tight;
+        bend.x*=1.f-.53f*tight;
+        bend.z*=1.f-.42f*tight;
+        if(front>0){
+            // Sit back from a close wall. With the shins upright, a
+            // smaller bend keeps the knees and the hood inside the gap.
+            float fold=ease(.97f,.637f,hip.x);
+            hip.y-=front*(.079f+.105f*fold+.023f*ease(.427f,.617f,t)*ease(.807f,.669f,t));
+            hip.x+=.127f*fold*front;
+            bend.x-=.14f*front*fold;
+        }
+        float tuck=r.verticalJump.duck;
+        float bob=ease(-.128f,.023f,t)*ease(.771f,.623f,t);
+        hip.x-=.084f*tuck*bob;
+        bend.y+=.234f*tuck*bob;
+        // Weight shifts onto one leg through the catch. Bank the
+        // shoulder line separately so the neck can stabilise the gaze.
+        // Lateral hip travel, spine lean and waist twist, then roll of
+        // the waist, shoulders and head.
+        struct Balance {float t;V shift,bank;};
+        constexpr Balance keys[]={
+            {-.825f,{.008f,-.012f, .03f},{-1,-2,-2}},
+            {-.425f,{.017f,-.033f, .03f},{-4, 2,-2}},
+            {-.148f,{.009f, .036f,-.04f},{-5,-3,-1}},
+            { .000f,{.015f, .023f,-.03f},{-2,-1,-1}},
+            { .227f,{.025f, .008f,-.02f},{ 0,-3, 1}},
+            { .515f,{.033f, .046f,-.02f},{-1,-4, 2}},
+            { .638f,{.035f, .069f,-.04f},{-3,-4, 1}},
+            { .861f,{.056f, .053f,-.09f},{ 3,-3, 1}},
+            {1.067f,{.079f, .033f,-.03f},{ 4,-6, 1}},
+            {1.290f,{.088f, .028f, .00f},{ 1,-7, 2}},
+            {1.531f,{.059f, .033f,-.06f},{-2,-4, 3}},
+            {1.807f,{.010f, .005f, .00f},{-1, 0, 1}}
+        };
+        load=MotionKey::read(keys,t,&Balance::shift);
+        roll=MotionKey::read(keys,t,&Balance::bank);
+        if(mix>0){
+            load=lerp(load,MotionKey::read(keys,prior,&Balance::shift),mix);
+            roll=lerp(roll,MotionKey::read(keys,prior,&Balance::bank),mix);
+        }
+        roll*=rad;
+        float lean=sideRoom[0]-sideRoom[1];
+        load.x=lerp(load.x,.074f*lean,fabsf(lean));
+        load.y+=lean*.072f;
+        // At full extension a side shift costs some vertical reach.
+        float offset=fabsf(lean)+.47f*front;
+        hip.x-=.009f*offset*ease(-.048f,-.003f,t)*ease(.115f,.006f,t);
+    }
+    ArmStroke arm(V f,V up,float side)const{
+        // Shoulder swing, elbow flexion, elevation out to the side.
+        // Swivel is measured about the humerus. The wrist trails the
+        // backswing, then straightens as the hands pass the brow.
+        struct Key {float t;V angles,hand;};
+        constexpr Key curve[]={
+            {-.825f,{  3,19, 9},{ 20, 3,.44f}},
+            {-.749f,{ 16,44,11},{ 21,-3,.57f}},
+            {-.667f,{ -2,28,15},{ 14,-5,.71f}},
+            {-.568f,{-38,24,16},{  7, 1,.79f}},
+            {-.468f,{-76,15, 4},{  8, 5,.85f}},
+            {-.392f,{-76,15, 4},{ 12, 1,.90f}},
+            {-.300f,{-35,22,14},{ -6,-4,.83f}},
+            {-.226f,{ 13,26,14},{ 13,-6,.78f}},
+            {-.165f,{ 63,36,10},{ 24,-2,.86f}},
+            {-.108f,{105,46, 8},{ 31, 5,.83f}},
+            {-.047f,{135,51,11},{ 34, 5,.76f}},
+            { .024f,{151,54,12},{ 38, 2,.69f}},
+            { .151f,{154,57,19},{ 43, 5,.77f}},
+            { .317f,{148,56,19},{ 47, 1,.81f}},
+            { .462f,{135,59,21},{ 46, 1,.82f}},
+            { .558f,{124,59,24},{ 45, 3,.86f}},
+            { .632f,{104,71,26},{ 42, 6,.89f}},
+            { .710f,{ 69,79,29},{ 33, 8,.94f}},
+            { .791f,{ 41,69,22},{ 23, 7,.96f}},
+            { .902f,{ 19,41,15},{  5, 2,.86f}},
+            {1.010f,{  4,26,16},{ -7, 1,.78f}},
+            {1.134f,{ -8,27,13},{ -7,-1,.74f}},
+            {1.342f,{  4,39,13},{ 13, 0,.58f}},
+            {1.541f,{ 19,51,11},{ 23,-2,.53f}},
+            {1.746f,{  4,30,10},{ 19, 1,.43f}}
+        };
+        float age=t+side*.004f+.032f*ease(-.791f,-.609f,t)*ease(1.643f,1.303f,t);
+        auto pose=MotionKey::read(curve,age,&Key::angles);
+        auto hand=MotionKey::read(curve,age,&Key::hand);
+        if(mix>0){
+            pose=lerp(pose,MotionKey::read(curve,prior+.032f,&Key::angles),mix);
+            hand=lerp(hand,MotionKey::read(curve,prior+.032f,&Key::hand),mix);
+        }
+        // Narrow rooms need the elbow to travel beside the ribs.
+        // Under a beam let the hands peak in front of the sternum.
+        if(low>0||tight>0){
+            float sweep=ease(-.237f,.019f,t)*ease(.969f,.543f,t);
+            float wind=ease(-.733f,-.465f,t)*ease(-.192f,-.387f,t);
+            float lift=low*ease(47.f,122.f,pose.x);
+            pose=lerp(pose,{28+24*sweep,63+10*sweep,21},lift);
+            hand=lerp(hand,{23,4,.79f},lift);
+            V close={bend.x/rad-7-3*wind-12*sweep,17+4*wind+43*sweep,16+11*wind+21*sweep};
+            pose=lerp(pose,close,tight);
+            hand=lerp(hand,{3+21*sweep,1,.73f+.1f*sweep},tight);
+        }
+        float sideWall=sideRoom[side>0];
+        if(sideWall>0){
+            // In a very narrow lane the hand cannot pass between the
+            // thigh and the wall. Fold the forearm in front of the
+            // ribs instead, keeping the other arm free to drive.
+            float gather=ease(-.289f,.011f,t)*ease(.961f,.438f,t);
+            float back=ease(-.792f,-.451f,t)*ease(-.145f,-.362f,t);
+            V brace={bend.x/rad+10.f+28*gather-12*back,
+                     94.f-21*gather+23*back,7.f};
+            float crossing=4*sideWall*(1.f-sideWall)*ease(67.f,-12.f,pose.x);
+            pose=lerp(pose,brace,sideWall);
+            hand=lerp(hand,{23.f+9*gather,1.f,.541f+.201f*gather},sideWall);
+            // Turn the palm in after the forearm has cleared the knee.
+            pose.z+=10.f*crossing;
+            hand.x-=24.f*crossing;
+        }
+        float swivel=.09f+.589f*ease(62.f,131.f,pose.x);
+        float release=ease(-.179f,-.068f,t)*ease(.268f,.009f,t);
+        return {f,up,side,pose,hand.x*rad,hand.y*rad,swivel,hand.z+.21f*release};
+    }
+};
+
 // Seconds from the last toe leaving the floor. The recovery of the
 // push leg and the opening of the lead leg have different timing. A
 // ground prediction can interrupt either, including on a higher roof.

@@ -45,11 +45,15 @@ struct Skeleton {
         // into the palm, then wraps across the index on a tight grip.
         const Basis palm=pose[root+Hand].b;
         const float curl=sat(1.f-open);
+        // The glove is modelled with the fingers flexed about 22 degrees.
+        // On an unloaded swing let them trail the knuckles in extension.
+        // Fade into the actual support pose as the palm takes the load.
+        float release=hold?0.f:ease(.164f,.946f,open);
         for(int digit=0;digit<5;digit++){
             int parent=root+Hand,first=root+Fingers+3*digit;
             bool thumb=digit==4;
             float wrap=curl*(1.03f-.053f*digit);
-            float relaxed=hold?0.f:ease(.08f,.46f,open)*ease(1.f,.935f,open);
+            float relaxed=hold?0.f:ease(.08f,.46f,open)*(1-press);
             wrap=lerp(wrap,curl*(.83f-.047f*digit),relaxed);
             float flex[3]={.941f,1.56f,.847f};
             if(!hold){
@@ -77,14 +81,15 @@ struct Skeleton {
                     if(!j&&!hold)b=b.turn(palm.z,side*(.241f*ease(.91f,1.f,open)+.054f*relaxed+.422f*press));
                     b=b.turn(palm.y,(j==0?.359f:-.315f)*side*tuck);
                 }else{
-                    float splay=(1.48f-digit)*(.052f*(open-.52f)-.093f*relaxed);
+                    float splay=(1.48f-digit)*(.052f*(open-.52f)-(.093f-.041f*release)*relaxed);
                     if(!j){
                         const float extend[4]={.513f,.508f,.492f,.495f};
                         b=b.turn(palm.x,-splay).turn(palm.z,side*extend[digit]*press);
                     }
-                    // The metacarpals in the rest glove incline into the
-                    // palm. Uncup them as the fingers swing open.
-                    if(!j)b=b.turn(palm.z,side*(.226f*relaxed*open*(1.f-press)));
+                    if(!j){
+                        float lift=(.361f+.022f*digit)*release;
+                        b=b.turn(palm.z,side*lift*(1-press));
+                    }
                     b=b.turn(palm.z,-side*flex[j]*wrap);
                 }
                 place(k,parent,b);
@@ -200,6 +205,13 @@ struct Skeleton {
                 float gap=leaving?dot(ball-r.takeoff.sole.at,n):dot(ball-r.p-r.up*radius,n)+radius;
                 float roll=asinf(std::clamp(-dot(l.along,n),0.f,.846f));
                 load=std::max(load,roll*ease(.082f,.004f,gap));
+            }
+            if(r.verticalJump.phase==Runner::StandingJump::Flight){
+                float t=r.verticalJump.time;
+                float hinge=asinf(std::clamp(-dot(l.along,r.up),0.f,.846f));
+                float span=r.verticalJump.duration/Runner::StandingJump::air;
+                float rise=Runner::StandingJump::arc(t)*sq(span);
+                load=std::max(load,hinge*ease(.128f,.014f,rise));
             }
             foot(start(i),l,p.pelvis,belt.x,load);
             auto& hand=r.palms[i];

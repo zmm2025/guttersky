@@ -1,5 +1,5 @@
 #pragma once
-#include "game/runner.hpp"
+#include "game/airborne.hpp"
 #define RAYMATH_DISABLE_CPP_OPERATORS
 #include "raymath.h"
 
@@ -60,6 +60,13 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
         r.step.distance=lerp(prev.step.distance,r.step.distance,f);
     }
     step(r.previousStep,prev.previousStep.active?prev.previousStep:prev.step);
+    r.verticalJump.weight=lerp(prev.verticalJump.weight,next.verticalJump.weight,f);
+    if(prev.verticalJump.weight>0&&next.verticalJump.weight>0&&
+       fabsf(next.verticalJump.time-prev.verticalJump.time)<.1f){
+        r.verticalJump.time=lerp(prev.verticalJump.time,next.verticalJump.time,f);
+        r.verticalJump.prior=lerp(prev.verticalJump.prior,next.verticalJump.prior,f);
+        r.verticalJump.overlap=lerp(prev.verticalJump.overlap,next.verticalJump.overlap,f);
+    }
     r.takeoff.lower=lerp(prev.takeoff.lower,next.takeoff.lower,f);
     r.absorption.head=lerp(prev.absorption.head,next.absorption.head,f);
     if(prev.leap.active&&next.leap.active&&next.jumpAge>=prev.jumpAge){
@@ -102,7 +109,10 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     // Keep it inside the horizontal radius used by the collision capsule.
     float down=ease(.35f,1.38f,-r.pitch);
     p+=r.forward*(.079f+.187f*down+.034f*r.vaultPose+.121f*r.pushOff*(1.f-down));
-    p+=r.gait*((.141f*r.landing+.073f*r.landingSoon-.116f*r.brakeLoad)*(1.f-down)*motion);
+    // Gait may reverse in a single tick when starting backwards.
+    // At rest there is no forward momentum to carry into a landing.
+    float carry=ease(.207f,2.93f,r.speed());
+    p+=r.gait*((.141f*r.landing+.073f*r.landingSoon-.116f*r.brakeLoad)*(1.f-down)*motion*carry);
     if(r.skid>0){
         float drive=r.slideDrive(),sit=r.slideSeat(),load=r.slideLoad();
         V n=r.floorN;
@@ -199,6 +209,27 @@ inline Lens eyes(const Runner& r,float fov,float motion){
             nod-=wind*.034f;
             p+=(r.forward*.047f-r.up*.046f)*(wind*motion);
         }
+    }
+    if(r.verticalJump.weight>0){
+        VerticalStroke stroke(r);
+        // Preserve mouse aim as the rib cage folds. Let the viewpoint
+        // follow the height and some of the forward motion of the brow.
+        float pitch=stroke.bend.x;
+        float dip=stroke.hip.x-.994f;
+        float lead=stroke.hip.y+.029f+.416f*sinf(pitch);
+        float high=dip+.428f*(cosf(pitch)-1.f);
+        float w=stroke.weight;
+        float altitude=std::min(r.clearance-.075f,1.626f+high)-r.takeoff.lower;
+        V body=norm(reject(r.torso,r.up),r.forward);
+        p+=r.up*(w*(altitude-dot(p-r.p,r.up)))+body*(lead*w);
+        p+=cross(body,r.up)*((stroke.load.x+.27f*stroke.load.y)*w*motion);
+        // Looking at a shoe during the dip still has to leave room
+        // for the near plane when looking toward a close partition.
+        float narrow=std::max({stroke.tight,stroke.sideRoom[0],stroke.sideRoom[1]});
+        V flat=reject(p-r.p,r.up);
+        p+=(limit(flat,.234f)-flat)*(w*narrow);
+        bank+=stroke.roll.z*(.48f*w*motion);
+        nod-=w*(.106f*pitch+.165f*stroke.bend.y);
     }
     float angle=nod*motion*ease(1.546f,1.149f,nod<0?-r.pitch:r.pitch);
     V dir=rotate(r.facing(),right,angle);

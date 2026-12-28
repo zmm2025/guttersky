@@ -158,7 +158,7 @@ inline void Runner::leaveGround(Scene scene,V base){
         V face=norm(reject(torso,up),forward),wide=cross(face,up);
         auto toe=[&](float side){
             Footprint foot;
-            auto hit=Footfall::ground(scene,base+(wide*.121f+face*.054f)*side,up);
+            auto hit=Footfall::ground(scene,base+stanceOffset(face,wide,side),up);
             if(hit&&fabsf(dot(hit.point-base,up))<.096f)
                 foot.place(hit,face+wide*(.114f*side),Support::Floor);
             return foot;
@@ -174,11 +174,13 @@ inline void Runner::leaveGround(Scene scene,V base){
     // time in the entire hop than a full countermovement would need.
     float gravity=floating?10.8f:24.8f;
     t.launch=std::max(1.f,dot(v,up)+gravity*gs::tick);
+    // Finish the release before a short jump can meet the same floor.
+    t.window=std::min(t.window,2*t.launch/gravity);
     auto roof=ray(base+up*(height-.051f),up,1.793f,scene);
     if(roof&&dot(roof.normal,up)<-.81f&&skid<=.001f){
         float space=std::max(.012f,roof.t-.051f);
         float lift=2*space/(t.launch+sqrtf(std::max(0.f,sq(t.launch)-2*gravity*space)));
-        t.window=lift+sqrtf(2*space/gravity);
+        t.window=std::min(t.window,lift+sqrtf(2*space/gravity));
         if(t.other.fixed)t.lift=std::clamp(.361f*t.window,.038f,t.lift);
     }
     t.push=ease(.014f,.064f,t.lift-t.land);
@@ -300,6 +302,17 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
     }
     float rate=lerp(12.f,2.15f,takeoffLoad());
     if(skid>.041f)rate=lerp(rate,5.77f,slideWeight);
+    // Keep both toes planted through the load and catch. The mouse
+    // can still turn the head. In clear space let the runner change
+    // facing between toe-off and the start of the landing stroke.
+    const auto& jump=verticalJump;
+    if(jump.phase!=StandingJump::Idle){
+        float space=1.f-std::max({jump.tight,jump.side[0],jump.side[1]});
+        float free=ease(.008f,.163f,jump.time)*ease(.618f,.427f,jump.time);
+        float pivot=ease(1.362f,1.79f,jump.time);
+        float exit=jump.phase==StandingJump::Leaving?1.f-jump.blend():0.f;
+        rate*=std::max({.538f*free*space,pivot,ease(.046f,3.43f,pace),exit});
+    }
     torso=rotate(forward,up,old+std::clamp(yaw,-rate*dt,rate*dt));
     // Let a runner gather both arms while still a step away. A tall
     // wall needs a higher catch than a rail or a door frame.
@@ -412,7 +425,7 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
                    pace<.714f&&phase>.205f&&phase<.267f&&stridePath.back<.12f;
         if(!grounded||phase<.17f||skid>0||step.active)foot.first=0;
         if(start&&!foot.fixed){
-            V mark=p+cross(torso,up)*(side*.121f)+torso*(side*.054f);
+            V mark=p+stanceOffset(torso,cross(torso,up),side);
             auto hit=Footfall::ground(scene,mark,up);
             if(hit){
                 foot.place(hit,norm(torso+cross(torso,up)*(.114f*side)),Support::Floor);
