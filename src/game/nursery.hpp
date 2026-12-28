@@ -65,7 +65,8 @@ inline void Borough::nursery(){
         for(float z:{5.80f,6.88f})clad({-7.48f,.448f,z},{8.95f,.171f,.134f},Finish::Wood);
         for(int j=0;j<6;++j)
             prop(Monument::Reed,{-11.56f+1.22f*j,.51f,6.28f},{},.74f+j%3*.31f);
-        trough({-10.32f,4.32f,-.54f},4.63f,.84f,.47f,Basis::along(-Z),2.38f,.39f);
+        // Hang over the rear wall, leaving a clear landing at the intake.
+        trough({-10.32f,4.32f,-3.01f},4.63f,.84f,.47f,Basis::along(-Z),2.38f,.39f);
         trough({-9.46f,4.32f,4.21f},3.62f,.86f,.42f,{},1.41f,.39f);
         trough({-12.23f,-1.12f,-22.57f},8.8f,1.49f,.77f,west,4.34f,.65f);
     }

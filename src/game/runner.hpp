@@ -64,13 +64,14 @@ struct Reach {
     bool planted=false;
     float approach=0,allowance=0,eyeHeight=0,incoming=0,inset=0,depth=0;
     bool spring=false;
-    float preload=.31f;
+    float preload=.31f,takeoffDrop=0;
     V edge=X,normal=Y;
     // Offsets from the hand travel in the frame of the moving sill.
     std::array<V,2> foothold{},press{};
     V stepOn{};
     Kind coping=Kind::Concrete;
     Tread topTread=Tread::Default;
+    float lateJump()const{return ease(.068f,.27f,takeoffDrop);}
     float shortPull()const{return ease(1.918f,1.168f,rise);}
     float drive(int i)const{
         if(len2(foothold[i])<.001f)return 0;
@@ -208,6 +209,20 @@ struct Runner {
     static constexpr float wallCycle=.401f;
     float wallStroke() const{return fmodf(wallTime+wallCycle-.105f,wallCycle);}
     float flight() const{return std::min(airTime,jumpAge);}
+    struct Flight {
+        float age=0,rise=0,gather=0,spread=0,weight=0;
+    } touchdown;
+    // Landing ends the physical flight immediately. Let the shoulders
+    // and unloaded leg finish the same airborne stroke into compression.
+    Flight followThrough()const{
+        if(grounded&&strike>0){
+            Flight a=touchdown;
+            a.age+=.17f-strike;
+            a.weight*=ease(.056f,.169f,strike);
+            return a;
+        }
+        return {flight(),dot(v,up),landingSoon,ease(.41f,.63f,airTime-jumpAge),grounded?0.f:airPose};
+    }
     struct WallStroke {
         V high,along,speed;
         float time,span;
@@ -216,13 +231,13 @@ struct Runner {
             along=norm(cross(high,r.wallN))*sign(dot(cross(high,r.wallN),r.v));
             speed=reject(r.v,r.wallN);
             time=r.wallStroke();
-            span=.511f/std::max(4.f,len(speed));
+            span=.472f/std::max(4.f,len(speed));
         }
-        V fingers() const{return norm(along+high*.425f);}
+        V fingers() const{return norm(along*.623f+high);}
         V reach(const Runner& r) const{
             V body=r.p-r.up*r.takeoff.lower;
             V mid=body-r.wallN*dot(body-r.wallPoint,r.wallN);
-            return mid+high*(1.334f+dot(speed,high)*.021f)+along*.487f-speed*time;
+            return mid+high*(1.407f+dot(speed,high)*.03f+.266f*r.takeoff.lower)+along*.455f-speed*time;
         }
     };
     float cadence()const{
@@ -256,7 +271,8 @@ struct Runner {
     }
     float coyote=.1f,buffer=0,airTime=0,hang=0,wallTime=0,wallLock=0,wallGrace=0;
     static constexpr float rollTime=.49f;
-    float slideLock=0,slideTime=0,slideDepth=0,slideSpeed=0,slideLead=1,roll=0,boost=0,plant=0,landing=0,runTime=0;
+    float slideLock=0,slideTime=0,slideDepth=0,slideSpeed=0,slideLead=1,slideCrouch=0;
+    float roll=0,boost=0,plant=0,landing=0,runTime=0;
     float stride=0,eye=1.625f,bob=0,lean=0,airPose=0,reachArm=0,compression=0;
     float recoil=0,recoilV=0,turnLean=0,strike=0,twist=0,fovSpeed=0,dropMeter=0;
     float wallSide=0,jumpAge=8,clearance=height;
@@ -298,6 +314,28 @@ struct Runner {
         V pivot{},along{},pole{},entry{};
         float lead=0,speed=0;
         float depth()const{return radius+(overhead?.027f:.044f);}
+        static constexpr float recovery=.39f;
+        float released()const{return recovery-lock;}
+        V inward()const{return -rotate(along,pole,angle);}
+        // Follow the ribs around the crossbar. The collision capsule
+        // follows a longer arc and comes up under the folded knees.
+        float hang(float ready)const{
+            return lock>0?1.f-ease(.008f,.251f,released()):ready;
+        }
+        struct SwingPose { V hips,down; };
+        SwingPose hangPose(V feet,V up)const{
+            V base=feet+up*.706f;
+            V down=along*sinf(angle)-up*cosf(angle);
+            float arc=length;
+            if(!active&&lock<=0){
+                // Arrive with the shoulder already moving along the
+                // arc. Take the remaining radial speed up in the reach.
+                V line=reject(base-pivot,pole);
+                down=norm(line,down);
+                arc+=.212f*tanhf((len(line)-arc)/.212f);
+            }
+            return {base+down*(1.085f-arc),down};
+        }
     } grip;
     float swing=0,readyGrip=0;
     bool grab(Scene scene,Input input,Events& ev,float dt);
@@ -330,6 +368,13 @@ struct Runner {
         float stroke=1;
     } scramble;
     float held=0,spring=0,ascent=0,bound=0;
+    // There can be a short drop between the last step on a wall and
+    // clearing space for a foot on the deck. Keep reaching at the apex.
+    bool seekingLip()const{
+        return scramble.used&&!scramble.active&&!grounded&&wallLock>0&&held>0&&
+               reach.left<=0&&dot(v,up)<0&&dot(scramble.out,forward)<-.67f&&
+               dot(p-scramble.contact,scramble.out)<.527f;
+    }
     V right() const{return norm(cross(forward,up),X);}
     V facing() const{return forward*cosf(pitch)+up*sinf(pitch);}
     float vaultLoad(float gap)const{
@@ -341,8 +386,14 @@ struct Runner {
     float vaultHips(float gap)const{
         // Measure from the plane under the palm. On a curve gravity
         // turns several degrees during flight, even over a flat stall.
-        float height=.943f+dot(reach.from-reach.hand,reach.normal);
-        float over=ease(-.031f,.874f,reach.phase());
+        // Preserve the difference between the rising capsule and the
+        // runner still pushing through the toe on a buffered jump.
+        float late=reach.lateJump();
+        float height=.943f-reach.takeoffDrop-.045f*late+dot(reach.from-reach.hand,reach.normal);
+        // Most of the lift happens on the push from the ground.
+        // The knees are already above the rim when the hand loads.
+        float rise=sat(reach.phase()/.786f);
+        float over=rise*(2.f-rise)-.13f*late*rise*sq(1.f-rise);
         float arc=lerp(height,.493f,over)+.083f*ease(.289f,-.886f,gap);
         if(reach.left<=0)arc+=.267f*std::clamp(dot(p-reach.hand,reach.normal),-.61f,0.f);
         return arc;
@@ -352,7 +403,10 @@ struct Runner {
     float vaultSupport(float gap)const{
         // The arm swings away before the legs have unfolded. Releasing
         // the tuck at the wrist's speed causes another hop after contact.
-        if(reach.left>0)return ease(.002f,.704f,reachArm);
+        if(reach.left>0){
+            // Blend out the original jump before its trailing shoe lifts.
+            return lerp(ease(.002f,.704f,reachArm),1.f,reach.lateJump());
+        }
         return ease(.014f,.077f,reachArm)*ease(-4.328f,-2.121f,gap);
     }
     static constexpr float sitRate=2.829f,standRate=2.39f,heelCatch=.497f,slideBrake=73.f;
@@ -419,7 +473,7 @@ struct Runner {
         plant=.11f;recoilV=std::max(-1.25f,recoilV-.56f);
         ev.emit(type,1,0,groundKind,tread);
     }
-    bool startReach(V dir,Scene scene,bool request,Events &ev){
+    bool startReach(V dir,Scene scene,bool request,Events &ev,bool rising=false){
         if(plant>.07f||boost>0||wall||reach.left>0||dot(dir,forward)<.4f)return false;
         if(!request&&speed()<4.25f)return false;
         float scan=std::clamp(speed()*(request?.25f:.132f)+.22f,.84f,request?3.65f:1.9f);
@@ -470,6 +524,10 @@ struct Runner {
         if(!request&&grounded&&!bar&&dot(floorN,up)>.68f&&
            dot(top.point-p,floorN)<.236f*dot(floorN,up))return false;
         bool high=rise>1.29f||scramble.active||(!grounded&&rise>.59f&&face.t<1.17f);
+        // Anticipate the sweep only while pushing off toward a low
+        // obstacle. Leave room for a full catch on a taller wall.
+        if(rising&&face.t>.893f&&(high||!takeoff.sole.fixed||
+            dot(top.point-takeoff.base,up)>height))return false;
         if(high&&face.t>1.38f)return false;
         // A tilted downward probe can hit anywhere on the cap. The
         // actual crease is the intersection of the two measured planes.
@@ -529,8 +587,11 @@ struct Runner {
         if(!clear(p+climb*(dot(top.point-p,climb)+.055f),up,crouched+.12f,radius,scene))return false;
         reach={seconds,seconds,rise,carry,p,target,top.point,dir,high};
         reach.coping=top.hit->kind;reach.topTread=footing(*top.hit);
-        reach.inset=inset;
+        reach.inset=inset;reach.takeoffDrop=takeoff.lower;
         reach.lead=dot(right(),dir)<-.043f?1.f:-1.f;
+        // A late vault can start partway through a running jump. The
+        // knee that is already driving must keep leading the transfer.
+        if(!high&&!grounded&&jumpAge<.51f)reach.lead=kickOff;
         reach.edge=norm(cross(top.normal,face.normal),right());
         reach.normal=top.normal;
         if(!high){
@@ -609,7 +670,7 @@ struct Runner {
             // Only one glove fits over the cap. Brace the other hand
             // against the face below it during the pull.
             int other=reach.lead<0;
-            auto brace=fitPad(face,reach.lip()-up*.228f+reach.edge*(other?.164f:-.164f),.05f);
+            auto brace=fitPad(face,reach.lip()-up*.228f+reach.edge*(other?.164f:-.164f),.005f);
             palms[other]={};
             if(rise>1.61f&&brace&&len2(brace.point-reach.lip())<sq(.469f))
                 palms[other].place(brace,up,Support::Climb);
@@ -624,6 +685,24 @@ struct Runner {
         if(!high&&grounded&&pace>5.25f&&rise>.37f){
             auto behind=ray(top.point+dir*.94f+up*.24f,-up,.74f,scene);
             reach.spring=bar||!behind||face.hit->kind==Kind::Vault||face.hit->kind==Kind::Counter;
+            if(reach.spring){
+                // The free leg needs a channel between the hand and the
+                // opposite foot. Find the ball of the foot on the actual
+                // tread, including the far edge of a narrow railing.
+                V pin=reach.lip()-reach.out()*std::min(reach.depth*.5f,.168f);
+                // Measure across from the hand target, so an oblique
+                // approach cannot eat into the width of the step.
+                pin+=reach.edge*dot(top.point-pin,reach.edge);
+                for(float width:{.311f,.257f}){
+                    V step=pin-reach.edge*(reach.lead*width);
+                    auto shoe=ray(step+top.normal*.124f,-top.normal,.192f,scene);
+                    if(!shoe||dot(shoe.normal,top.normal)<.971f||
+                       fabsf(dot(shoe.point-top.point,top.normal))>.021f)continue;
+                    reach.stepOn=shoe.point-top.point;
+                    break;
+                }
+                reach.spring=len2(reach.stepOn)>.001f;
+            }
             // A bench can have enough space for a vault under its awning
             // but no headroom for the second push. Check the rising arc,
             // including the space just beyond the planted shoe.
@@ -1053,6 +1132,9 @@ struct Runner {
                 float t=footPhase(1.f);
                 slideLead=(t<.314f||t>=.814f)?-1.f:1.f;
                 slide=true;slideTime=0;slideLock=.72f;
+                // A landing with slide held can start fully crouched.
+                // Carry that height into the drop instead of standing up.
+                slideCrouch=compression;
                 passedGate=false;underFor=0;
                 ev.emit(Cue::Rustle,1,slideLead*.28f);recoilV=-.33f;
             }
@@ -1179,8 +1261,11 @@ struct Runner {
             if(!down&&!slide&&skid<.219f&&input.advance>.1f&&startReach(dir,scene,buffer>0||input.jumpDown,ev)){doReach(scene,dt,ev,input);return;}
         }else{
             slide=false;
-            if(input.advance>.1f&&input.jumpDown&&(vertical<2.8f||ray(p+up*.357f,dir,.893f,scene))&&
-               startReach(dir,scene,true,ev)){doReach(scene,dt,ev,input);return;}
+            // Read a low obstacle early enough to gather during the
+            // rising step. A high catch still needs the wall within reach.
+            bool rising=vertical>=2.8f;
+            if(input.advance>.1f&&input.jumpDown&&(!rising||ray(p+up*.357f,dir,1.96f,scene))&&
+               startReach(dir,scene,true,ev,rising)){doReach(scene,dt,ev,input);return;}
         }
         V pathDir=norm(horiz,dir);
         bool touched=false;
@@ -1191,7 +1276,15 @@ struct Runner {
                 auto col=collide(p+up*.23f,up,1.15f,radius,s,wall?.36f:.31f);
                 if(!col||fabsf(dot(col.n,up))>.45f||fabsf(dot(col.n,forward))>.78f||
                     dot(dir,col.n)>.42f || (wallLock>0&&dot(col.n,lastWall)>.55f))continue;
-                if(-col.depth<closest&&fabsf(dot(norm(cross(up,col.n)),horiz))>3.67f){closest=-col.depth;found=col;}
+                if(-col.depth>=closest||fabsf(dot(norm(cross(up,col.n)),horiz))<=3.67f)continue;
+                // A foot grazing the edge just left behind is not a
+                // wall run. There must be a surface to brace against.
+                if(!wall||dot(wallN,col.n)<.5f){
+                    V shoulder=p+up*(1.18f-takeoff.lower);
+                    auto face=ray(shoulder,-col.n,radius+.379f,scene);
+                    if(!face||dot(face.normal,col.n)<.864f)continue;
+                }
+                closest=-col.depth;found=col;
             }
             if(found && (wallTime<1.46f||dot(wallN,found.n)<.42f)){
                 if(!wall||dot(wallN,found.n)<.5f){
@@ -1317,6 +1410,7 @@ struct Runner {
                 bool soft=input.duck&&falling>12.f;
                 if(soft)roll=rollTime;
                 recoilV=-std::max(.9f,force*(soft?2.4f:5.5f));
+                touchdown={flight(),-falling,landingSoon,ease(.41f,.63f,airTime-jumpAge),airPose};
                 impact=std::max(.17f,force);strike=.17f;
                 ev.emit(Cue::Land,.31f+force*.82f,0,groundKind,tread);
                 if(falling>14.f&&!soft)v*=std::max(.53f,1-(falling-14.f)*.028f);
@@ -1365,9 +1459,11 @@ struct Runner {
         bob=damp(bob,follow,42,dt);
         recoilV+=(-355*recoil-29*recoilV)*dt;recoil+=recoilV*dt;
         recoil=std::clamp(recoil,-.25f,.15f);
+        if(!slide)slideCrouch=approach(slideCrouch,0.f,dt*5.9f);
+        if(skid>.536f)slideCrouch=std::min(slideCrouch,ease(.896f,.536f,skid));
         float desired=h-.17f-pushOff*.128f-brakeLoad*(.103f-.04f*landing);
         if((slide||skid>0||takeoff.pressSpeed>0)&&!seat.active)
-            desired=lerp(desired,1.623f,slide||!grounded?1.f:ease(.571f,.992f,skid));
+            desired=lerp(desired,1.623f-.692f*slideCrouch,slide||!grounded?1.f:ease(.571f,.992f,skid));
         if(seat.active)desired=lerp(desired,.829f+.016f*ease(7,12,seat.pace),seated);
         // Raising the knees to swing or vault shortens the collision shape
         // without making the head dive when the ankle clears the obstacle.
@@ -1407,11 +1503,12 @@ struct Runner {
         float target=seat.active?ease(0,seat.duration*.87f,seat.age):0;
         seated=damp(seated,target,seat.active?36.f:15.f,dt);
         float fold=sat((height-h)/(height-crouched));
-        if(slide||takeoff.pressSpeed>0)fold=smooth(skid);
+        if(slide||takeoff.pressSpeed>0)fold=lerp(smooth(skid),1.f,slideCrouch);
         else if(skid>0)fold=std::max(smooth(skid),fold);
         compression=damp(compression,fold,18,dt);
         turnLean=damp(turnLean,0,10,dt);
         swing=damp(swing,grip.active?1.f:readyGrip,grip.active?68.f:readyGrip>0?39.f:18.f,dt);
+        if(grip.lock>0&&!grip.overhead)swing=1-ease(.004f,.171f,grip.released());
         ascent=damp(ascent,scramble.active?1.f:0.f,scramble.active?21.f:15.f,dt);
         lean=damp(lean,wall?wallSide:0.f,10,dt);
         float airborne=grounded?0.f:1.f;

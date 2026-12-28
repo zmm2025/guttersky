@@ -6,6 +6,58 @@
 using namespace gs;
 
 namespace {
+// Bone lengths and the unsigned angle are identical on both sides of
+// a flipped elbow. Check the bend plane against the moving rib cage.
+bool naturalArm(const Posture& pose,int i){
+    const auto& arm=pose.arms[i];
+    V u=norm(arm.joint-arm.root),v=norm(arm.end-arm.joint);
+    V line=norm(arm.end-arm.root);
+    V spine=norm(pose.chest-pose.pelvis);
+    V back=norm(cross(pose.shoulders,spine));
+    V pole=norm(reject(u,line));
+    V across=norm(cross(u,v));
+    if(!std::isfinite(dot(u,v)+arm.twist+dot(arm.bearing,across))||
+       dot(u,v)<cosf(150.f*rad)||dot(u,v)>cosf(8.f*rad))return false;
+    if(dot(arm.bearing,across)<cosf(24.f*rad)||fabsf(arm.twist)>106.f*rad)return false;
+    // Below shoulder height, carry the neutral elbow from the runner's
+    // side to the wrist by the shortest rotation of the entire arm.
+    if(dot(line,spine)<.46f){
+        V rest=back-(line-spine)*(dot(back,line)/(1-dot(spine,line)));
+        if(dot(pole,rest)<.17f)return false;
+    }
+    return true;
+}
+
+// Test the moving segments. The joints can be far apart while the
+// shin cuts right through the other thigh. Exclude the shared seat.
+struct Segment {
+    V a,b;
+    float radius;
+    float gap(const Segment& other)const{
+        V u=b-a,v=other.b-other.a,w=a-other.a;
+        float aa=dot(u,u),bb=dot(u,v),cc=dot(v,v),dd=dot(u,w),ee=dot(v,w);
+        float p=sat((bb*ee-cc*dd)/std::max(.0000001f,aa*cc-bb*bb));
+        float q=sat((bb*p+ee)/cc);
+        p=sat((bb*q-dd)/aa);
+        return len(w+u*p-v*q)-radius-other.radius;
+    }
+};
+std::array<Segment,3> outline(const Posture::Limb& l){
+    V heel=l.end-l.normal*.041f;
+    return {{{lerp(l.root,l.joint,.185f),l.joint,.089f},
+             {l.joint,l.end,.063f},
+             {heel-l.along*.024f,heel+l.along*.184f-l.normal*.012f,.064f}}};
+}
+float legRoom(const Posture& p){
+    auto left=outline(p.legs[0]),right=outline(p.legs[1]);
+    float clearance=1;
+    for(auto& a:left)for(auto& b:right)clearance=std::min(clearance,a.gap(b));
+    return clearance;
+}
+bool legsClear(const PoseTrack& track){
+    return legRoom(track.now)>=0&&legRoom(track.sample(.5f))>=0;
+}
+
 struct Check {
     PoseTrack track;
     int frames=0,errors=0,feet=0,hands=0,treads=0,wall=0,swing=0,ledge=0;
@@ -30,6 +82,7 @@ struct Check {
         track.advance(r,scene,frames*tick);
         auto& pose=track.now;
         auto mid=track.sample(.5f);
+        if(legRoom(pose)<0||legRoom(mid)<0)errors++;
         for(int i=0;i<2;i++){
             const auto& l=pose.legs[i];const auto& a=pose.arms[i];
             const auto& foot=r.soles[i];const auto& hand=r.palms[i];
@@ -37,6 +90,7 @@ struct Check {
             joint(a,track.last.arms[i],Posture::humerus,Posture::forearm,false);
             joint(mid.legs[i],l,Posture::thigh,Posture::shin,true);
             joint(mid.arms[i],a,Posture::humerus,Posture::forearm,true);
+            if(!naturalArm(pose,i)||!naturalArm(mid,i))errors++;
             V heel=l.end-l.normal*Posture::sole;
             V palm=a.end-a.normal*Posture::palm+a.along*.061f;
             if(r.wall){
@@ -152,6 +206,8 @@ int actual(Route route,bool flying=false){
         if(route==Lamp){
             auto lens=eyes(r,74.f,1.f);
             float eye=dot(lens.p,r.up);
+            if(r.grip.overhead&&(r.grip.active||r.grip.lock>0||r.swing>.2f)&&
+               len(lens.p-c.track.now.chest)>.34f)c.errors++;
             if(r.spring>.116f){
                 V neck=lens.p-c.track.now.chest;
                 if(dot(neck,r.up)<.069f||len(neck)>.34f||fabsf(eye-lastEye)>.147f)c.errors++;
@@ -200,14 +256,17 @@ int runningJumps(){
             in.jump=j==jump;
             r.tick(scene,{},in,ev);
             rig.advance(r,scene,j*tick);
+            if(!legsClear(rig))invalid++;
             float h=eyes(r,74,1).p.y;
             if(j>=jump){
                 eye=std::max(eye,fabsf(h-prevEye)/tick);
                 if(j==jump&&r.grounded)invalid++;
-                if(r.grounded)landed=true;
+                bool impact=r.grounded&&!landed;
+                if(impact)landed=true;
                 for(int s=0;s<2;s++){
                     auto& a=rig.now.arms[s];auto& l=rig.now.legs[s];
                     auto& b=rig.last.arms[s];auto& m=rig.last.legs[s];
+                    if(impact&&len((a.end-a.root)-(b.end-b.root))>.034f)invalid++;
                     for(auto pair:{std::pair{&a,&b},std::pair{&l,&m}}){
                         auto& [u,v]=pair;
                         hinge=std::max({hinge,angle(u->joint-u->root,v->joint-v->root),
@@ -253,6 +312,7 @@ int runCorners(){
             if(k==release){stop=r.p;distance=r.coast();}
             r.tick(scene,{},in,e);
             rig.advance(r,scene,k*tick);
+            if(!legsClear(rig))invalid++;
             if(k<begin-26)continue;
             auto& body=rig.now;
             V up=norm(body.chest-body.pelvis);
@@ -268,6 +328,82 @@ int runCorners(){
     }
     printf("Running turns radius %.3f, braking error %.3f, %d invalid\n",low,coast,invalid);
     return invalid||low<.199f||coast>.091f;
+}
+
+// A turn under load can put the next step through the planted leg.
+// Try each direction, both leads and a range of mouse speeds.
+// Check the lower leg while pivoting out of a backward crouch.
+// The endpoint on either side of this transition can be valid even
+// when interpolating the two bend planes puts one knee inside the other.
+int reverseCuts(){
+    Solid floor({0,-1,0},{240,2,240});Scene lane(&floor,1);
+    for(int side:{-1,1})for(bool strafe:{true,false})for(int phase:{0,4,12,18,22,31}){
+        Runner r;PoseTrack track;Events ev;
+        r.p={0,.001f,0};r.v=-Z*11.88f;
+        for(int k=0;k<227;k++){
+            int u=k-76-phase;
+            Input in{.advance=1};
+            if(u>=-58){
+                in.advance=u>97?0:-1;
+                in.sideways=strafe&&u<=97?side:0;
+                if(u>=0&&u<12)in.lookX=side*rad*158.f/12;
+                in.duck=u>=0&&u<65;
+                in.jump=u==47;
+            }
+            r.tick(lane,{},in,ev);
+            track.advance(r,lane,k*tick);
+            if(!legsClear(track))return 1;
+        }
+    }
+    return 0;
+}
+
+int changesOfDirection(){
+    Solid floor({0,-1,0},{240,2,240});
+    Scene lane(&floor,1);
+    int tries=0;
+    float clearance=1,peak=0,roll=0;
+    auto angle=[](V a,V b){return acosf(std::clamp(dot(norm(a),norm(b)),-1.f,1.f))/rad;};
+    for(int mode=0;mode<8;mode++)for(int phase=0;phase<50;phase+=2)
+    for(int side:{-1,1})for(int duration:{7,16,33,64}){
+        Runner r;PoseTrack track;Events ev;
+        r.p={0,.001f,0};r.v=-Z*11.88f;
+        tries++;
+        int start=49+phase;
+        for(int k=0;k<start+146;k++){
+            int u=k-start;
+            Input in{.advance=1};
+            if(u>=0&&u<=114){
+                float turn=side*pi/duration;
+                if(mode<3&&u<duration)in.lookX=turn*(.5f+.25f*mode);
+                if((mode==3||mode==4)&&u<duration+33){
+                    in.advance=mode==4;
+                    in.sideways=side;
+                }
+                if(mode==5){in.advance=-1;if(u<duration)in.lookX=turn*.48f;}
+                if(mode==6){in.advance=0;in.sideways=side;if(u<duration)in.lookX=turn*.5f;}
+                if(mode==7){
+                    in.jump=u==0;in.jumpDown=u<24;
+                    if(u>=39&&u<39+duration)in.lookX=turn*.5f;
+                }
+            }else if(u>114)in.advance=0;
+            r.tick(lane,{},in,ev);
+            track.advance(r,lane,k*tick);
+            if(u<0)continue;
+            clearance=std::min({clearance,legRoom(track.now),legRoom(track.sample(.5f))});
+            if(fabsf(track.now.headTurn)>1.21f||angle(track.last.headFacing(),track.now.headFacing())>12.f)
+                return 1;
+            for(int j=0;j<2;j++){
+                auto& a=track.now.legs[j];
+                auto& b=track.last.legs[j];
+                peak=std::max({peak,angle(a.joint-a.root,b.joint-b.root),angle(a.end-a.joint,b.end-b.joint)});
+                roll=std::max(roll,angle(a.along,b.along));
+            }
+        }
+    }
+    printf("Direction changes %d, leg clearance %.4f, knee %.1f shoe %.1f deg/tick\n",
+           tries,clearance,peak,roll);
+    return clearance<0||peak>20.f||roll>23.f;
 }
 
 // A sustained run can cross a second hand plant on a different part
@@ -287,7 +423,9 @@ int wallHands(){
         for(int i=0;i<132;i++){
             r.tick(lane,{},Input{.advance=1},ev,tick,Y);
             track.advance(r,lane,tick*i);
+            if(!legsClear(track))failed++;
             if(!r.wall)continue;
+            if(!naturalArm(track.now,side>0))failed++;
             auto& arm=track.now.arms[side>0];
             auto& old=track.last.arms[side>0];
             auto& pad=r.palms[side>0];
@@ -393,6 +531,8 @@ int pivots(){
             if(!took){in.advance=1;in.walk=walk;}
             r.tick(street,{},in,ev);
             body.advance(r,street,i*tick);
+            if(!legsClear(body))failed++;
+            if(!naturalArm(body.now,0)||!naturalArm(body.now,1))failed++;
             if(r.grip.active){
                 if(held==0)pivot=r.grip.pivot;
                 if(r.grip.hand!=side||r.grip.overhead||len(r.grip.pivot-pivot)>.001f)failed++;
@@ -408,7 +548,21 @@ int pivots(){
                 float minimum=walk?4.5f:goal<.8f?7.1f:8.4f;
                 if(!early&&(fabsf(exit-goal)>.224f||r.speed()<minimum||r.speed()>(walk?7.3f:11.9f)))failed++;
                 if(early&&(held!=9||exit>1.01f))failed++;
-                left=true;break;
+                // Continue through release. Switching back to the jump
+                // pose on the last loaded tick used to whip the elbow
+                // round and swap the leading knee in midair.
+                left=true;
+                for(int k=0;k<24;k++){
+                    auto& a=body.now.arms[side>0];
+                    auto& b=body.last.arms[side>0];
+                    if(dot(norm(a.joint-a.root),norm(b.joint-b.root))<cosf(21.f*rad)||
+                       dot(norm(a.end-a.joint),norm(b.end-b.joint))<cosf(21.f*rad)||
+                       !naturalArm(body.now,side>0))failed++;
+                    r.tick(street,{},Input{},ev);
+                    body.advance(r,street,(i+k+1)*tick);
+                    if(!legsClear(body))failed++;
+                }
+                break;
             }
         }
         if(!left)failed++;
@@ -518,6 +672,7 @@ int laundry(){
             auto& r=g.r;
             g.step(trip.input(g));
             pose.advance(r,g.city.near,g.clock);
+            if(!legsClear(pose))faults++;
             for(auto e:g.events.sounds)hits+=e.type==Cue::Brush;
             g.events.sounds.clear();
             if(r.brush>.81f&&r.sweep==-1.f&&pose.now.arms[0].end.y>r.p.y+1.23f)raised++;
@@ -637,8 +792,10 @@ int pillars(){
             r.tick(scene,{},Input{.advance=1,.jump=mode>=2&&k==32,.jumpDown=mode>=2&&k>=32},
                    events,tick,frame.b.y);
             track.advance(r,scene,k*tick);
+            if(!legsClear(track))errors++;
             for(int j=0;j<2;j++){
                 auto& pad=r.palms[j];auto& arm=track.now.arms[j];
+                if(!naturalArm(track.now,j))errors++;
                 if(!pad.fixed)continue;
                 V p=frame.b.local(pad.at-frame.point(zero));
                 brushed=true;
@@ -649,7 +806,9 @@ int pillars(){
                 if(fabsf(p.x-offset)>width*.5f+.001f||p.y>h+.001f)errors++;
                 if(ledge&&fabsf(p.y-h)>.001f)errors++;
                 V heel=arm.end+arm.along*.061f-arm.normal*Posture::palm;
-                if(len(heel-pad.at)>.019f)errors++;
+                V forearm=norm(arm.end-arm.joint);
+                if(len(heel-pad.at)>.019f||fabsf(dot(forearm,cross(arm.along,arm.normal)))>sinf(34.f*rad)||
+                   fabsf(arm.pronation(j?1.f:-1.f))>110.f*rad)errors++;
                 touches[j]++;
                 contacts+=face;grips+=ledge;
             }
@@ -688,13 +847,14 @@ int slideBanks(){
             }
             e.sounds.clear();
             track.advance(r,scene,j*tick);
+            if(!legsClear(track))invalid++;
             for(int i=0;i<2;i++)if(r.soles[i].fixed)last[i]=j;
             V lens=eyes(r,74,1).p;
             V dv=lens-eye-eyeV;
             eyeV=lens-eye;
             if(j<0)continue;
             const auto& pose=track.now;
-            if(len(lens-pose.chest)>.35f)invalid++;
+            if(len(lens-pose.chest)>.35f||!naturalArm(pose,0)||!naturalArm(pose,1))invalid++;
             eyeStep=std::max(eyeStep,len(dv)/tick);
             if(j==19&&last[r.slideLead<0]<-11)invalid++;
             for(int i=0;i<2;i++){
@@ -718,6 +878,14 @@ int slideBanks(){
             if(j>=42&&j<73){
                 const auto& arm=pose.arms[r.slideLead<0];
                 V forearm=norm(arm.end-arm.joint);
+                V humerus=norm(arm.joint-arm.root);
+                V spine=norm(pose.chest-pose.pelvis);
+                V back=norm(cross(pose.shoulders,spine));
+                V line=norm(arm.end-arm.root);
+                V pole=norm(reject(humerus,line));
+                V rest=Posture::Limb::carry(back,-spine,line);
+                if(dot(pole,rest)<.75f||dot(humerus,forearm)<cosf(48.f*rad)||
+                   dot(norm(cross(humerus,forearm)),arm.bearing)<.983f)invalid++;
                 flex=std::max(flex,acosf(std::clamp(dot(forearm,arm.along),-1.f,1.f))/rad);
                 lateral=std::max(lateral,fabsf(dot(forearm,cross(arm.along,arm.normal))));
                 V pad=arm.end+arm.along*.061f-arm.normal*Posture::palm;
@@ -753,6 +921,7 @@ int slideInterruptions(){
             if(kind==2)in.duck|=j>=hold+3&&j<hold+38;
             if(kind==3&&j>=hold)in.advance=0;
             r.tick(scene,{},in,e);track.advance(r,scene,j*tick);
+            if(!legsClear(track))errors++;
             for(auto s:e.sounds)if(s.type==Cue::Jump)jumps++;
             e.sounds.clear();
             if(j<0)continue;
@@ -790,6 +959,7 @@ int slideGates(){
             V before=eyes(r,74,1).p;
             r.tick(scene,{},Input{.advance=1,.jump=launch,.duck=age>=0&&age<3,.walk=pace<8},ev);
             track.advance(r,scene,j*tick);
+            if(!legsClear(track))errors++;
             for(auto sound:ev.sounds)if(sound.type==Cue::Jump)jumps++;
             ev.sounds.clear();
             if(age<0)continue;
@@ -811,6 +981,62 @@ int slideGates(){
     }
     printf("Low gates %d, headroom %.3f, %d takeoffs, %d invalid\n",cases,gap,leaps,errors);
     return errors!=0;
+}
+
+// A late jump reaches a high counter with the takeoff still in
+// progress. A held jump on a lower lip puts a hand and foot on it
+// together. Check the path in between, including the trailing boot.
+int vaultEntries(){
+    int vaulted=0,pushed=0,late=0,missed=0,invalid=0;
+    float clearance=1,lift=0,turn=0,glove=0;
+    auto angle=[](V a,V b){return acosf(std::clamp(dot(norm(a),norm(b)),-1.f,1.f))/rad;};
+    struct Edge { float height,depth;Kind kind=Kind::Counter; };
+    const Edge edges[]={{1.073f,.115f,Kind::Rail},{.74f,.365f},{1.13f,.872f},{1.229f,2.6f},{1.448f,.293f}};
+    for(auto [h,d,kind]:edges)for(int road:{-2,0,2})for(int tap:{0,1,2})
+    for(int start:{0,9,15,30})for(int side:{-1,1}){
+        float thick=kind==Kind::Rail?.126f:h;
+        Solid scene[]={{{0,-1,0},{76,2,146}},{{0,h-.5f*thick,-.5f*d},{48,thick,d},Basis{},kind}};
+        Runner r;PoseTrack track;Events ev;
+        r.forward=norm(V{road*.302f,0,-1});
+        r.p={0,.001f,(4.01f+.094f*start)*-r.forward.z};
+        r.v=r.forward*11.94f;
+        bool pressed=false,sprang=false;
+        int entry=-1;
+        for(int k=0;k<224;k++){
+            Input in{.advance=1,.sideways=side*.134f};
+            if(tap&&!pressed&&r.p.z<(tap==2?2.238f:2.686f)*-r.forward.z)pressed=in.jump=true;
+            in.jumpDown=tap==2&&pressed;
+            if(entry>=0&&k-entry>18&&k-entry<45)in.lookX=side*.036f;
+            r.tick(scene,{},in,ev);
+            track.advance(r,scene,k*tick);
+            if(entry<0){
+                if(r.reach.left<=0){
+                    if(r.p.z<-.6f||k>170)break;
+                    continue;
+                }
+                entry=k;vaulted++;late+=r.reach.takeoffDrop>.08f;
+            }
+            if(k-entry>156)break;
+            auto& p=track.now;
+            clearance=std::min({clearance,legRoom(p),legRoom(track.sample(.5f))});
+            if(k-entry<14)lift=std::max(lift,p.pelvis.y-track.last.pelvis.y);
+            if(r.spring>0&&!sprang){
+                pushed++;sprang=true;
+                auto& rim=r.reach;
+                if(fabsf((rim.hand+rim.stepOn).y-h)>.01f||
+                   fabsf(dot(rim.stepOn,rim.edge))<.245f)missed++;
+            }
+            for(int i=0;i<2;i++){
+                auto& a=p.legs[i];auto& b=track.last.legs[i];
+                if(!naturalArm(p,i))invalid++;
+                turn=std::max({turn,angle(a.joint-a.root,b.joint-b.root),angle(a.end-a.joint,b.end-b.joint)});
+                glove=std::max(glove,angle(p.arms[i].along,track.last.arms[i].along));
+            }
+        }
+    }
+    printf("Vaults %d, late %d, pushed %d, missed %d, invalid %d, leg gap %.4f, lift %.4f, hinge %.1f wrist %.1f\n",
+           vaulted,late,pushed,missed,invalid,clearance,lift,turn,glove);
+    return vaulted<250||late<20||pushed<70||missed||invalid||clearance<0||lift>.136f||turn>29.f||glove>25.f;
 }
 
 int counters(){
@@ -894,6 +1120,7 @@ int transfers(){
             for(int j=0;j<304;j++){
                 r.tick(scene,{},Input{.advance=1,.jump=j==jump,.jumpDown=j>=jump},ev);
                 track.advance(r,scene,j*tick);
+                if(!legsClear(track))errors++;
                 auto lens=eyes(r,74,1);
                 if(!climbing&&r.reach.high&&r.reach.left>0){caught++;climbing=true;}
                 if(r.scramble.active){
@@ -906,6 +1133,13 @@ int transfers(){
                                                        angle(leg.end-leg.joint,old.end-old.joint)});
                     }
                     if(dot(track.now.legs[1].joint-track.now.legs[0].joint,track.now.x)<.089f)errors++;
+                }
+                if(r.reach.left>0&&!r.reach.high)for(int i=0;i<2;i++){
+                    // A low catch at the apex of a jump has to come
+                    // down from the overhead reach before the lock.
+                    auto& a=track.now.arms[i];auto& b=track.last.arms[i];
+                    if(angle(a.joint-a.root,b.joint-b.root)>27.f||
+                       angle(a.end-a.joint,b.end-b.joint)>27.f)errors++;
                 }
                 if(!climbing){prior=lens;continue;}
                 auto& edge=r.reach;
@@ -926,6 +1160,7 @@ int transfers(){
                     const auto& arm=pose.arms[i];
                     const auto& leg=pose.legs[i];
                     check(arm,before.arms[i]);check(leg,before.legs[i]);
+                    if(!naturalArm(pose,i))errors++;
                     if(exit>=0)continue;
                     handSpeed=std::max(handSpeed,len(arm.end-before.arms[i].end)/tick);
                     if(edge.drive(i)>.995f){
@@ -989,6 +1224,7 @@ int splitCoping(){
         for(int j=0;j<294;j++){
             r.tick(scene,{},Input{.advance=1,.jump=j==jump,.jumpDown=j>=jump},ev,tick,up);
             track.advance(r,scene,j*tick);
+            if(!legsClear(track))errors++;
             auto& edge=r.reach;
             if(edge.left<=0){
                 if(seen)break;
@@ -1051,7 +1287,7 @@ int movingLip(){
 }
 }
 int main(){
-    int failed=runningJumps()+runCorners()+wallHands()+transfers()+splitCoping()+slideBanks()+slideInterruptions()+slideGates()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
+    int failed=vaultEntries()+reverseCuts()+changesOfDirection()+runningJumps()+runCorners()+wallHands()+transfers()+splitCoping()+slideBanks()+slideInterruptions()+slideGates()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})
         failed+=inclined(s,angle,Basis{}.turn(Y,s*.3f).turn(X,1.237f*s));

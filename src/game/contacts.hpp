@@ -5,10 +5,15 @@ namespace gs {
 // the trailing ankle room to leave a tread before the hip climbs too far.
 struct Footfall {
     V across,travel;
-    float rise,span,front,stance;
+    float rise,span,front,stance,back;
     explicit Footfall(const Runner& r){
         V n=r.grounded?r.floorN:r.up;
         V heading=norm(reject(r.gait,r.up),r.forward);
+        V motion=norm(reject(r.v,r.up),heading);
+        // The next foot lands along the new heading before the shoulders
+        // have finished turning. Aim the step where the load will be.
+        float steer=ease(.162f,.842f,dot(motion,r.forward))*ease(2.f,7.f,r.speed());
+        heading=norm(lerp(heading,motion,steer),heading);
         across=norm(cross(heading,r.up),r.right());
         travel=norm(heading-r.up*(dot(heading,n)/std::max(.62f,dot(r.up,n))),heading);
         span=r.strideLength();
@@ -21,10 +26,30 @@ struct Footfall {
             float support=std::clamp((1.004f-fabsf(rise)*.28f)/span,.224f,.494f);
             stance=lerp(stance,support,weight);
         }
+        float sideways=fabsf(dot(motion,cross(r.torso,r.up)));
+        stance*=1-.485f*ease(.251f,.94f,sideways)*ease(1.4f,6.5f,r.speed());
+        // A backpedal lands on the forefoot, behind the hip. Lift before
+        // the ball passes too far ahead to take weight on a bent knee.
+        back=ease(-.06f,-.81f,dot(travel,r.torso));
+        front=lerp(front,.217f+.184f*ease(1.f,6.4f,r.speed())+.261f*rise,back);
+        stance=lerp(stance,std::clamp((front+.222f)/span,.095f,.409f),back);
+        // With the hips low the knee runs out of room above the
+        // pavement much earlier. Lift the trailing heel sooner.
+        float low=ease(.57f,.956f,r.compression)*ease(.35f,0.f,r.skid);
+        float shortStep=std::clamp((front+.332f)/span,.081f,.331f);
+        stance=lerp(stance,std::min(stance,shortStep),low);
     }
     V position(const Runner& r,float t,float side) const{
-        V wide=norm(lerp(r.right(),across,ease(.42f,1.f,dot(r.forward,travel))),r.right());
-        return r.p+wide*(side*.102f)+travel*(front-t*span);
+        V wide=norm(cross(r.torso,r.up),r.right());
+        float sweep=side*dot(travel,wide);
+        float width=.108f+.149f*ease(.093f,.616f,sweep);
+        V step=wide*(side*width)+travel*(front-t*span);
+        // Step around the loaded foot as the direction of travel turns
+        // across the hips. Keep the measured contact fixed once planted.
+        float lane=side*dot(step,wide);
+        float bias=ease(.239f,.808f,fabsf(dot(travel,wide)));
+        float offset=std::clamp(lane,.103f+bias*.022f,.423f);
+        return r.p+step+wide*(side*(offset-lane));
     }
     static RayHit ground(Scene scene,V base,V up){
         auto hit=ray(base+up*.336f,-up,.697f,scene);
@@ -54,7 +79,11 @@ inline void Runner::leaveGround(Scene scene,V base){
     // pavement the incoming foot is closer than the one behind us.
     auto& old=soles[kickOff>0];
     bool carry=old.fixed&&old.surface==Support::Floor&&phase<.175f;
-    if(!carry&&phase>std::min(.153f,Footfall(*this).stance-.005f)&&stepping>.36f){
+    float late=std::min(.153f,Footfall(*this).stance-.005f);
+    // On a cut, a foot can already have rolled off the ground before
+    // the end of its usual stance. Let the incoming foot finish the step.
+    if(!old.fixed&&old.surface==Support::Floor&&old.weight>.001f)late=std::min(late,.096f);
+    if(!carry&&phase>late&&stepping>.36f){
         kickOff=-kickOff;
         t.land=std::clamp((.5f-phase)*1.18f/std::max(cadence(),2.8f),.012f,.058f);
     }
@@ -66,17 +95,32 @@ inline void Runner::leaveGround(Scene scene,V base){
     else{
         float ahead=lerp(.053f*kickOff,.158f+t.land*pace,ease(.41f,6.f,pace));
         auto find=[&](float distance){
-            return Footfall::ground(scene,base+across*(kickOff*.111f)+travel*distance,up);
+            V mark=across*(kickOff*.111f)+travel*distance;
+            V lane=norm(cross(torso,up),right())*kickOff;
+            float set=.111f+std::max(0.f,dot(v,lane))*(t.land+.032f);
+            mark+=lane*std::max(0.f,set-dot(mark,lane));
+            return Footfall::ground(scene,base+mark,up);
         };
         auto hit=find(ahead);
         if(!hit)hit=find(0);
         if(!hit)return;
-        t.sole.place(hit,travel,Support::Floor);
+        V face=norm(reject(torso,up),forward);
+        float aim=ease(.33f,.92f,dot(travel,face));
+        t.sole.place(hit,norm(lerp(face,travel,aim),face),Support::Floor);
     }
     float reach=dot(t.sole.at-base,travel);
     float push=std::clamp((reach+.423f)/std::max(1.f,pace)-t.land,.011f,.091f);
     t.lift=std::min(.116f,t.land+push);
-    t.push=ease(.014f,.064f,push);
+    // The support phase of a lateral takeoff ends at the ball of
+    // the foot. Let it go as the hip passes, even on a backward cut.
+    V lane=norm(cross(torso,up),right())*kickOff;
+    float sweep=dot(v,lane);
+    if(sweep>.4f){
+        float margin=dot(t.sole.at-base,lane)-.079f;
+        float lift=std::max(t.land+.011f,margin/sweep);
+        t.lift=std::min(t.lift,lift);
+    }
+    t.push=ease(.014f,.064f,t.lift-t.land);
     if(skid>0){
         float approach=dot(v,floorN)/std::max(.603f,dot(up,floorN));
         t.pressSpeed=std::clamp(approach,1.2f,18.f);
@@ -126,23 +170,40 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
     auto signedYaw=[&](V d){return atan2f(dot(cross(forward,d),up),dot(forward,d));};
     float goal=std::clamp(signedYaw(gait),-.76f,.76f)*ease(-.64f,.12f,dot(forward,gait))*ease(1,6,pace);
     float old=len2(torso)>.9f?signedYaw(torso):0.f;
-    torso=rotate(forward,up,std::clamp(damp(old,goal,15.f,dt),-.86f,.86f));
+    float turn=grounded?ease(2,8,pace)*ease(-.083f,.681f,dot(direction,forward)):0;
+    goal=lerp(goal,std::clamp(signedYaw(direction),-1.081f,1.081f),turn);
+    float delta=std::remainder(goal-old,tau);
+    // While the sole is loaded the head can look away, but the hips
+    // cannot turn through the standing leg. Carry the current facing
+    // through a sliding stop, even when the velocity crosses zero.
+    float slideWeight=ease(.027f,.624f,skid);
+    float yaw=damp(0.f,delta,15.f+turn*12.f,dt);
+    if(slideWeight>0){
+        float align=std::remainder(signedYaw(direction)-old,tau);
+        yaw=lerp(yaw,align*ease(.62f,4.11f,pace),slideWeight);
+    }
+    float rate=lerp(12.f,2.15f,takeoffLoad());
+    if(skid>.041f)rate=lerp(rate,5.77f,slideWeight);
+    torso=rotate(forward,up,old+std::clamp(yaw,-rate*dt,rate*dt));
     // Let a runner gather both arms while still a step away. A tall
     // wall needs a higher catch than a rail or a door frame.
     float reachFor=0;
     if(pushing&&pace>3.26f&&!wall&&!slide&&!grip.active&&!scramble.active&&reach.left<=0&&
-       (!grounded||held>0||buffer>0)&&dot(direction,forward)>.79f){
-        float ahead=.77f+.247f*pace;
-        auto high=ray(p+up*1.027f,direction,ahead,scene);
+       dot(direction,forward)>.79f){
+        bool brace=grounded&&held<=0&&buffer<=0;
+        float ahead=brace?.407f+.19f*pace:.77f+.247f*pace;
+        auto high=ray(p+up*(brace?1.407f:1.027f),direction,ahead,scene);
         // A rising runner can already see over a waist-high catch.
         // Keep the reaching arm moving while the shoulders pass it.
         if(!high&&!grounded&&jumpAge<.533f)
             high=ray(p+up*.413f,direction,ahead,scene);
-        if(high&&dot(high.normal,direction)<-.757f&&fabsf(dot(high.normal,up))<.29f&&
+        float angle=high&&brace&&high.hit->form==Solid::Form::Cylinder?-.612f:-.757f;
+        if(high&&dot(high.normal,direction)<angle&&fabsf(dot(high.normal,up))<.29f&&
            high.hit->kind!=Kind::Gate&&high.hit->kind!=Kind::Rail)
-            reachFor=ease(.248f,.086f,(high.t-.778f)/pace);
+            reachFor=brace?ease(.189f,.067f,(high.t-.406f)/pace):
+                           ease(.248f,.086f,(high.t-.778f)/pace);
     }
-    if(scramble.active)reachFor=1;
+    if(scramble.active||(pushing&&seekingLip()))reachFor=1;
     if(reach.left>0&&reach.high)reachFor=ease(.223f,.04f,reach.phase());
     wallSoon=damp(wallSoon,reachFor,reachFor>wallSoon?32.f:18.f,dt);
     float contact=0;
@@ -169,6 +230,12 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
             if(!hit||dot(hit.n,forward)>-.65f||fabsf(dot(hit.n,up))>.28f)continue;
             auto face=ray(chest,-hit.n,ahead+.005f,Scene(&s,1));
             if(!face||dot(face.normal,forward)>-.59f||fabsf(dot(face.normal,up))>.28f)continue;
+            // Sliding past an oblique face is a brush. Planting both
+            // hands there would leave them behind the running shoulders.
+            if(s.form!=Solid::Form::Cylinder&&len2(reject(v,face.normal))>sq(4.8f))continue;
+            V travel=reject(v,up);
+            if(len2(travel)>sq(3.5f)&&
+               fabsf(dot(face.point-chest,norm(cross(up,travel))))>radius+.025f)continue;
             front=face;ahead=std::max(radius,face.t);
         }
     }else if(scramble.active)
@@ -209,7 +276,7 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
             float distance=std::max(4.f,len(speed));
             float duration=.797f/distance;
             float seconds=phase*2.f/std::max(1.f,cadence());
-            V stance=mid+upWall*(side==wallSide?.404f:.297f)+speed*(.46f*duration-seconds);
+            V stance=mid+upWall*(side==wallSide?.448f:.241f)+speed*(.46f*duration-seconds);
             // Finish the floor stroke before asking the same leg to
             // plant on a second plane.
             bool free=!takeoff.sole.fixed||takeoff.age>takeoff.lift+.061f;
@@ -238,12 +305,18 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
         }else{
             if(!landed||foot.surface!=Support::Floor||foot.carrier!=carrier||
                len2(p-foot.at)>sq(.74f))foot.fixed=false;
-            if(landed&&!foot.fixed&&(phase<.128f||foot.weight<=.001f)&&
-               (brakeLoad<.05f||phase<.138f)){
+            V lane=cross(torso,up)*side;
+            float inside=dot(foot.at-p,lane)+std::min(0.f,.184f*dot(foot.along,lane));
+            if(landed&&foot.fixed&&inside<.078f){
+                // Turn on the ball, then release before the planted shoe
+                // passes under the opposite knee during a direction change.
+                landed=foot.fixed=false;
+            }
+            if(landed&&!foot.fixed&&foot.weight<=.001f&&phase<.138f){
                 V base=stridePath.position(*this,phase,side);
                 auto hit=Footfall::ground(scene,base,up);
                 if(hit){
-                    V toe=norm(lerp(torso,gait,.34f)+right()*(.056f*side),forward);
+                    V toe=norm(lerp(torso,gait,.17f)+cross(torso,up)*(.074f*side),torso);
                     foot.place(hit,toe,Support::Floor);
                 }
             }

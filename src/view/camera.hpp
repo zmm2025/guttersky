@@ -43,7 +43,11 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
     if(next.wallTime>prev.wallTime)r.wallTime=lerp(prev.wallTime,next.wallTime,f);
     if(next.scramble.age>prev.scramble.age)r.scramble.age=lerp(prev.scramble.age,next.scramble.age,f);
     if(next.slideTime>prev.slideTime)r.slideTime=lerp(prev.slideTime,next.slideTime,f);
-    if(next.grip.active&&prev.grip.active)r.grip.angle=lerp(prev.grip.angle,next.grip.angle,f);
+    if((next.grip.overhead&&prev.grip.overhead)||(next.grip.active&&prev.grip.active)){
+        r.grip.angle=lerp(prev.grip.angle,next.grip.angle,f);
+        r.grip.length=lerp(prev.grip.length,next.grip.length,f);
+    }
+    if(next.grip.lock>0&&prev.grip.lock>0)r.grip.lock=lerp(prev.grip.lock,next.grip.lock,f);
     r.takeoff.lower=lerp(prev.takeoff.lower,next.takeoff.lower,f);
     float delta=next.stride-prev.stride;
     if(delta<-pi)delta+=tau;
@@ -51,7 +55,7 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
     for(auto member:{&Runner::eye,&Runner::h,&Runner::bob,&Runner::twist,&Runner::turnLean,
             &Runner::lean,&Runner::recoil,&Runner::landing,&Runner::reachArm,&Runner::compression,
             &Runner::airPose,&Runner::vaultPose,&Runner::fovSpeed,&Runner::runTime,&Runner::swing,&Runner::ascent,&Runner::clearance,
-            &Runner::skid,&Runner::slideDepth,&Runner::brakeLoad,&Runner::seated,&Runner::stepping,&Runner::pushOff,&Runner::landingSoon,&Runner::wallSoon})
+            &Runner::skid,&Runner::slideDepth,&Runner::slideCrouch,&Runner::brakeLoad,&Runner::seated,&Runner::stepping,&Runner::pushOff,&Runner::landingSoon,&Runner::wallSoon})
         r.*member=lerp(prev.*member,next.*member,f);
     if(len2(prev.up-next.up)>1.e-12f){
         r.up=norm(lerp(prev.up,next.up,f),next.up);
@@ -75,14 +79,14 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     if(r.skid>0){
         float drive=r.slideDrive(),sit=r.slideSeat(),load=r.slideLoad();
         V n=r.floorN;
-        V along=norm(reject(r.gait,n),r.forward);
+        V along=norm(reject(r.torso,n),r.forward);
         V across=norm(cross(along,n),r.right());
         V spine=rotate(n,across,r.slideTilt());
         V low=r.p+(r.up-n)*radius+n*.307f+spine*.481f;
         low+=along*(.01f+.058f*load+.182f*drive);
         low-=across*(r.slideLead*(.083f+.055f*load));
         low+=r.forward*(.121f+.186f*down);
-        float crouch=ease(.15f,.862f,r.compression-smooth(r.skid));
+        float crouch=std::max(r.slideCrouch,ease(.15f,.862f,r.compression-smooth(r.skid)));
         V high=r.p+r.up*(1.626f-.168f*smooth(r.skid)-.714f*crouch)+r.forward*(.089f+.16f*down);
         V roll=lerp(high,low,sit);
         roll+=along*(.099f*drive);
@@ -112,6 +116,13 @@ inline Lens eyes(const Runner& r,float fov,float motion){
         }
         p+=r.right()*(-.066f*r.reach.lead*vault);
         p+=r.reach.dir*((.111f-.082f*down)*vault*ease(.395f,-.287f,gap));
+    }
+    if(r.grip.overhead&&(r.swing>.001f||r.grip.lock>0)){
+        // As the feet come through, the head is still behind the bar.
+        auto arc=r.grip.hangPose(r.p,r.up);
+        V collar=arc.hips-arc.down*.488f;
+        V eye=collar+r.up*.176f+r.forward*(.121f+.137f*down);
+        p=lerp(p,eye,r.grip.hang(r.swing));
     }
     float set=r.reach.high?r.reachArm*ease(.0f,.163f,r.reach.phase()):0.f;
     float press=r.reach.high?ease(.363f,.715f,r.reach.phase()):0.f;
