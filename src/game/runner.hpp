@@ -349,21 +349,26 @@ struct Runner {
     } leap;
     // A jump from complete rest has no incoming stride. Keep the
     // capsule on the floor while loading both feet. Player movement
-    // can spend the buffered jump on a normal push at any time.
+    // can convert the dip into a running push. Coming off a planted
+    // heel, first bring the other foot under the hips.
     struct StandingJump {
         enum Phase { Idle, Loading, Flight, Settling, Leaving };
         Phase phase=Idle;
         static constexpr float load=.825f,air=.625f,gravity=9.81f;
+        static constexpr float fromHip=.547f,transfer=.262f;
         float time=0,weight=0;
         bool airborne=false;
         float prior=0,overlap=0;
         float duration=air,overhead=0,tight=0;
         float front=0,side[2]{},duck=0;
+        float heelStart=0;
+        V steer{};
         static constexpr float arc(float t){return .5f*gravity*t*(air-t);}
         float advance(float dt)const{return dt*air/duration;}
         void loadAgain(){
             // Absorb a buffered jump through the same two feet. Continue
             // the preceding catch while the next backswing gathers.
+            heelStart=0;steer={};
             prior=time;
             float reset=ease(.96f,1.46f,prior);
             time=-lerp(.544f,load,reset)-.181f*ease(.91f,air,prior);
@@ -378,7 +383,8 @@ struct Runner {
                 overlap=std::max(0.f,overlap-dt);
             }
             if(phase==Leaving){
-                weight=std::max(0.f,weight-dt*5.42f);
+                float rate=airborne&&time>0?3.172f:5.42f;
+                weight=std::max(0.f,weight-dt*rate);
                 if(weight==0)phase=Idle;
             }else{
                 weight=std::min(1.f,weight+dt*9.4f);
@@ -892,7 +898,15 @@ struct Runner {
         float palm=skid+.227f*slideDrive()*ease(.362f,.649f,skid);
         return lerp(palm,sat(.394f+1.61f*(skid-.607f)),slideStop());
     }
-    float shoeCatch()const{return lerp(.209f,heelCatch,ease(.334f,.934f,slideDepth));}
+    // Until the leading knee is straight and the hips have dropped,
+    // the outstretched shoe can take the next step. Once the runner
+    // commits to the glide it is the folded leg that steps under.
+    static constexpr float heelCommit=.541f;
+    bool catchFront()const{return slideDepth>.28f&&slideDepth<heelCommit;}
+    float shoeCatch()const{
+        if(catchFront())return std::max(.209f,slideDepth-.113f);
+        return lerp(.209f,heelCatch,ease(.334f,.934f,slideDepth));
+    }
     float slideTilt()const{
         float rise=ease(.357f,.943f,slideDepth)*ease(.0f,.64f,slideDepth-skid);
         return (.337f+.097f*ease(.822f,.367f,skid)+.213f*slideLoad()-.173f*slideGather())*(1.f-rise)-.397f*rise;
@@ -1755,6 +1769,17 @@ struct Runner {
         V wish=limit(forward*input.advance+right()*input.sideways,1.f);
         float effort=len(wish);
         V dir=norm(wish,forward);
+        // A jump from a stopped slide gathers from a split stance.
+        // Lean toward the requested exit while the feet come under
+        // the hips, then drive off both feet in that direction.
+        bool gathering=verticalJump.phase==StandingJump::Loading&&verticalJump.heelStart>0&&grounded;
+        bool stopping=buffer>0&&slideHeel.fixed&&skid>.06f&&slideHold>.9f&&speed()<.772f;
+        if(stopping)effort=0;
+        if(gathering){
+            V aim=wish*(input.walk?.61f:1.f);
+            verticalJump.steer+=limit(aim-verticalJump.steer,dt*8.6f);
+            effort=0;
+        }
         if(reach.left>0){doReach(scene,dt,ev,input);return;}
         if(reach.crossing>0&&reach.recovery()>=Reach::follow)
             reach.crossing=reach.descent=reach.sweepRate=reach.send=reach.gather=0;
@@ -1842,7 +1867,10 @@ struct Runner {
             // A jump pressed during the last step still has to plant
             // before the runner can take off. Finish that short step
             // instead of reversing the two swinging feet in mid-air.
-            bool rise=!covered&&((!input.duck&&skid>=.999f)||(slideJump&&skid>=.288f));
+            // Once the long leg has extended, absorb the drop on
+            // the outside of the folded boot before pushing off.
+            bool canPush=skid<heelCommit||skid>=.712f;
+            bool rise=!covered&&((!input.duck&&skid>=.999f)||(slideJump&&skid>=.288f&&canPush));
             if(slide&&(rise||pace<3.f)){
                 // Start the first running stride on the folded leg.
                 // The old phase can put the long leg behind the hip
@@ -1856,7 +1884,7 @@ struct Runner {
                     // Before the heel has extended, it can still plant
                     // for a quick running jump. Once the knee folds
                     // under the pelvis the back leg is closer instead.
-                    bool front=slideDepth<.371f;
+                    bool front=catchFront();
                     float plant=(slideLead>0)!=front?1.f:2.f;
                     float at=(skid-shoeCatch())/standRate;
                     // The foot must arrive when the hip has travelled
@@ -1867,8 +1895,10 @@ struct Runner {
                 }
                 slide=false;
             }
+            // A jump while braking uses the heel that is already
+            // planted. Steer to leave on a running stride instead.
             if(slideHold>0&&(slide||effort>.025f||input.duck||!slideHeel.fixed||
-                                (slideJump&&(pace>3.62f||skid<.48f)))){
+                            verticalJump.phase==StandingJump::Loading)){
                 slideHeel.fixed=false;
                 slideHold=std::max(0.f,slideHold-dt*(slideJump?9.21f:6.68f));
             }
@@ -2063,6 +2093,7 @@ struct Runner {
                 if(verticalPush){
                     jumpInPlace.time=jumpInPlace.advance(dt);
                     jumpInPlace.airborne=true;
+                    if(gathering)v+=jumpInPlace.steer*2.62f;
                 }
                 buffer=.1f;
             }else buffer=0;
@@ -2074,8 +2105,9 @@ struct Runner {
             // A buffered rebound from a moving jump has already gathered
             // on the way down. Only a fresh press starts the full dip.
             // A slide that came to rest already loaded the knees.
-            float wind=fromSlide?.623f:Stand::load;
+            float wind=fromSlide?Stand::fromHip:Stand::load;
             jumpInPlace={Stand::Loading,dt-wind,0};
+            if(fromSlide&&slideStop()>.9f)jumpInPlace.heelStart=skid;
             if(standingRoom(scene,dt))buffer=0;
             else jumpInPlace={};
         }
@@ -2086,7 +2118,7 @@ struct Runner {
         // of the sideways stance before the takeoff foot pushes.
         loading|=(slideHold>.095f&&skid>.08f)||(stationary&&skid>.481f);
         // Braking into a two-foot push can take another few ticks.
-        bool settling=effort<=.025f&&pace<1.46f&&slideJump&&!carrier;
+        bool settling=effort<=.025f&&pace<3.62f&&slideJump&&!carrier;
         loading|=settling&&pace>=.04f&&skid>.085f;
         if(buffer>0&&covered){
             if(slide)buffer=std::max(buffer,.063f);
@@ -2124,6 +2156,7 @@ struct Runner {
             }
         }
         if(!grounded&&!wall){
+            if(gathering||stopping)effort=len(wish);
             V flat=reject(v,up);
             if(effort>.01f){
                 float along=dot(flat,dir);
@@ -2314,8 +2347,12 @@ struct Runner {
         if(!grounded||skid<=0)slideHold=0;
         if(!low&&skid>0){
             float rate=standRate;
-            if(slideHeel.fixed&&slideHold>0)
+            if(slideHeel.fixed&&slideHold>0){
+                // Catch the sideways step, balance on both feet, then
+                // bring each shoe back under its hip in turn.
                 rate=slideStand*lerp(.637f,1.f,ease(.434f,.746f,skid));
+                rate*=lerp(.331f,1.f,ease(.147f,.286f,skid));
+            }
             slideSpeed=approach(slideSpeed,grounded?-rate:-3.248f,dt*slideBrake);
         }
         if(low||skid>0)skid=std::clamp(skid+dt*slideSpeed,0.f,1.f);
@@ -2426,7 +2463,9 @@ struct Runner {
             if(grounded&&fabsf(jump.time-Stand::air)<.038f){
                 jump.phase=Stand::Settling;
                 jump.time=Stand::air;
-            }else if(grounded||jump.time>Stand::air||speed()>1.84f){
+            }else if(grounded||jump.time>Stand::air||(jump.time>.084f&&speed()>1.84f)){
+                // Complete toe extension before parting the legs. The
+                // departure tick still clears the previous stride.
                 jump.phase=Stand::Leaving;
                 if(jump.airborne){
                     // When steering from a two-foot jump into a stride,

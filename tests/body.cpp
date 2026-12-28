@@ -1436,7 +1436,11 @@ int slideInterruptions(){
         r.p=Y*.003f;r.v=-Z*11.9f;
         float bank=0,lowest=2;
         int jumps=0;
-        for(int j=-37-phase;j<hold+222;j++){
+        // Only a complete stop has the balancing step and the
+        // second step back to idle. Check responsiveness at the
+        // same deadline as a running exit.
+        int end=hold+(kind==3?302:222);
+        for(int j=-37-phase;j<end;j++){
             Input in{.advance=1,.duck=j>=0&&j<hold};
             if(kind==1)in.jump=j==hold;
             if(kind==2)in.duck|=j>=hold+3&&j<hold+38;
@@ -1452,6 +1456,7 @@ int slideInterruptions(){
             lowest=std::min(lowest,pose.pelvis.y);
             if(!std::isfinite(pose.chest.y)||len(eyes(r,74,1).p-pose.chest)>.38f)errors++;
             if(j==hold+37&&kind==1&&r.grounded)errors++;
+            if(j==hold+221&&kind==3&&(!r.grounded||r.slide||r.speed()>.03f||r.skid>.119f))errors++;
         }
         if(r.slide||r.skid>0||jumps!=(kind==1)||!r.grounded)errors++;
         if(kind!=1&&lowest>.149f)errors++;
@@ -1463,6 +1468,122 @@ int slideInterruptions(){
 
 // Release on different feet and look back, push off or steer during
 // the rise. The unloaded foot must pass behind the supporting shin.
+int slideTakeoffs(){
+    Solid ground(-Y,{80,2,120});
+    Scene scene(&ground,1);
+    int early=0,late=0,left=0,errors=0;
+    float drift=0,back=0,swing=0,peak=0;
+    for(float pace:{6.45f,8.23f,11.9f})for(int phase=0;phase<8;phase++)
+    for(int hold:{7,22,25,29,32,35,37,38,41,46,55,62,67,81}){
+        Runner r;Events events;PoseTrack track;
+        r.p=Y*.003f;r.v=-Z*pace;r.stride=phase*.775f;
+        int leave=-1,stances=0;
+        bool front=false;
+        V prior{};
+        for(int j=-54;j<hold+79;j++){
+            r.tick(scene,{},Input{.advance=pace/11.9f,.jump=j==hold,.duck=j>=0&&j<hold},events);
+            track.advance(r,scene,j*tick);
+            events.sounds.clear();
+            if(j<0)continue;
+            if(!legsClear(track))errors++;
+            if(!r.grounded&&leave<0)leave=j;
+            int i=r.slideLead>0;
+            const auto& p=track.now;
+            const auto& a=p.arms[i];
+            const auto& old=track.last.arms[i];
+            V upper=norm(a.joint-a.root),spine=norm(p.chest-p.pelvis);
+            V forward=norm(cross(spine,p.shoulders));
+            if(!naturalArm(p,i))errors++;
+            // The high elbow can come round to the side of the
+            // shoulder. It cannot pass behind the spine at that height.
+            if(dot(upper,spine)>-.078f)back=std::max(back,-dot(upper,forward));
+            V limb=a.end-a.root;
+            swing=std::max(swing,len(limb-(old.end-old.root))/tick);
+            float step=acosf(std::clamp(dot(upper,norm(old.joint-old.root)),-1.f,1.f))/rad;
+            peak=std::max(peak,step);
+            if(!r.catchFront()||!r.grounded)continue;
+            front=true;
+            const auto& leg=p.legs[i];
+            const auto& foot=r.soles[i];
+            if(!foot.fixed)continue;
+            V ball=leg.end+leg.along*.148f-leg.normal*Posture::sole;
+            if(ball.y<-.004f||ball.y>.012f)errors++;
+            if(stances>0)drift=std::max(drift,len(ball-prior));
+            prior=ball;stances++;
+        }
+        if(leave<hold||leave>hold+37)errors++;
+        if(front){
+            if(stances<2)errors++;
+            left+=r.slideLead<0;early++;
+        }else late++;
+    }
+    printf("Slide takeoffs %d front (%d left), %d folded, toe %.4f back %.2f swing %.1f arm %.1f, %d invalid\n",
+           early,left,late,drift,back,swing,peak,errors);
+    return errors||!early||!left||left==early||!late||drift>.012f||back>.72f||swing>11.f||peak>12.f;
+}
+
+int slideRedirects(){
+    Solid ground(-Y,{86,2,140});
+    Scene scene(&ground,1);
+    int cases=0,fail=0;
+    float camera=0,limb=0,shake=0,clearance=1,fold=0,top=0,room=1;
+    auto angle=[](V a,V b){return acosf(std::clamp(dot(norm(a),norm(b)),-1.f,1.f))/rad;};
+    for(float pace:{6.43f,8.22f,11.9f})for(int phase=0;phase<4;phase++)
+    for(int at:{3,11,23,44})for(int turn:{0,1,-1,2}){
+        Runner r;
+        PoseTrack track;
+        Events ev;
+        int start=-1,launch=-1,touches=0;
+        r.p=Y*.003f;r.v=-Z*pace;r.stride=phase*1.642f;
+        V previous{},velocity{};
+        for(int j=-56;j<420;j++){
+            Input in;
+            if(start<0&&j>82&&r.slideHeel.fixed&&r.skid<.478f&&r.speed()<.04f)start=j;
+            in.jump=j==start&&start>0;
+            in.advance=j<56?pace/11.9f:0.f;
+            in.duck=j>=0&&j<82;
+            if(start>0&&j>=start+at){
+                if(turn==2)in.advance=-1;
+                else if(turn==0)in.advance=1;
+                else in.sideways=float(turn);
+            }
+            r.tick(scene,{},in,ev);
+            track.advance(r,scene,j*tick);
+            ev.sounds.clear();
+            V eye=eyes(r,74,1).p;
+            V change=eye-previous;previous=eye;
+            const auto& p=track.now;
+            if(start>=0){
+                auto mid=track.sample(.5f);
+                if(!r.grounded&&launch<0){
+                    launch=j;
+                    V dir=turn==0?-Z:turn==2?Z:X*float(turn);
+                    if(dot(r.v,dir)<1.55f)fail++;
+                }
+                if(launch>0&&r.grounded)touches++;
+                if(touches>25)break;
+                camera=std::max(camera,len(change));
+                shake=std::max(shake,len(change-velocity));
+                top=std::max(top,p.pelvis.y);
+                clearance=std::min({clearance,legRoom(p),legRoom(mid)});
+                room=std::min(room,eye.y-p.chest.y);
+                for(int i=0;i<2;i++){
+                    const auto& a=p.arms[i];const auto& b=track.last.arms[i];
+                    if(!naturalArm(p,i)||!naturalArm(mid,i))fail++;
+                    fold=std::max(fold,angle(a.joint-a.root,a.end-a.joint));
+                    limb=std::max({limb,angle(a.joint-a.root,b.joint-b.root),angle(a.end-a.joint,b.end-b.joint)});
+                }
+            }
+            velocity=change;
+        }
+        if(start<0||launch-start<48||launch-start>69||!touches)fail++;
+        cases++;
+    }
+    printf("Slide redirection %d, eye %.3f shake %.3f above collar %.3f arms %.1f fold %.1f hip %.3f gap %.3f, %d invalid\n",
+           cases,camera,shake,room,limb,fold,top,clearance,fail);
+    return fail||camera>.063f||shake>.039f||room<.055f||limb>14.f||fold>134.f||top>1.63f||clearance<0;
+}
+
 int slideStops(){
     Solid ground(-Y,{96,2,120});
     Scene scene(&ground,1);
@@ -2142,7 +2263,7 @@ int movingLip(){
 }
 }
 int main(){
-    int failed=oneHandVaults()+speedVaults()+heldVaults()+vaultEntries()+reverseCuts()+changesOfDirection()+runningJumps()+runCorners()+wallHands()+transfers()+splitCoping()+slideBanks()+slideInterruptions()+slideStops()+stopClearance()+slideGates()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
+    int failed=oneHandVaults()+speedVaults()+heldVaults()+vaultEntries()+reverseCuts()+changesOfDirection()+runningJumps()+runCorners()+wallHands()+transfers()+splitCoping()+slideBanks()+slideInterruptions()+slideTakeoffs()+slideRedirects()+slideStops()+stopClearance()+slideGates()+counters()+laundry()+entrances()+banister()+pivots()+corner()+pillars()+carrier()+movingLip()+printRun()+actual(Gallery,true);
     failed+=levelGait()+runningSteps()+runAcrossGaps()+stepInterruptions()+standingJumps()+runOffEdge()+jumpRecovery()+jumpClearance()+coveredJumps();
     for(Route route:{RailVault,Lamp,Kiosk,Stairs,Gallery})failed+=actual(route);
     for(int s:{-1,1})for(float angle:{-.24f,0.f,.24f})

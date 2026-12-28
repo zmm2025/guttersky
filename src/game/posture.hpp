@@ -12,6 +12,12 @@ struct Posture : Anatomy {
     V pelvis{},chest{},waist{},shoulders{},f{},x{},y{},balance{};
     float tuck=0,headTurn=0,armSwing=0;
     V carriage{}; // Neck flexion, head roll, pelvic counter-tilt.
+    static Basis ribFrame(V spine,V shoulders){
+        V up=norm(spine,Y);
+        V forward=norm(cross(up,shoulders),-Z);
+        return {forward,up,cross(forward,up)};
+    }
+    Basis ribFrame()const{return ribFrame(chest-pelvis,shoulders);}
     V chestFacing() const{return norm(cross(y,shoulders),f);}
     V headFacing() const{return rotate(chestFacing(),y,headTurn);}
     // Keep the view free. The runner can glance over one shoulder
@@ -604,20 +610,24 @@ struct Posture : Anatomy {
             chest=pelvis+norm(axis+f*(load*1.355f),axis)*length;
             carriage.x+=load*.617f;
         }
-        if(r.skid>.001f){
+        if(r.skid>.001f&&vertical.weight<1.f){
             // Turn the loaded shoulder toward the floor. This both
             // shortens its reach and lets the chest open to the side.
             float roll=r.slideSeat()*(.356f+.143f*r.slideLoad()+.153f*r.slideDrive())*(1.f-vertical.weight);
-            waist=rotate(waist,spine,r.slideLead*r.slideSeat()*.183f);
-            roll=lerp(roll,.357f*ease(.048f,.27f,r.skid),r.slideStop());
+            waist=rotate(waist,spine,r.slideLead*r.slideSeat()*.183f*(1.f-vertical.weight));
+            // Open the ribs as the high arm spreads. Keeping the
+            // loaded twist through the rebound puts the elbow
+            // behind the shoulder blade while the hand is overhead.
+            float spread=ease(.026f,.234f,1-r.skid)*ease(.065f,.42f,r.skid);
+            roll=lerp(roll,(.357f*ease(.048f,.27f,r.skid)-.713f*spread)*(1.f-vertical.weight),r.slideStop());
             shoulders=rotate(shoulders,spine,r.slideLead*roll);
             // Flex with the jolt in the ribs. The eyes rise before
             // the last step, while the chest is still pitched over.
             float stop=r.slideStop(),t=1.f-r.skid;
             float gather=ease(.071f,.292f,t)*ease(.658f,.37f,t);
             float angle=lerp(.218f*r.slideLoad()-.091f*r.slideDrive(),-.071f+.184f*gather,stop);
-            carriage.x+=angle*std::max(stop,r.slideSeat())-.103f*r.slideLean()*(1.f-r.slideSeat());
-            carriage.y+=r.slideLead*(.116f*stop*ease(.877f,.471f,t)-.057f*r.slideLoad()*r.slideSeat());
+            carriage.x+=(angle*std::max(stop,r.slideSeat())-.103f*r.slideLean()*(1.f-r.slideSeat()))*(1.f-vertical.weight);
+            carriage.y+=r.slideLead*(.116f*stop*ease(.877f,.471f,t)-.057f*r.slideLoad()*r.slideSeat())*(1.f-vertical.weight);
         }
         // Share an overextended stance with the pelvis. This occurs when
         // the toe is still one riser below us or on the outside of a turn.
@@ -1100,7 +1110,9 @@ struct Posture : Anatomy {
             }
             // A turn in the air first changes which shoe reaches for
             // the floor. Keep the arms in their arc through touchdown.
-            float w=vertical.weight*(1-ease(.135f,3.39f,r.speed()));
+            float split=ease(.135f,3.39f,r.speed());
+            if(r.verticalJump.airborne)split*=ease(.049f,.224f,vertical.t);
+            float w=vertical.weight*(1.f-split);
             if(r.takeoff.sole.fixed)w*=1-r.takeoff.contact();
             if(pad.fixed)w*=1-pad.weight;
             l.toward(ankleGoal,toe,n,w);
@@ -1176,11 +1188,18 @@ struct Posture : Anatomy {
             l.open=lerp(l.open,.734f+.141f*fall+.106f*gather,air);
             pole=lerp(pole,-f*.78f-y*.744f+x*side*.374f,air);
         }
+        bool steer=r.verticalJump.airborne&&bound.weight>0&&vertical.weight>0;
         if(bound.weight>0){
             float w=bound.weight;
             V high=norm(chest-pelvis,y);
             V facing=norm(cross(high,shoulders),f);
-            auto reach=bound.arm(facing,high,side,side==r.kickOff);
+            bool drive=side==r.kickOff;
+            JumpArm swing=bound.arm(drive);
+            if(steer){
+                swing.leave(vertical.arm(side),vertical.weight,drive);
+                w=lerp(w,1.f,vertical.weight);
+            }
+            auto reach=swing.solve(facing,high,side);
             V socket=chest+reach.socket(facing,high,side);
             V arm=reach.upper*humerus;
             l.root=lerp(l.root,socket,w);
@@ -1202,12 +1221,27 @@ struct Posture : Anatomy {
             l.end+=outside*pivot;
             upper=norm(upper+outside*(pivot*.462f))*humerus;
         }
-        if(crouch>.001f)SlideMotion(r,f).arm(r,l,side,f,x,crouch,pole,press);
-        if(vertical.weight>0){
+        if(crouch>.001f){
+            SlideMotion(r,f).arm(r,l,side,f,x,crouch,pole,press);
+            if(r.skid>.238f&&side==r.slideLead){
+                // Reach over the outstretched leg as the opposite
+                // palm loads. Open the elbow before the shoulder
+                // rolls into the heel-first catch.
+                float arc=ease(.551f,.855f,r.skid)*ease(1.075f,.916f,r.skid);
+                // On the way back up the ribs are still turned
+                // toward the ground. Keep reaching over the thigh
+                // until the chest starts to face down the track.
+                float carry=ease(.66f,.921f,r.slideDepth)*ease(.24f,.583f,r.skid);
+                arc=lerp(arc,std::max(arc,carry),ease(.904f,.686f,r.skid))*(1.f-r.slideStop());
+                l.end+=(f*.124f+x*(side*.041f))*arc;
+                pole=lerp(pole,norm(shoulders*side-spine*.61f)*.844f,arc*.573f);
+            }
+        }
+        if(vertical.weight>0&&!steer){
             float w=vertical.weight;
             V high=norm(chest-pelvis,y);
             V facing=norm(cross(high,shoulders),f);
-            auto reach=vertical.arm(facing,high,side);
+            auto reach=vertical.arm(side).solve(facing,high,side);
             V socket=chest+reach.socket(facing,high,side);
             V arm=reach.upper*humerus;
             l.root=lerp(l.root,socket,w);
@@ -2178,6 +2212,13 @@ struct PoseTrack {
                 if(springOff)response=lerp(.395f,response,ease(.006f,.056f,lift));
                 if(r.takeoff.sole.fixed&&i!=(r.kickOff>0))
                     response*=lerp(.534f,1.f,ease(.0f,.074f,r.takeoff.age));
+                // The free shin still has to swing under the high
+                // knee as the slide becomes a jump. Let it follow
+                // through instead of pinning it to the new flight.
+                if(r.takeoff.pressSpeed>0){
+                    if(side!=r.kickOff)foot=0;
+                    else if(springOff)foot*=ease(.013f,-.004f,lift);
+                }
                 swing(legs[i],p.legs[i],old.legs[i],hipShift,foot,true,response);
                 const auto& pushOff=r.takeoff;
                 if(pushOff.sole.fixed&&i==(r.kickOff>0)&&(pushOff.land>.029f||r.leap.active)&&
@@ -2220,6 +2261,8 @@ struct PoseTrack {
                     l.bend(l.joint-l.root,Posture::thigh,Posture::shin);
                 }
                 float hand=std::max(task,r.palms[i].fixed?1.f:0.f);
+                if(r.slideDepth>0&&r.slideHold<=0&&!r.palms[i].fixed)
+                    hand*=ease(.234f,.477f,r.skid);
                 swing(arms[i],p.arms[i],old.arms[i],reach,hand,false,spring-.104f);
                 p.arms[i].open=lerp(old.arms[i].open,p.arms[i].open,lerp(.328f,1.f,hand));
             }
@@ -2283,6 +2326,43 @@ struct PoseTrack {
                 leg[i].begin(a.legs[i],b.legs[i],a.pelvis,b.pelvis);
             }
         }
+        // The windup tips the chest over both knees. Keep the
+        // shoulder and both bones in rib coordinates as the hands
+        // fan down to the sides. A chord between the two wrists in
+        // world space would drag the upper arms behind the neck.
+        void windup(Posture& p,int i,V top,V up,V across,float time,float w)const{
+            const auto& before=arm[i];
+            Limb& l=p.arms[i];
+            Basis source=Posture::ribFrame(spine.from,ribs);
+            Basis chest=p.ribFrame();
+            Basis destination=Posture::ribFrame(up,across);
+            auto start=[&](const Vector& a){return chest*source.local(a.from+a.delta*time);};
+            auto goal=[&](V v){return chest*destination.local(v);};
+            // The wrist aim just below full jump weight can run
+            // nearly through the elbow pole. Follow the actual
+            // backswing instead of blending the slide into it twice.
+            if(p.vertical.weight>0&&w<.72f){
+                float side=i?1.f:-1.f;
+                auto stroke=p.vertical.arm(side).solve(destination.x,destination.y,side);
+                float out=ease(.72f,.384f,w);
+                V arm=norm(lerp(norm(l.joint-l.root),stroke.upper,out));
+                V fore=norm(lerp(norm(l.end-l.joint),stroke.lower,out));
+                l.root=lerp(l.root,top+stroke.socket(destination.x,destination.y,side),out);
+                l.joint=l.root+arm*Posture::humerus;
+                l.end=l.joint+fore*Posture::forearm;
+                l.aim(lerp(l.along,stroke.fingers,out),lerp(l.normal,stroke.back,out));
+            }
+            V joint=start(before.joint);
+            V fan=(chest.z*(i?.328f:-.328f)-chest.y*.367f)*(4.f*w*(1.f-w));
+            V upper=norm(lerp(norm(joint),goal(norm(l.joint-l.root)),w)+fan);
+            V lower=norm(lerp(norm(start(before.end)-joint),goal(norm(l.end-l.joint)),w)+fan);
+            l.root=p.chest+lerp(start(before.socket),goal(l.root-top),w);
+            l.joint=l.root+upper*Posture::humerus;
+            l.end=l.joint+lower*Posture::forearm;
+            l.aim(lerp(chest*source.local(before.along),goal(l.along),w),
+                  lerp(chest*source.local(before.normal),goal(l.normal),w));
+            l.open=lerp(before.open,l.open,w);
+        }
         void blend(Posture& p,float elapsed,float span,bool running=false)const{
             if(elapsed>=span)return;
             float w=ease(0,span,elapsed);
@@ -2290,7 +2370,7 @@ struct PoseTrack {
             // Prediction in limb space dies out well before the
             // contact. Keep the translation of the trunk at full speed.
             float tau=flow/(1.f+elapsed*12.f);
-            V at=p.pelvis,top=p.chest;
+            V at=p.pelvis,top=p.chest,across=p.shoulders;
             float lead=1.f+18.f*elapsed*ease(.193f,.102f,span);
             p.pelvis=hip.sample(at,flow/lead,w);
             if(running)p.pelvis+=reject(at-p.pelvis,p.y);
@@ -2301,7 +2381,8 @@ struct PoseTrack {
             p.balance=norm(lerp(neck,p.balance,w),p.y);
             for(int i=0;i<2;i++){
                 V arc=remaining>0?norm(-p.y+p.shoulders*(i?.48f:-.48f)):V{};
-                arm[i].sample(p.arms[i],top,p.chest,tau,w,false,arc);
+                if(plant!=0)windup(p,i,top,norm(top-at,p.y),across,tau,w);
+                else arm[i].sample(p.arms[i],top,p.chest,tau,w,false,arc);
                 auto& foot=p.legs[i];
                 V home=foot.end,toe=foot.along,normal=foot.normal;
                 leg[i].sample(foot,at,p.pelvis,tau,w,true);
@@ -2425,21 +2506,30 @@ struct PoseTrack {
                 V follow=norm(b.end-b.joint,b.along);
                 b.aim(lerp(follow,b.along,smooth(u)),lerp(back.normal,b.normal,smooth(u)));
             }
+            // Lead with the elbow. When this arm is finishing a
+            // backswing the forearm passes outside the elbow, below
+            // the shoulder, before reaching up to balance the feet.
             float t=sat(r.skid/.467f),step=.467f*r.slideSpan/tick;
-            V spread=plane.across*r.slideLead;
-            V high=plane.span({-.065f,.403f,.171f},r.slideLead);
-            V lead=plane.along*(.182f*sq(t)*(t-1.f));
-            V low=start.end.from+limit(start.end.delta*step,.699f)*t*sq(1-t);
-            float swing=16.f*sq(t*(1.f-t));
-            V reach=lerp(start.end.from,high,smooth(t))+(low-start.end.from)+lead;
-            float lift=ease(.12f,.447f,-dot(start.end.from,plane.n));
-            reach+=swing*(spread*(.283f-.091f*lift)+plane.n*(.027f+.099f*lift));
-            V hint=lerp(start.joint.from,-plane.along*.238f+spread*.23f,smooth(t));
-            hint+=spread*(.116f*swing);
-            float w=ease(.467f,.283f,r.skid);
-            a.end=lerp(a.end,a.root+reach,w);
-            p.elbow(a,r.slideLead,lerp(a.joint-a.root,hint,w));
-            V fore=norm(a.end-a.joint,a.along);
+            V spine=norm(p.chest-p.pelvis,p.y);
+            V forward=norm(cross(spine,p.shoulders),p.f);
+            V out=cross(forward,spine)*r.slideLead;
+            float back=ease(-.053f,-.364f,dot(start.end.from,plane.n));
+            V middle=out*.289f-spine*(.161f-.135f*back)-forward*(.038f+.099f*back);
+            V swing=forward*.246f+spine*(.179f-.233f*back)+out*.154f;
+            float raise=ease(.24f,.834f,t);
+            V upper=lerp(middle,-forward*.114f+out*.285f+spine*.132f,raise);
+            V lower=lerp(swing,forward*.214f+spine*.22f,raise);
+            float trail=t*sq(1-t)*step;
+            V joint=start.joint.from+limit(start.joint.delta*trail,.051f);
+            V wrist=start.end.from+limit(start.end.delta*trail,.093f);
+            float sweep=ease(.0f,.498f,t),w=ease(1.f,.643f,t);
+            joint+=out*(.038f*back*ease(0,.179f,t));
+            upper=norm(lerp(joint,upper,sweep));
+            lower=norm(lerp(wrist-joint,lower,ease(.0f,.541f,t)));
+            V lead=norm(lerp(norm(a.joint-a.root),upper,w));
+            V fore=norm(lerp(norm(a.end-a.joint),lower,w));
+            a.joint=a.root+lead*Posture::humerus;
+            a.end=a.joint+fore*Posture::forearm;
             a.aim(lerp(a.along,fore,w),lerp(start.normal,a.normal,smooth(t)));
         }
         // Keep the last running support until the pushing foot takes
@@ -2530,11 +2620,87 @@ struct PoseTrack {
             hip.delta=current.y*std::clamp(dot(hip.delta,current.y),-.016f,.016f);
             remaining=release;
         }
-        void follow(Posture& p,V travel){
+        // A jump pressed before the first heel has extended can
+        // use that shoe to push off. Meet the incoming mark at the
+        // end of the stride, before the rest of the pose catches up.
+        void catchStep(Posture& p,const Runner& r,float elapsed)const{
+            float side=r.slideLead;
+            int i=side>0;
+            const auto& sole=r.soles[i];
+            float phase=std::remainder(r.footPhase(side),1.f);
+            float wait=sole.fixed?0.f:std::max(0.f,-2.f*phase/std::max(.1f,r.cadence()));
+            float u=sat(elapsed/(elapsed+wait));
+            Footfall path(r);
+            V at=sole.fixed?sole.at:path.position(r,phase,side);
+            V along=sole.fixed?sole.along:norm(r.torso+p.x*(.074f*side));
+            V up=sole.fixed?sole.normal:r.floorN;
+            const auto& a=leg[i];
+            V travel=path.travel*(elapsed*r.speed());
+            V initial=hip.from+a.socket.from+a.end.from-travel;
+            V drive=travel+(a.end.delta+a.socket.delta)*(elapsed/tick);
+            auto& l=p.legs[i];
+            V goal=at+up*Posture::sole;
+            l.end=lerp(initial,goal,smooth(u))+drive*sq(1-u);
+            l.aim(lerp(a.along,along,smooth(u)),lerp(a.normal,up,smooth(u)));
+            l.bend(p.f+p.x*(side*.073f),Posture::thigh,Posture::shin);
+            // Drive the free knee through with the shin trailing.
+            // Sending the foot directly to a running-stride target
+            // here bends the knee back down just before it rises.
+            const auto& other=leg[1-i];
+            auto& free=p.legs[1-i];
+            float step=sat(elapsed/release);
+            float swing=ease(.054f,.889f,step);
+            float flow=step*sq(1-step)*(release/tick);
+            V out=p.x*(-side);
+            V next=other.joint.from+other.joint.delta*flow;
+            V back=other.end.from+other.end.delta*flow-next;
+            float fold=sinf(pi*step);
+            V knee=p.f*.311f-p.y*(.323f-.028f*fold)+out*.082f;
+            V shin=-p.f*.444f+p.y*(.028f+.041f*fold)-out*.073f;
+            V lead=norm(lerp(next,knee,swing));
+            V heel=norm(lerp(back,shin,swing));
+            float carry=ease(1.f,.802f,step);
+            V old=free.joint,ankle=free.end;
+            free.joint=free.root+norm(lerp(norm(old-free.root),lead,carry))*Posture::thigh;
+            free.end=free.joint+norm(lerp(norm(ankle-old),heel,carry))*Posture::shin;
+            float pitch=-1.364f;
+            V toe=rotate(p.f,p.x,pitch);
+            V bottom=rotate(p.y,p.x,pitch);
+            free.aim(lerp(free.along,lerp(other.along,toe,swing),carry),
+                     lerp(free.normal,lerp(other.normal,bottom,swing),carry));
+        }
+        void follow(Posture& p,const Runner& r,V travel){
             if(remaining<=0)return;
             remaining=std::max(0.f,remaining-tick);
             hip.from+=travel;
+            int i=r.slideLead>0;
+            Limb support=p.legs[i];
             blend(p,release-remaining,release);
+            if(r.catchFront()&&r.takeoff.sole.fixed&&r.kickOff==r.slideLead){
+                auto& l=p.legs[i];
+                l.end=support.end;
+                l.aim(support.along,support.normal);
+                l.bend(p.f+p.x*(r.slideLead*.073f),Posture::thigh,Posture::shin);
+            }
+            if(r.catchFront()&&r.grounded&&r.buffer>0){
+                float t=release-remaining;
+                catchStep(p,r,t);
+                // Yield into the receiving knee. Carry the shoulders
+                // with the load until the heel starts to lift.
+                float depth=.061f+.066f*ease(.394f,.547f,r.slideDepth);
+                V drop=-p.y*(depth*ease(0,.082f,t)*ease(.117f,.071f,t));
+                p.pelvis+=drop;
+                auto& floor=p.legs[i];
+                auto& free=p.legs[1-i];
+                floor.root+=drop;
+                floor.bend(floor.joint-floor.root,Posture::thigh,Posture::shin);
+                free.root+=drop;free.joint+=drop;free.end+=drop;
+                V lean=lerp(spine.from,(p.y+p.f*.313f)*.47f,ease(0.f,.16f,t));
+                V trunk=p.chest+drop-p.pelvis;
+                V shift=drop+(norm(lean,p.y)*len(trunk)-trunk)*ease(.14f,.083f,t);
+                p.chest+=shift;
+                for(auto& a:p.arms){a.root+=shift;a.joint+=shift;a.end+=shift;}
+            }
             hip.delta*=.779f;
         }
         void rebase(Frame3 m){
@@ -2550,6 +2716,7 @@ struct PoseTrack {
             }
         }
     } entry;
+    SlideLift liftArm;
     bool following=false,wasApproaching=false,balancing=false;
     Posture last{},now{};
     V previousFoot{};
@@ -3099,13 +3266,16 @@ struct PoseTrack {
         }else if(wasApproaching&&!approaching&&r.reach.left>0){
             entry.leave(last,now,.071f);
         }else if(following&&r.reach.released)entry.leave(last,now);
-        bool fan=r.slide&&r.slideTime<=.486f*r.slideSpan&&!approaching;
+        bool fan=r.slide&&r.slideTime<=Runner::heelCommit*r.slideSpan&&!approaching;
         if(fan&&!balancing){entry.begin(last,now);entry.remaining=0;entry.released=0;}
         if(fan)entry.pushFoot(last,now,r);
-        if(balancing&&!fan&&!r.slide&&!approaching&&r.skid>0)
+        if(balancing&&!fan&&!r.slide&&!approaching&&r.skid>0){
             entry.leave(last,now,.126f);
+            if(r.catchFront()&&r.buffer>0&&r.grounded)
+                liftArm.begin(r.slideLead,now.arms,now.ribFrame());
+        }
         if(r.verticalJump.phase==Runner::StandingJump::Loading&&r.skid>0&&r.verticalJump.weight==0){
-            entry.leave(last,now,.262f);
+            entry.leave(last,now,Runner::StandingJump::transfer);
             entry.plant=r.slideLead;
         }
         balancing=fan;
@@ -3116,6 +3286,7 @@ struct PoseTrack {
         bool fresh=!live||len2(previousFoot-r.p)>sq(1.08f)||dot(last.y,r.up)<.81f;
         if(fresh){
             entry.remaining=0;
+            liftArm={};
             if(approaching||balancing)entry.begin(now,now);
             last=now;
             motion={};
@@ -3131,8 +3302,10 @@ struct PoseTrack {
                 float lead=r.reach.duration-r.reach.crossing;
                 entry.blend(now,elapsed,std::min(r.reach.fast()?.145f:.193f,.823f*lead),r.reach.fast());
                 entry.approach(now,r.reach,elapsed);
-            }else entry.follow(now,r.reach.left>0?reject(travel,r.up):travel);
+            }else entry.follow(now,r,r.reach.left>0?reject(travel,r.up):travel);
             if(balancing)entry.balance(now,r);
+            if(liftArm.age<SlideLift::span)
+                liftArm.advance(r,now.arms,now.ribFrame());
             motion.follow(now,last,r,travel);
             // The sternum follows the feet through a fast impact. Keep
             // the hands free to reach their actual points of support.
@@ -3225,6 +3398,16 @@ struct PoseTrack {
                 // can be beyond the last few degrees of a straight leg.
                 if(r.takeoff.pressSpeed>0&&r.takeoff.carries(i,r.kickOff))
                     load*=ease(.881f,.698f,len(leg.end-leg.root));
+                if(r.takeoff.pressSpeed>0&&r.takeoff.carries(i,r.kickOff)){
+                    // As the ball leaves the ground, ease out of extension
+                    // before the leg reaches its straight limit. Even a
+                    // millimetre at the heel can snap a straight knee back.
+                    V reach=leg.end-leg.root;
+                    float over=len(reach)-.881f;
+                    float give=.5f*(over+sqrtf(sq(over)+.002025f));
+                    leg.end-=norm(reach)*give*ease(.707f,.869f,len(reach));
+                    leg.bend(leg.joint-leg.root,Posture::thigh,Posture::shin);
+                }
                 settle(leg,prev,true,load);
             }
         }
@@ -3590,7 +3773,7 @@ struct PoseTrack {
             if(slidingHand&&r.skid>.053f&&r.grounded){
                 SlideMotion plane(r,now.f);
                 float load=ease(.569f,.843f,r.slidePalm());
-                float arm=ease(.053f,.471f,r.skid)*(1.f-r.slideStop()*ease(.773f,.354f,r.skid));
+                float arm=ease(.053f,.471f,r.skid)*(1.f-r.slideStop()*ease(.773f,.354f,r.skid))*(1.f-now.vertical.weight);
                 V wrist=plane.hand(r,a.root);
                 // Move the glove to the ground before solving the
                 // hinge. Pinning the forearm along the slide tangent

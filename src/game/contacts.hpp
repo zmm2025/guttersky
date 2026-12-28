@@ -193,10 +193,12 @@ inline void Runner::leaveGround(Scene scene,V base){
     if(skid>0){
         float approach=dot(v,floorN)/std::max(.603f,dot(up,floorN));
         t.pressSpeed=std::clamp(approach,1.2f,18.f);
-    }
-    if(slideDepth>0&&skid>0&&kickOff!=slideLead){
-        float roll=.911f*ease(.248f,.949f,slideDepth);
-        t.roll=std::max(t.roll,roll);
+        if(kickOff!=slideLead){
+            // Carry the pitch already reached on the step out
+            // of the slide. Roll from there to full extension.
+            float roll=.641f*ease(.325f,.799f,slideDepth);
+            t.roll=std::max(t.roll,roll);
+        }
     }
     t.age=0;
     if(((skid<=.001f&&compression<.098f)||t.pressSpeed>0)&&!step.active&&step.tail<=0)

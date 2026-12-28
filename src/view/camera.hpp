@@ -1,5 +1,6 @@
 #pragma once
 #include "game/airborne.hpp"
+#include "game/sliding.hpp"
 #define RAYMATH_DISABLE_CPP_OPERATORS
 #include "raymath.h"
 
@@ -121,6 +122,7 @@ inline Lens eyes(const Runner& r,float fov,float motion){
     // At rest there is no forward momentum to carry into a landing.
     float carry=ease(.207f,2.93f,r.speed());
     p+=r.gait*((.141f*r.landing+.073f*r.landingSoon-.116f*r.brakeLoad)*(1.f-down)*motion*carry);
+    V standing=p;
     if(r.skid>0){
         float drive=r.slideDrive(),sit=r.slideSeat(),load=r.slideLoad();
         V n=r.floorN;
@@ -250,7 +252,30 @@ inline Lens eyes(const Runner& r,float fov,float motion){
         float altitude=std::min(r.clearance-.075f,1.626f+high)-r.takeoff.lower;
         V body=norm(reject(r.torso,r.up),r.forward);
         p+=r.up*(w*(altitude-dot(p-r.p,r.up)))+body*(lead*w);
-        p+=cross(body,r.up)*((stroke.load.x+.27f*stroke.load.y)*w*motion);
+        V sideShift=cross(body,r.up)*((stroke.load.x+.27f*stroke.load.y)*motion);
+        p+=sideShift*w;
+        const auto& jump=r.verticalJump;
+        if(jump.heelStart>0){
+            // The shoulders are still over the planted heel when a
+            // jump starts. Carry the eye from that position
+            // over the same interval as the ribs. Adding the full
+            // backswing to the rolling view doubles the forward dip.
+            float elapsed=stroke.t+Runner::StandingJump::fromHip;
+            float gather=ease(0.f,Runner::StandingJump::transfer,elapsed);
+            if(gather<1.f){
+                float phase=1.f-jump.heelStart+.042f*(1.f-expf(-17.f*elapsed));
+                SlideStop start(r,phase);
+                V path=start.center+start.shoulder*.632f;
+                V at=r.p+r.up*(path.y+.071f)+body*path.x+
+                     cross(body,r.up)*(path.z*r.slideLead)+r.forward*(.109f+.18f*down);
+                V target=r.p+reject(standing-r.p,r.up)+body*lead+r.up*altitude+sideShift;
+                V prior=lerp(standing,at,ease(0.f,.251f,jump.heelStart));
+                V transfer=lerp(prior,target,gather);
+                float stay=jump.phase==Runner::StandingJump::Loading?ease(0,.061f,elapsed):w;
+                p=lerp(p,transfer,stay);
+                p-=r.up*std::max(0.f,dot(p-r.p,r.up)-r.clearance+.075f);
+            }
+        }
         // Looking at a shoe during the dip still has to leave room
         // for the near plane when looking toward a close partition.
         float narrow=std::max({stroke.tight,stroke.sideRoom[0],stroke.sideRoom[1]});

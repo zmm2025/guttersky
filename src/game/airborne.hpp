@@ -3,6 +3,27 @@
 
 namespace gs {
 
+// Both kinds of jump use the same shoulder coordinates. Transfer
+// swing, elbow bend and swivel before placing the wrist. A straight
+// blend between a raised hand and a trailing hand crosses the shoulder.
+struct JumpArm {
+    V angles;
+    float swivel,flex,roll,open;
+    ArmStroke solve(V forward,V up,float side)const{
+        return {forward,up,side,angles,swivel,flex,roll,open};
+    }
+    void leave(const JumpArm& raised,float weight,bool drive){
+        float arc=4.f*weight*(1.f-weight)*ease(43.f,126.f,raised.angles.x);
+        angles=lerp(angles,raised.angles,weight);
+        angles.z+=arc*(drive?18.f:35.f);
+        angles.y-=arc*(drive?6.f:14.f);
+        swivel=lerp(swivel,raised.swivel,weight)-.19f*arc;
+        flex=lerp(flex,raised.flex,weight);
+        roll=lerp(roll,raised.roll,weight);
+        open=lerp(open,raised.open,weight);
+    }
+};
+
 // Countermovement from a standstill. Angles are local to the travelling
 // rib cage. During flight the pelvis moves around the ballistic centre
 // of mass. The heels lift and return about the same two forefeet.
@@ -111,11 +132,21 @@ struct VerticalStroke {
         float lean=sideRoom[0]-sideRoom[1];
         load.x=lerp(load.x,.074f*lean,fabsf(lean));
         load.y+=lean*.072f;
+        if(r.verticalJump.heelStart>0){
+            float press=ease(.16f,.0f,t)*(1.f-std::max({tight,front,sideRoom[0],sideRoom[1]}));
+            V aim=r.verticalJump.steer*press;
+            float side=dot(aim,cross(r.torso,r.up)),along=dot(aim,r.torso);
+            load.x+=side*.048f;
+            load.y+=side*.123f;
+            hip.y+=along*.047f;
+            bend.x+=along*.105f;
+            roll.z-=side*.062f;
+        }
         // At full extension a side shift costs some vertical reach.
         float offset=fabsf(lean)+.47f*front;
         hip.x-=.009f*offset*ease(-.048f,-.003f,t)*ease(.115f,.006f,t);
     }
-    ArmStroke arm(V f,V up,float side)const{
+    JumpArm arm(float side)const{
         // Shoulder swing, elbow flexion, elevation out to the side.
         // Swivel is measured about the humerus. The wrist trails the
         // backswing, then straightens as the hands pass the brow.
@@ -184,7 +215,7 @@ struct VerticalStroke {
         }
         float swivel=.09f+.589f*ease(62.f,131.f,pose.x);
         float release=ease(-.179f,-.068f,t)*ease(.268f,.009f,t);
-        return {f,up,side,pose,hand.x*rad,hand.y*rad,swivel,hand.z+.21f*release};
+        return {pose,hand.x*rad,hand.y*rad,swivel,hand.z+.21f*release};
     }
 };
 
@@ -323,7 +354,7 @@ struct JumpMotion {
     }
     // The opposite arm drives up with the knee. Open both elbows a
     // little as the wrists pass the apex, then sweep past the thighs.
-    ArmStroke arm(V f,V up,float side,bool drive)const{
+    JumpArm arm(bool drive)const{
         struct Key {float t;V stroke,trail,both;};
         constexpr Key keys[]={
             {-.131f,{-48, 73,20},{ 23,110,21},{-47, 25,13}},
@@ -373,7 +404,7 @@ struct JumpMotion {
         trail+=.096f*(1.f-run)*ease(-.091f,.0f,time)*ease(.347f,.118f,time);
         float fist=drive?run*ease(-.076f,.012f,time)*ease(.209f,.046f,time):0.f;
         if(stepOff&&drive)fist=std::max(fist,run*ease(.354f,.104f,aloft));
-        return {f,up,side,a,turn,trail,roll,.58f+.288f*open+.056f*breathe-.183f*together-.266f*fist};
+        return {a,turn,trail,roll,.58f+.288f*open+.056f*breathe-.183f*together-.266f*fist};
     }
 };
 

@@ -11,7 +11,8 @@ struct SlideStop {
     float t;
     V center,shoulder;
     static float heelRoll(float t){return .953f*(1.f-ease(.114f,.558f,t));}
-    explicit SlideStop(const Runner& r):t(1.f-r.skid){
+    explicit SlideStop(const Runner& r):SlideStop(r,1.f-r.skid){}
+    SlideStop(const Runner& r,float phase):t(phase){
         static constexpr MotionKey seat[]={
             {0.f,{.112f,.124f,-.103f}},
             {.084f,{.092f,.213f,-.118f}},
@@ -21,11 +22,19 @@ struct SlideStop {
             {.451f,{-.277f,.66f,.023f}},
             {.531f,{-.243f,.763f,.064f}},
             {.633f,{-.124f,.841f,.136f}},
-            {.715f,{-.035f,.874f,.147f}},
-            {.768f,{.018f,.88f,.089f}},
-            {.847f,{.043f,.912f,-.018f}},
-            {.898f,{.025f,.924f,-.043f}},
-            {.946f,{-.037f,.961f,.009f}},
+            {.715f,{-.062f,.878f,.125f}},
+            // Carry the belt over each loaded leg before the
+            // other foot swings home. Let the hips dip on the
+            // wide catch and settle past the last step.
+            {.768f,{-.047f,.878f,.074f}},
+            {.803f,{-.021f,.876f,.016f}},
+            {.834f,{.006f,.856f,-.065f}},
+            {.867f,{.038f,.837f,-.159f}},
+            {.887f,{.029f,.858f,-.177f}},
+            {.916f,{-.023f,.887f,-.106f}},
+            {.952f,{-.059f,.916f,.048f}},
+            {.971f,{-.048f,.962f,.061f}},
+            {.988f,{-.032f,.99f,.024f}},
             {1.f,{-.031f,.985f,.001f}}
         };
         static constexpr MotionKey lean[]={
@@ -36,7 +45,11 @@ struct SlideStop {
             {.406f,{.031f,.683f,-.736f}},
             {.54f,{.097f,.784f,-.552f}},
             {.639f,{.146f,.878f,-.396f}},
-            {.826f,{.178f,.945f,-.254f}},
+            {.793f,{.281f,.881f,-.283f}},
+            {.867f,{.252f,.909f,-.219f}},
+            {.905f,{.201f,.932f,-.174f}},
+            {.947f,{.149f,.965f,-.013f}},
+            {.974f,{.085f,.99f,.051f}},
             {1.f,{.05f,.989f,.01f}}
         };
         center=MotionKey::sample(seat,t);
@@ -159,7 +172,7 @@ struct SlideMotion : Anatomy {
             // last centimetres along the ground so the knee does
             // not straighten and fold again at heel strike.
             float touch=ease(1.487f,.994f,dot(target-at,along));
-            float release=ease(.803f,.906f,t);
+            float release=ease(.839f,.922f,t);
             V seat=point(-.025f,sole,side*.144f);
             V arc=n*(.078f*sinf(pi*release));
             V swing=lerp(target,seat,release)+arc;
@@ -209,14 +222,14 @@ struct SlideMotion : Anatomy {
             V bend=norm(upper-lower);
             V toe=norm(reject(-n+along*(1.33f-1.247f*ease(.323f,.611f,t)),lower),-n);
             V arch=-lower;
-            float land=ease(.661f,.802f,t);
+            float land=ease(.676f,.817f,t);
             if(land>0){
-                float gather=ease(.901f,.998f,t);
+                float gather=ease(.91f,.998f,t);
                 V aim=lerp(point(-.049f,sole,side*.433f),point(-.05f,sole,side*.13f),gather);
                 ankle=lerp(ankle,aim+n*(.07f*sinf(pi*gather)),land);
                 V place=norm(along+outside*(.517f-.398f*gather));
                 bend=lerp(bend,place,land);
-                float flat=ease(.667f,.791f,t);
+                float flat=ease(.678f,.807f,t);
                 toe=lerp(toe,place,flat);
                 arch=lerp(arch,n,flat);
             }
@@ -255,14 +268,25 @@ struct SlideMotion : Anatomy {
         // The arm comes up as the hand on the ground pushes off.
         // Pass the knee, then sweep behind the next running stride.
         constexpr MotionKey sweep[]={
-            {.0f,{-.347f,-.386f,.113f}},
-            {.227f,{-.291f,-.36f,.158f}},
-            {.39f,{-.076f,-.174f,.387f}},
-            {.574f,{.158f,.133f,.433f}},
+            {.0f,{-.367f,-.341f,.123f}},
+            {.158f,{-.291f,-.359f,.178f}},
+            {.261f,{-.119f,-.366f,.304f}},
+            {.393f,{.068f,-.241f,.423f}},
+            {.573f,{.218f,.041f,.418f}},
             {.744f,{.282f,.113f,.364f}},
             {1.f,{.34f,-.125f,.214f}},
         };
-        return lerp(up,MotionKey::sample(sweep,r.skid),r.slideRise());
+        // When the slide is interrupted, continue over the
+        // outside of the leg. Rewinding the entry would send
+        // the high hand back through the shoulder.
+        float falling=ease(.351f,.55f,r.slideDepth);
+        float release=ease(.0f,.27f,r.slideDepth-r.skid)*falling;
+        V lower=MotionKey::sample(sweep,r.skid);
+        V brush=MotionKey::sample(fan,r.slideDepth);
+        float early=1-ease(.7f,.908f,r.slideDepth);
+        up=lerp(up,brush,early*ease(0,.11f,r.slideDepth-r.skid));
+        lower+=V{.093f,.182f,.018f}*(early*ease(.196f,.533f,r.skid));
+        return lerp(up,lower,release);
     }
     V fingers(float lead,float weight)const{
         return rotate(along,n,lead*1.89f*ease(.017f,.813f,weight));
@@ -285,7 +309,12 @@ struct SlideMotion : Anatomy {
         float corner=std::max(.0f,.11f-fabsf(travel));
         float drop=std::min(low,gap)-sq(corner)/.44f;
         float reach=sqrtf(std::max(.001f,span2-drop*drop));
-        float draw=ease(.772f,.994f,r.skid)*(1.f-r.slideRise());
+        // The arm continues trailing as the runner pushes off.
+        // Rewinding the catch sends the loaded glove forward again.
+        float stroke=r.skid;
+        if(r.slideDepth>.7f&&r.slideHold<=0)
+            stroke=std::max(stroke,r.slideDepth+.734f*(r.slideDepth-r.skid));
+        float draw=ease(.772f,.994f,stroke)*(1.f-r.slideRise());
         float yaw=2.147f-1.287f*draw-.17f*press+.099f*r.slideGather()-.491f*drive;
         yaw=lerp(yaw,.823f+.243f*drive,r.slideRecover());
         yaw=lerp(yaw,.679f+1.008f*ease(.928f,.736f,r.skid),r.slideStop());
@@ -302,7 +331,7 @@ struct SlideMotion : Anatomy {
         float extend=ease(lead?.008f:.106f,lead?.247f:.395f,r.skid);
         float recover=r.slideRecover();
         extend=lerp(extend,lead?ease(.058f,.543f,r.skid):ease(.318f,.874f,r.skid),recover);
-        if(r.slideDepth>0&&r.slideDepth<.371f){
+        if(r.catchFront()){
             float step=ease(.027f,.089f,r.slideDepth-r.skid);
             extend*=1.f-step;
         }
@@ -408,7 +437,11 @@ struct SlideMotion : Anatomy {
             V trail=l.root+lerp(arc,span({-.116f,-.384f,.312f},side),r.slideRise());
             low=lerp(low,lerp(trail,brace,glide),reach);
         }else{
-            low=lerp(low,l.root+span(balance(r),side),reach);
+            // A single continuous swing behind the hip on release.
+            // Blending through the squat here causes a second
+            // forward pump just as the shoulder passes the knee.
+            float carry=ease(.214f,.41f,r.slideDepth);
+            low=lerp(low,l.root+span(balance(r),side),lerp(reach,1.f,carry));
         }
         float drive=r.slideDrive();
         float post=support?ease(.009f,.293f,r.skid):ease(.008f,.227f,r.skid);
@@ -456,8 +489,9 @@ struct SlideMotion : Anatomy {
                     {.562f,{.048f,.461f,.419f}},
                     {.683f,{.138f,.365f,.487f}},
                     {.773f,{.084f,.263f,.561f}},
-                    {.852f,{.048f,.147f,.573f}},
-                    {.931f,{-.006f,-.238f,.488f}},
+                    {.854f,{.048f,.204f,.573f}},
+                    {.933f,{.031f,-.174f,.527f}},
+                    {.976f,{-.062f,-.421f,.328f}},
                     {1.f,{.07f,-.519f,.173f}}
                 };
                 V hand=span(MotionKey::sample(swing,t),side);
@@ -474,8 +508,8 @@ struct SlideMotion : Anatomy {
                     {.624f,{.016f,-.264f,.574f}},
                     {.699f,{-.152f,-.041f,.612f}},
                     {.822f,{-.177f,.038f,.6f}},
-                    {.885f,{.043f,-.252f,.519f}},
-                    {.945f,{.073f,-.429f,.331f}},
+                    {.889f,{-.097f,-.246f,.538f}},
+                    {.949f,{.069f,-.457f,.348f}},
                     {1.f,{.06f,-.521f,.133f}}
                 };
                 float lift=stop*ease(.164f,.434f,t);
@@ -484,6 +518,57 @@ struct SlideMotion : Anatomy {
                 pole=lerp(pole,-f*.517f+x*(side*.237f),lift);
                 press=lerp(press,0,lift);
             }
+        }
+    }
+};
+
+// Transfer from the reaching heel into a running jump. Let the
+// high hand sweep toward the cheek while the opposite elbow leads
+// the backswing. Both continue through the change of support.
+struct SlideLift : Anatomy {
+    static constexpr float span=.257f;
+    float age=span,lead=0;
+    struct Arm {V upper,lower,dorsal;};
+    Arm prior[2]{};
+    void begin(float side,const std::array<Limb,2>& arms,Basis rib){
+        lead=side;
+        age=0;
+        for(int i=0;i<2;i++){
+            const auto& a=arms[i];
+            Basis frame{rib.x,rib.y,i?rib.z:-rib.z};
+            prior[i]={frame.local(norm(a.joint-a.root)),frame.local(norm(a.end-a.joint)),frame.local(a.normal)};
+        }
+    }
+    void advance(const Runner& r,std::array<Limb,2>& arms,Basis rib){
+        if(r.reach.left>0||r.wall||r.roll>0||r.grip.active||
+           r.slideLead!=lead||r.verticalJump.weight>0){age=span;return;}
+        age+=tick;
+        float u=age/span;
+        float blend=ease(1.f,.588f,u);
+        for(int i=0;i<2;i++){
+            if(r.palms[i].fixed)continue;
+            bool drive=i==(lead>0);
+            V upper,lower;
+            if(drive){
+                float settle=ease(.046f,.924f,u);
+                upper=lerp(V{-.173f,.08f,.921f},V{.48f,-.83f,.322f},settle);
+                lower=lerp(V{.72f,.645f,.051f},V{.683f,.684f,-.168f},settle);
+            }else{
+                float back=ease(.176f,.946f,u);
+                upper=lerp(V{-.043f,-.911f,.414f},V{-.716f,-.499f,.487f},back);
+                lower=lerp(V{.95f,-.318f,.073f},V{-.083f,-.974f,.22f},back);
+            }
+            auto& a=arms[i];
+            const auto& from=prior[i];
+            Basis frame{rib.x,rib.y,i?rib.z:-rib.z};
+            V arm=norm(lerp(from.upper,upper,ease(0,.516f,u)));
+            V fore=norm(lerp(from.lower,lower,ease(0,.548f,u)));
+            V elbow=norm(lerp(norm(a.joint-a.root),frame*arm,blend));
+            V hand=norm(lerp(norm(a.end-a.joint),frame*fore,blend));
+            V back=Limb::carry(from.dorsal,from.lower,fore);
+            a.joint=a.root+elbow*humerus;
+            a.end=a.joint+hand*forearm;
+            a.aim(lerp(a.along,hand,blend),lerp(a.normal,frame*back,blend));
         }
     }
 };
