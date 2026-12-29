@@ -24,7 +24,7 @@ private:
     u64 seed=0;
 public:
     double cursor=0;
-    bool paused=false,half=false,fullRoll=false;
+    bool paused=false,half=false,fullRoll=Options{}.fullRoll;
     std::vector<int> rolls;
     const Frame& at(int i)const{return frames[(head+capacity-count+i)%capacity];}
     bool available()const{return count>1;}

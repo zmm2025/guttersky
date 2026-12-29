@@ -138,19 +138,20 @@ int rollReplay(){
         if(start<0&&g.r.roll>0)start=k;
     }
     Options opts;
-    opts.fullRoll=false;
-    tape.start(opts);
-    if(start<0||tape.rolls.size()!=1||tape.rolls[0]!=start||tape.fullRoll)return 1;
+    tape.start();
+    if(start<0||tape.rolls.size()!=1||tape.rolls[0]!=start||!tape.fullRoll||!opts.fullRoll)return 1;
     tape.paused=true;
     int over=0;
     for(double k=start-2.5;k<tape.end();k+=.5){
         tape.seek(k);
         auto a=tape.read(tween);
-        Lens upright=eyes(a.runner,opts.fov,opts.motion,tape.fullRoll);
-        tape.fullRoll=true;
+        Lens turn=eyes(a.runner,opts.fov,opts.motion,tape.fullRoll);
+        Lens live=eyes(a.runner,opts.fov,opts.motion);
+        if(dot(live.up,turn.up)<.999f||dot(live.dir,turn.dir)<.999f||len(live.p-turn.p)>.00001f)return 9;
+        tape.fullRoll=false;
         tape.advance(.05f);
         auto b=tape.read(tween);
-        Lens turn=eyes(b.runner,opts.fov,opts.motion,tape.fullRoll);
+        Lens upright=eyes(b.runner,opts.fov,opts.motion,tape.fullRoll);
         if(upright.up.y<.61f||!std::isfinite(turn.up.y))return 2;
         if(tape.cursor!=k||a.audio!=b.audio||a.clock!=b.clock||len(a.body.pelvis-b.body.pelvis)>.00001f)return 3;
         if(a.runner.roll>0){
@@ -168,12 +169,13 @@ int rollReplay(){
             }
         }
         over+=turn.up.y<-.75f;
-        tape.fullRoll=false;
+        tape.fullRoll=true;
     }
-    if(over<4||opts.fullRoll)return 4;
-    opts.fullRoll=true;
+    if(over<4||!opts.fullRoll)return 4;
+    opts.fullRoll=false;
     tape.start(opts);
-    if(!tape.fullRoll||tape.rolls.size()!=1)return 5;
+    if(tape.fullRoll||tape.rolls.size()!=1)return 5;
+    opts.fullRoll=true;
     opts.motion=0;
     tape.start(opts);
     if(!tape.rolls.empty())return 6;
