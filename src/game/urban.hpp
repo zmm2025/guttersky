@@ -203,7 +203,7 @@ struct Borough : Planner {
         if(c==-CZ||c==Cell{2,0,-9})return true;
         // Keep both banks of the first stations. A depot on the east
         // bank would displace the opening market on the west as well.
-        if(c.x==0||c==-CX||(c.x==1&&(std::abs(c.z)<=5||c.z==-9)))return false;
+        if(c.x==0||c==-CX||c==Cell{-1,0,2}||(c.x==1&&(std::abs(c.z)<=5||c.z==-9)))return false;
         return hashCell(c,seed+805)%17==0;
     }
     static Hauler worker(Cell c,u64 seed){

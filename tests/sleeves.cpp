@@ -216,6 +216,104 @@ int diagonal(Courier& courier,Clothing& suit){
     return tested<240||cuts;
 }
 
+float throughBox(const Batch& mesh,const Game& game){
+    float clip=0;
+    for(const auto& box:game.city.near){
+        if(!box.near(game.r.p,1.8f)||box.form!=Solid::Form::Box||box.stairs())continue;
+        for(const auto& vertex:mesh.data){
+            V d=box.r-abs3(box.b.local(vertex.pos-box.c));
+            clip=std::max(clip,std::min({d.x,d.y,d.z}));
+        }
+    }
+    return clip;
+}
+int narrowPassages(Courier& courier){
+    using namespace gs::routes;
+    // Test both approaches to the column and both exits from the
+    // porters' rail. The body capsule can be clear while the trailing
+    // arm is still passing a post or the outside of a corner.
+    struct Pass {Cell cell;V start,end;Move move;};
+    constexpr V floor={18.619f,PostHouse::sacks,9.245f};
+    constexpr V porter={23.414f,3.198f,-21.512f};
+    constexpr Cell market={0,0,-4};
+    constexpr Pass corners[]={
+        {Stillhouse::first,{0,Stillhouse::street,0},{0,Stillhouse::pit,0},Move::Drop},
+        {{},{18.689f,PostHouse::letters,9.163f},floor,Move::Drop},
+        {{},{11.58f,NightWash::east,17.59f},floor,Move::Drop},
+        {market,porter,{21.5f,-16.f,26.72f},Move::Rail},
+        {market,porter,{28.17f,-16.f,31.5f},Move::Rail}
+    };
+    int errors=0;
+    Batch mesh;
+    for(auto [cell,a,q,move]:corners){
+        Atlas city(Request{cell,homeSeed,a});
+        auto line=Plot(city).find(a,{q,city.vertical(q),cell,true,q});
+        if(!line.arrived||line.steps.size()<2||
+            std::none_of(line.steps.begin(),line.steps.end(),[&](auto& s){return s.move==move;}))return 1;
+        Game g;
+        g.restart(homeSeed,{cell,a+Y*.02f,norm(line.steps[1].p-a)});
+        PoseTrack track;
+        SurveyRun run;
+        int seats=0;
+        float clip=0;
+        for(int i=0;i<1140&&!run.done;i++){
+            g.step(run.input(g,line));g.events.sounds.clear();
+            if(g.r.seat.active)seats++;
+            track.advance(g.r,g.city.near,g.clock);
+            mesh.clear();
+            courier.draw(mesh,track.now,g.r,g.clock,false,false);
+            clip=std::max(clip,throughBox(mesh,g));
+        }
+        printf("Corner %.1f %.1f to %.1f %.1f, rail %d, clip %.4f\n",a.x,a.z,q.x,q.z,seats,clip);
+        errors+=!run.done||clip>.009f||(move==Move::Rail&&seats<490);
+    }
+    return errors;
+}
+
+int ventLaunch(){
+    constexpr Cell cell=Stillhouse::first;
+    Fabric block(cell,homeSeed);
+    Stillhouse plant(block);
+    V start={0,plant.roof+.227f,6.623f*(plant.shift%2?-1:1)};
+    V heading=start.z>0?-Z:Z;
+    float peak=0,lag=0,frame=0;
+    for(int delay:{0,26,48}){
+        Game g;
+        g.restart(homeSeed,{cell,start,heading});
+        PoseTrack body;Chase lens;
+        bool landed=false;
+        for(int t=-45;t<274;++t){
+            Input in;
+            in.jump=t==0;in.jumpDown=t>=0&&t<25;
+            in.advance=t>=delay;
+            g.step(in);g.events.sounds.clear();
+            auto& r=g.r;
+            float previous=body.now.pelvis.y;
+            body.advance(r,g.city.near,g.clock);
+            Runner looking=r;
+            looking.pitch=lerp(.65f,-.32f,ease(4.f,9.f,r.p.y-start.y));
+            auto view=lens.view(looking,g.city.near,16.f/9,74,1,tick);
+            if(t<0)continue;
+            if(t>10&&r.grounded){
+                landed=fabsf(r.p.y-plant.roof-Stillhouse::airwalk)<.12f;
+                break;
+            }
+            // A delayed two-foot push can strand the visible runner
+            // on the intake even when the physical jump lands cleanly.
+            V hip=body.now.pelvis;
+            V d=hip-view.p;
+            float span=dot(d,view.dir)*tanf(.5f*view.fov*rad);
+            if(!lens.external||span<=0)return 1;
+            frame=std::max(frame,fabsf(dot(d,view.up))/span);
+            peak=std::max(peak,(hip.y-previous)/tick);
+            lag=std::max(lag,r.p.y+.91f-hip.y);
+        }
+        if(!landed)return 1;
+    }
+    printf("Vent launch %.2f m/s, separation %.3f, frame %.3f\n",peak,lag,frame);
+    return peak>17.5f||lag>.52f||frame>.79f;
+}
+
 int curvedRail(Courier& courier){
     using namespace gs::routes;
     V start={0,0,3.5f},end={10.612f,NightWash::street,17.47f};
@@ -254,13 +352,7 @@ int curvedRail(Courier& courier){
         courier.draw(mesh,pose,r,g.clock,false,false);
         // A boot can clear the rail it follows and hit the end post
         // of the next walkway. Test the clothed surface against both.
-        for(auto& box:g.city.near){
-            if(!box.near(r.p,1.8f)||box.form!=Solid::Form::Box||box.stairs())continue;
-            for(auto& v:mesh.data){
-                V d=box.r-abs3(box.b.local(v.pos-box.c));
-                clip=std::max(clip,std::min({d.x,d.y,d.z}));
-            }
-        }
+        clip=std::max(clip,throughBox(mesh,g));
     }
     printf("Descending rail %d poses, thigh %.4f, wrist %.2f deg, clip %.4f\n",
            poses,clearance,acosf(std::clamp(flex,-1.f,1.f))*180/pi,clip);
@@ -364,7 +456,8 @@ int main(){
     for(int i=0;i<2;i++)sleeves[i].mark(mesh,base.arms[i]);
     Clothing suit;
     if(!suit.mark(mesh,base.pelvis))return 1;
-    int bad=underBeam(courier)+diagonal(courier,suit)+fingerContact(courier,suit)+curvedRail(courier);
+    int bad=underBeam(courier)+diagonal(courier,suit)+fingerContact(courier,suit)
+           +curvedRail(courier)+narrowPassages(courier)+ventLaunch();
     for(Take take:{Slide,Wall,Post,Bar,WallStep,RailVault})bad+=watch(courier,sleeves,suit,take);
     for(const auto& sleeve:sleeves)for(auto s:{&sleeve.upper,&sleeve.hem})
         printf("Sleeve %zu points, width %.4f to %.4f ratio %.3f wall %.4f\n",

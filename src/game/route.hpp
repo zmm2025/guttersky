@@ -394,6 +394,18 @@ struct Plot {
         bool longHaul=len2(start-pin.p)>sq(142.f)||fabsf(dot(pin.p-start,pin.up))>9.f;
         Path local;
         Cell far=Weir::read(atlas.origin,pin.p,atlas.seed).cell;
+        // The first pass over a tall block normally follows its public
+        // stairs. Try the duct as well when the pin is on its upper walk.
+        if(longHaul&&fromCell==far&&dot(pin.p-start,pin.up)>4.5f){
+            for(auto& field:atlas.page(far).fields){
+                if(len2(field.outlet)<1.f||len2(field.at+field.outlet-pin.p)>sq(23.f))continue;
+                Search ascent(atlas);
+                auto via=ascent.find(start,pin,std::min(budget,3800));
+                visited+=ascent.visited;
+                if(via.arrived)local=std::move(via);
+                break;
+            }
+        }
         // On very long turns, frame the search in the flatter survey.
         // A tangent search from the inclined end can head for the
         // foundation below the street before it finds a usable bank.

@@ -173,7 +173,9 @@ inline void Runner::leaveGround(Scene scene,V base){
         if(a.fixed&&b.fixed){
             t.sole=a;t.other=b;
             t.roll=t.land=0;
-            t.lift=.21f;
+            // On a live intake the stream takes the load as the heels
+            // lift. Only the brief initial extension belongs to the floor.
+            t.lift=boost>0?.046f:.21f;
         }
     }
     // Anticipate a shortened jump under a beam. There may be less

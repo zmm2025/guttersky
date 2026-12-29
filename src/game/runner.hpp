@@ -489,8 +489,14 @@ struct Runner {
         void catchFall(float down,float pace){
             feet=pace<paired;
             float stride=ease(.42f,8.7f,pace);
-            rate=lerp(12.42f,25.f,stride);
-            speed=std::min(10.47f,down*.896f)*lerp(1.f,.361f,stride)*ease(2.17f,6.88f,down);
+            // A long drop still needs flexion at the knee and hip when
+            // the next foot is already reaching down a flight of steps.
+            // Let the load out through that step. A flat running jump
+            // keeps its quicker return and a shorter stance.
+            float hard=ease(9.57f,14.83f,down);
+            rate=lerp(12.42f,lerp(25.f,14.76f,hard),stride);
+            float yield=lerp(.361f,.819f,hard);
+            speed=std::min(10.47f,down*.896f)*lerp(1.f,yield,stride)*ease(2.17f,6.88f,down);
         }
         void advance(float dt,bool supported){
             // The neck follows compression instead of receiving the

@@ -287,6 +287,8 @@ int main(){
         int next=(level+1)%4;
         errors+=inspect({{0,0,-4},{1,0,-4},{0,0,-5},{1,0,-5}},level,next);
         errors+=inspect({{0,0,4},{1,0,4},{0,0,3},{1,0,3}},level,next);
+        Cell plant=Stillhouse::first;
+        errors+=inspect({plant,plant+CX,plant-CX,plant+CZ,plant-CZ},level,next);
     }
     for(int level:{0,1,2}){
         errors+=inspect({{5,0,-4},{6,0,-4}},level,level+1);

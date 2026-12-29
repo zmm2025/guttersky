@@ -402,6 +402,22 @@ struct Search {
     void transfers(int id,const Node& at){
         V p=at.step.p;
         for(auto [key,page]:atlas.around(p)){
+            for(const auto& vent:page->fields){
+                if(vent.type||len2(vent.outlet)<1.f)continue;
+                V high=vent.at+vent.outlet;
+                V entry=backward?high:vent.at;
+                // The centre can fall between queued footfalls. Accept
+                // the flat core on approach, then steer to the intake.
+                float range=backward?.985f:std::min(1.673f,vent.radius*vent.core);
+                if(len2(p-entry)>sq(range)||dot(vent.axis,at.step.up)<.99f)continue;
+                auto grate=drop(vent.at,vent.axis,.313f,.38f);
+                auto floor=drop(high,vent.axis,.376f,.418f);
+                if(!standing(grate,vent.axis)||!standing(floor,vent.axis))continue;
+                V direction=norm(reject(vent.outlet,vent.axis));
+                const auto& end=backward?grate:floor;
+                enqueue(id,{end.point,vent.axis,Move::Wind,vent.at,direction,vent.radius},
+                        at.cost+len(vent.outlet)+8.36f);
+            }
             for(auto& l:page->lifts){
                 V low=l.pose.point(l.foot),high=l.pose.point(l.foot+l.face.y*l.rise);
                 V axis=l.pose.b*l.face.x;

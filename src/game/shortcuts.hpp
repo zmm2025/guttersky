@@ -139,7 +139,10 @@ struct Shortcuts {
         // the original walking line.
         const auto& line=rail.crown;
         const auto& steps=path.steps;
-        V up=steps[i].up;
+        // The staircase has one local vertical, even where the
+        // street's gravity is easing towards the next district.
+        V up=norm(line.front()-rail.foot);
+        if(dot(steps[i].up,up)<.962f)return false;
         V into=norm(reject(line[1]-line[0],up));
         V out=norm(reject(line.back()-line[line.size()-2],up));
         V gap=rail.foot-steps[i].p;
@@ -149,7 +152,8 @@ struct Shortcuts {
         for(;l>=copied;--l){
             V approach=rail.foot-steps[l].p;
             if(steps[l].move!=Move::Walk||fabsf(dot(approach,up))>.175f)return false;
-            if(dot(approach,into)>4.62f)break;
+            if(dot(approach,into)>4.62f||
+               (l==0&&copied==0&&dot(approach,into)>3.24f))break;
         }
         if(l<copied||dot(norm(rail.foot-steps[l].p),into)<.927f)return false;
         for(;r<int(steps.size());r++){
@@ -180,9 +184,84 @@ struct Shortcuts {
         copied=r+1;
         return true;
     }
+    void landings(Path& line){
+        // A search point marks the first standable patch, sometimes
+        // only a toe's width from the ledge. Look for room to absorb
+        // the drop and step out, with the whole arc still clear.
+        for(size_t i=1;i+1<line.steps.size()&&!atlas.stopped();i++){
+            auto& spot=line.steps[i];
+            const auto& from=line.steps[i-1];
+            const auto& next=line.steps[i+1];
+            if(spot.move!=Move::Drop||next.move!=Move::Walk||
+               spot.material==Kind::Stair||next.material==Kind::Stair)continue;
+            V up=spot.up,depart=next.p-spot.p;
+            if(dot(from.p-spot.p,up)<1.43f||fabsf(dot(depart,up))>.112f||len2(depart)<sq(.77f))continue;
+            V ahead=norm(reject(spot.p-from.p,up)),side=cross(ahead,up);
+            auto room=[&](V p){
+                if(!atlas.free(p+up*.032f,up,height,.395f))return false;
+                for(int j=0;j<8;j++){
+                    V sample=p+(ahead*cosf(j*pi*.25f)+side*sinf(j*pi*.25f))*.589f;
+                    auto foot=atlas.segment(sample+up*.166f,-up,.323f);
+                    if(!foot||dot(foot.normal,up)<.939f)return false;
+                }
+                return true;
+            };
+            if(room(spot.p))continue;
+            Search sweep(atlas);
+            for(V d:{depart*.67f,ahead*.546f}){
+                V target=spot.p+d;
+                if(len2(d)>sq(1.12f)||!room(target)||!clear(target,next.p,up))continue;
+                Step test=spot;
+                if(!sweep.jump(from.p,target,up,test)||test.move!=Move::Drop)continue;
+                line.length+=len(from.p-target)+len(next.p-target)-len(from.p-spot.p)-len(depart);
+                test.p=target;spot=test;
+                break;
+            }
+        }
+    }
+    void exits(Path& line){
+        for(size_t i=1;i<line.steps.size();i++){
+            auto& step=line.steps[i];
+            if(step.move!=Move::Drop)continue;
+            auto& prev=line.steps[i-1];
+            V up=prev.up;
+            float heightLoss=dot(prev.p-step.p,up);
+            if(prev.move!=Move::Walk||heightLoss<1.43f||dot(up,step.up)<.997f)continue;
+            V span=reject(step.p-prev.p,up);
+            float range=len(span);
+            V dir=norm(span);
+            // Find the last supported footprint. The falling arc starts
+            // here, not where the search took its last stride.
+            float floor=0;
+            for(float s=.08f;s<range;s+=.08f){
+                auto hit=atlas.segment(prev.p+dir*s+up*.114f,-up,.239f);
+                if(!hit||dot(hit.normal,up)<.954f)break;
+                floor=s;
+            }
+            float pace=(range-floor-.123f)/sqrtf(heightLoss/12.4f);
+            if(pace<3.7f||pace>9.72f)continue;
+            V lip=prev.p+dir*floor;
+            if(!clear(prev.p,lip,up))continue;
+            bool open=true;
+            // Check the continuous lower arc against protruding beams,
+            // rails and the lip of the receiving floor.
+            for(int j=0;j<=28&&open;j++){
+                float t=j/28.f;
+                V foot=lerp(lip,step.p,t)+up*(heightLoss*t*(1-t)+.057f);
+                open=atlas.free(foot,up,height,.392f);
+            }
+            if(open){
+                step.runOff=pace;
+                step.edge=lip;
+            }
+        }
+    }
     void refine(Path& result){
         int end=int(path.steps.size());
-        if(!path.arrived||end<5)return;
+        if(!path.arrived)return;
+        landings(result);
+        exits(result);
+        if(end<5)return;
         for(int i=1;i<end&&!atlas.stopped();i++){
             auto& step=path.steps[i];
             if(step.move!=Move::Walk||step.material==Kind::Stair)continue;

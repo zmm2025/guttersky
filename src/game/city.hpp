@@ -14,6 +14,7 @@ template<class T>struct Placed : T {
 };
 struct GardenSound {
     float washers=0,washerPan=0,washerPhase=0;
+    float condensate=0,gutter=0,gutterPan=0;
     float dock=0,rigging=0,riggingPan=0;
     float locks=0,pump=0,pumpPan=0,wheel=0,wheelPan=0,wheelPhase=0;
     float water=0,waterPan=0,leaves=0,leafPan=0,growth=0;
@@ -174,7 +175,8 @@ public:
             for(auto &road:ch.roads)road.pieces(q,27.f,add);
             for(auto f:ch.fields){
                 if(len2(reject(f.at-q,f.axis))<sq(f.silk?82.f:38.f)&&fabsf(dot(f.at-q,f.axis))<f.height+37.f){
-                    f.at=frame.point(f.at);f.axis=frame.b*f.axis;fields.push_back(f);
+                    f.at=frame.point(f.at);f.axis=frame.b*f.axis;f.outlet=frame.b*f.outlet;
+                    fields.push_back(f);
                 }
             }
         };

@@ -133,10 +133,12 @@ struct Guide {
             auto& step=path.steps[i];
             if(step.move==Move::Walk){dist+=len(p-step.p);p=step.p;continue;}
             if(step.move==Move::Ride||step.move==Move::Lift)break;
+            if(step.move==Move::Wind&&dist<8.8f)return Move::Wind;
             auto dir=norm(reject(step.p-path.steps[i-1].p,step.up));
             float ahead=dot(step.edge-p,dir);
             if(step.move==Move::Wall)ahead-=step.width;
-            if(ahead>-.62f&&dist+ahead<14.5f)return step.move;
+            if(ahead>-.62f&&dist+ahead<14.5f)
+                return step.move==Move::Drop&&step.runOff==0?Move::Jump:step.move;
             break;
         }
         return Move::Walk;

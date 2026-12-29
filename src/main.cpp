@@ -212,6 +212,7 @@ struct App {
         Anchor a=place.anchor(game.city.seed);
         prospect.reset(game.city.seed,a.cell);
         V p=place.lookout,target=place.aim;
+        if(place.cell==Stillhouse::first){p.y+=a.at.y;target.y+=a.at.y;}
         if(place.trade>=0){
             auto site=Concourse::plan(a.cell,prospect.seed);
             if(site.trade==Concourse::Foundry){p.z*=site.sign;target.z*=site.sign;}
@@ -633,8 +634,15 @@ struct App {
                 Input in=queued;
                 if(cap.test){
                     if(cap.wayfinding()){
-                        if(game.clock>.91f)in=itinerary.input(game,guide.path);
-                        if(game.clock<1.55f||cap.take=="pin"){in.advance=in.sideways=0;in.jump=false;}
+                        if(game.clock>.91f){
+                            if(game.clock<1.55f||cap.take=="pin"){
+                                // Frame the first turn without consuming a jump
+                                // when the take begins on a launch surface.
+                                auto look=itinerary;
+                                auto preview=look.input(game,guide.path);
+                                in.lookX=preview.lookX;in.lookY=preview.lookY;
+                            }else in=itinerary.input(game,guide.path);
+                        }
                     }
                     else if(cap.take=="avenue"||cap.take=="overpass"){
                         in.advance=1;

@@ -858,6 +858,37 @@ bool highBanks(){
     }
     return true;
 }
+bool filtration(){
+    constexpr Cell plant=Stillhouse::first;
+    Fabric district(plant,homeSeed);
+    if(!district.stillhouse())return false;
+    Stillhouse hall(district);
+    constexpr float street=Stillhouse::street;
+    float h=street+hall.stage,top=hall.roof+Stillhouse::airwalk;
+    float sign=hall.shift%2?-1.f:1.f;
+    Atlas atlas({plant,homeSeed,{0,street,0}});
+    auto run=[&](V a,V b,Move use,float limit){
+        auto path=Plot(atlas).find(a,{b,Y,plant,true,b});
+        if(!path.arrived||path.length>limit)return false;
+        auto action=std::find_if(path.steps.begin(),path.steps.end(),[&](auto& s){return s.move==use;});
+        if(action==path.steps.end())return false;
+        if(use==Move::Drop&&!(action->runOff>0))return false;
+        for(float lead:{1.45f,2.795f})if(!follow(path,homeSeed,"Stillhouse",lead))return false;
+        return true;
+    };
+    if(!run({0,street,0},{0,Stillhouse::pit,0},Move::Drop,44.f))return false;
+    if(!run({39.571f,-16,11.651f},{16.24f,-16,36.091f},Move::Vault,39.f))return false;
+    for(float i:{-1.f,1.f}){
+        if(!run({-21.127f*i,h,1.42f},{21.127f*i,h,1.42f},Move::Jump,46.f))return false;
+        if(!run({-11.78f*i,top,.1f},{11.78f*i,top,.1f},Move::Slide,26.f))return false;
+    }
+    // The first mark is underneath the bridge. A route via the far
+    // stairs arrives too, but misses the much shorter crossing.
+    for(V a:{V{0,hall.roof,-.928f*sign},V{-2.54f,hall.roof,14.86f*sign}}){
+        if(!run(a,{0,top,1.67f*sign},Move::Wind,23.f))return false;
+    }
+    return true;
+}
 bool riverRoute(bool reverse){
     auto w=Weir::plan(0,0,homeSeed);
     Wetland wet(w,homeSeed);
@@ -933,6 +964,7 @@ int main(){
     check(chandlery(),"Both directions at the cloth roof, dock and canal");
     check(replaced(),"A shorter replacement route starts at the current feet");
     check(roofCourts(),"Reach both apartment roofs and time the outside service lift");
+    check(filtration(),"Drop to the basins, cross the sorting deck and ride the updraft to the shutter");
     check(upperPorches(),"Climb to both upper galleries and descend to the courtyard");
     check(oppositeBanks(),"Cross the folded city both ways and enter the marked chimney gallery");
     check(wallMark(),"Offer a nearby approach only for a wall hit");

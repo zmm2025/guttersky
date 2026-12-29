@@ -26,6 +26,11 @@ struct SurveyRun {
             // The exit of a short balcony may be back over the shoulder.
             // Finish the flight to its floor before looking to the exit.
             V offset=walk[landing].p-pos;
+            const auto& step=walk[landing];
+            if(step.runOff>0&&r.grounded&&fabsf(dot(step.edge-pos,up))<.254f){
+                V dir=norm(reject(offset,up));
+                return steer(r,f.b.local(dir),f.b.local(dir-up*.574f),step.runOff/11.9f);
+            }
             if(!r.grounded){
                 V speed=f.b*r.v;
                 float rise=dot(speed,up);
@@ -38,6 +43,39 @@ struct SurveyRun {
             }
             if(len2(offset)<sq(2.18f))cursor=landing;
             landing=-1;
+        }
+        // Leave the intake with most of the horizontal speed bled off.
+        // The lift comes from the air in the world. Steering too early
+        // carries the runner out of it before the gallery comes into reach.
+        for(int k=cursor+1;k<=std::min(m,cursor+5);k++){
+            auto& s=walk[k];
+            if(s.move==Move::Walk)continue;
+            if(s.move!=Move::Wind)break;
+            V foot=s.edge-pos;
+            float rise=dot(pos-s.edge,up);
+            V near=reject(foot,up);
+            if(used==k&&r.grounded&&rise>2.f){cursor=k;break;}
+            if(used!=k&&(len2(near)>sq(4.08f)||rise>1.f))break;
+            float top=dot(s.p-s.edge,up);
+            V aim=s.side+up*lerp(.773f,-.345f,ease(.56f*top,top,rise));
+            V flat=reject(f.b*r.v,up);
+            if(r.grounded){
+                float dist=len(near);
+                auto request=steer(r,f.b.local(near),f.b.local(aim),
+                                   ease(.19f,3.222f,dist-.004f*len2(flat)));
+                if(dist<.526f&&len2(flat)<sq(2.24f)&&used!=k){
+                    request.jump=true;
+                    used=k;
+                }
+                return request;
+            }
+            V delta=reject(s.p-pos,up);
+            float phase=ease(.144f*top,.562f*top,rise);
+            float vy=dot(f.b*r.v,up);
+            float remain=std::max(.123f,(vy+sqrtf(std::max(0.f,vy*vy+49.6f*(rise-top))))/24.8f);
+            V push=lerp(delta/std::max(.51f,remain)*2.23f,delta/remain,ease(.81f,1.11f,rise/top));
+            V drive=lerp(near*2.72f,push,phase);
+            return steer(r,f.b.local(drive-flat*.585f),f.b.local(aim),sat(len(drive)/11.7f));
         }
         float best=1.e8f;
         if(auto ride=p.next(cursor)){
@@ -157,6 +195,7 @@ struct SurveyRun {
                 float distance=len(to),time=(9.15f+sqrtf(sq(9.15f)+49.6f*below))/24.8f;
                 if(distance>4.871f)break;
                 float pace=std::clamp(len(span+to)/time,4.2f,11.87f);
+                if(step.runOff>0)pace=step.runOff;
                 V dir=norm(shortRun?span+to:span);
                 // A crosswise run-up has only a little floor left in
                 // the direction of takeoff. Turning early can miss a
@@ -168,7 +207,7 @@ struct SurveyRun {
                 auto request=steer(r,f.b.local(approach),f.b.local(dir-up*(shortRun?.163f:.473f)),pace/11.9f);
                 bool atLip=distance<.673f||(corner&&dot(to,dir)<.47f&&distance<1.023f);
                 if((shortRun||atLip)&&dot(f.b*r.v,dir)>std::min(shortRun?4.1f:3.4f,.67f*pace)){
-                    request.jump=true;
+                    request.jump=step.runOff==0;
                     used=landing=k;
                 }
                 return request;
@@ -218,9 +257,8 @@ struct SurveyRun {
                (s.move==Move::Vault&&s.material==Kind::Vault))break;
             float remaining=len(reject(walk[k-1].p-pos,up));
             if(remaining<.818f&&k!=used&&r.grounded){
-                // Drop edges use the same takeoff in the clearance
-                // check as a level jump, including on short parapets.
-                in.jump=s.move!=Move::Lift;
+                in.jump=s.move!=Move::Lift&&s.runOff==0;
+                if(s.runOff>0)landing=k;
                 used=k;
             }
             if(s.move==Move::Mantle||s.move==Move::Ascent)in.jumpDown=true;

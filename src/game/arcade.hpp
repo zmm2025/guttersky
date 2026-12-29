@@ -203,6 +203,27 @@ struct Arcade:Stonework {
             glow(at(9.21f,c.deck-.224f,k*3.369f),{.686f,.124f,1.728f},true);
         }
     }
+    void marketBanister(V bottom,V top){
+        // A second rail separates the porters' narrow flight from
+        // the public stairs. Leave the gallery landing unobstructed.
+        V across=-side()*1.37f;
+        V level=top+across,end=bottom+across;
+        V offset=Y*.951f;
+        V cap=Basis::along(end-level).y*.058f;
+        constexpr unsigned tag=StairRail::tag;
+        auto& rail=b.ch.handrails.emplace_back();
+        rail.foot=level;
+        rail.street=end;
+        // Keep a waypoint at every third post. Otherwise the tram
+        // platform below gets closer than either end of the long rail.
+        for(int k=0;k<=5;k++)rail.crown.push_back(lerp(level,end,k/5.f)+offset);
+        b.bar(level+offset-cap,end+offset-cap,.127f,.116f,Kind::Rail,tag);
+        b.bar(level+Y*.411f,end+Y*.411f,.067f,.065f,Kind::Rail,tag|Under);
+        for(int k=0;k<=15;k++){
+            V post=lerp(level,end,k/15.f);
+            b.unit(post-Y*.102f,{.122f,.973f,.114f},Kind::Rail,tag|Pylon);
+        }
+    }
     void streets(){
         const float h=c.deck;
         Rng r{b.ch.key+1372};
@@ -260,7 +281,10 @@ struct Arcade:Stonework {
                     b.bar(a+Y*.377f,p+Y*.377f,.067f,.065f,Kind::Rail,Under);
                 }
             }
-        }else flight(bottom,top,stepWidth,-side());
+        }else{
+            flight(bottom,top,stepWidth,-side());
+            if(near()&&c.first()&&!c.bay&&c.bank<0)marketBanister(bottom,top);
+        }
         // Both ends must be square to the landing, including on the
         // banked span. Offset and slope both vanish at the abutments.
         auto& walk=b.ch.roads.emplace_back();
