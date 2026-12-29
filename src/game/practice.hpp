@@ -148,6 +148,18 @@ struct StopRun {
 // air. Keep the same inputs in each camera for side-by-side inspection.
 struct Footwork {
     static Anchor start(){return {{0,0,-5},{31.8f,-15.989f,26.4f},-Z,Y};}
+    // Brake onto one heel, jump from rest, then steer the push
+    // forward as the second shoe comes under the hips.
+    Input gather(const Game& g) const{
+        int k=int(round(g.clock/tick));
+        Input in;
+        in.advance=(k>=54&&k<345)||(k>=460&&k<668);
+        in.duck=k>=289&&k<371;
+        in.jump=k==441;
+        float look=ease(232,359,float(k))*ease(544,416,float(k));
+        in.lookY=(g.r.pitch+.186f+.698f*look)*.098f;
+        return in;
+    }
     Input input(const Game& g,bool glide=false) const{
         int k=int(round(g.clock/tick));
         Input in{};
@@ -165,6 +177,22 @@ struct Footwork {
         float pitch=-.149f-.197f*ease(244,326,float(k))*ease(438,338,float(k))
                             -.178f*ease(586,632,float(k))*ease(756,699,float(k));
         in.lookY=(g.r.pitch-pitch)*.091f;
+        return in;
+    }
+};
+
+// From the balcony above Heat Exchange. Step off, sight the lower
+// roof, roll across it and leave on the first running stride.
+struct RoofDrop {
+    static Anchor start(){return {{},{-12.17f,4.324f,.87f},X,Y};}
+    Input input(const Game& g)const{
+        Input in;
+        auto& r=g.r;
+        int k=int(round(g.clock/tick));
+        in.advance=k>=65&&k<371;
+        in.duck=(!r.grounded&&r.airTime>.161f)||(r.roll>0&&r.rollAge()<.063f);
+        float sight=ease(106,217,float(k))*ease(316,243,float(k));
+        in.lookY=(r.pitch+.116f+.354f*sight)*.094f;
         return in;
     }
 };

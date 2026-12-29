@@ -34,7 +34,12 @@ inline bool Runner::grab(Scene scene,Input input,Events& ev,float dt){
                         grip.pivot=pivot;grip.along=forward;
                         // Keep the pre-grip shoulder and wrist oriented
                         // toward the expected entry side of the arc.
-                        grip.angle=-atan2f(std::clamp(x,.54f,.726f),std::max(.9f,above-.706f));
+                        float entry=std::clamp(x,.54f,.703f);
+                        float time=(x-entry)/std::max(2.f,dot(v,forward));
+                        float drop=y-time*(dot(v,up)-12.4f*time)-.706f;
+                        drop=std::clamp(drop,.886f,1.471f);
+                        grip.angle=-atan2f(entry,drop);
+                        grip.length=sqrtf(sq(entry)+sq(drop));
                         grip.pole=norm(cross(forward,up));
                     }
                 }
@@ -47,7 +52,10 @@ inline bool Runner::grab(Scene scene,Input input,Events& ev,float dt){
                 hold.pivot=pivot;hold.along=forward;
                 hold.pole=norm(cross(forward,up));
                 hold.length=sqrtf(sq(y-.706f)+sq(x));
-                hold.angle=angle;hold.rate=std::min(pace,len(v));
+                hold.angle=angle;
+                float carry=std::min(pace,len(v));
+                hold.rate=std::max(.693f*speed(),dot(v,tangent));
+                hold.speed=carry-hold.rate;
                 score=len(pivot-p-up*1.44f)-.3f;
             }else if(s.kind==Kind::Lamp&&(s.key&Overlook)&&s.r.y>1.014f&&
                      std::max(s.r.x,s.r.z)<.136f&&fabsf(dot(up,s.b.y))>.93f){
@@ -105,8 +113,12 @@ inline bool Runner::grab(Scene scene,Input input,Events& ev,float dt){
     bool releaseNow=(!input.jumpDown||input.jump||input.duck)&&g.age>.025f;
     if(g.overhead){
         // Semi-implicit pendulum integration about a real crossbar.
+        // A climbing catch takes the incoming speed along the bar's
+        // tangent. Recover part of the lost speed as the legs kick out.
+        float kick=ease(-.27f,.587f,g.angle);
         g.rate=std::max(1.1f,g.rate-dt*(24.8f*sinf(g.angle)+.68f));
         g.angle+=g.rate/g.length*dt;
+        g.rate+=(ease(-.27f,.587f,g.angle)-kick)*g.speed;
         V radial=g.along*sinf(g.angle)-up*cosf(g.angle);
         next=g.pivot+radial*g.length-up*.706f;
         velocity=(g.along*cosf(g.angle)+up*sinf(g.angle))*g.rate;
@@ -148,7 +160,7 @@ inline bool Runner::grab(Scene scene,Input input,Events& ev,float dt){
     bool blocked=!clear(next,up,h,radius,scene);
     if(!blocked){p=next;v=velocity;}
     if(blocked||releaseNow||g.age>.56f){
-        g.active=false;g.lock=.39f;
+        g.active=false;g.lock=Grip::recovery;
         if(!blocked&&!input.duck){
             reward(Link::Swing,.74f);
             if(g.overhead){

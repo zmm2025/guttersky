@@ -226,6 +226,8 @@ struct Ui {
     float barEnd()const{return w-pad-178;}
     float rateX()const{return w-pad-142;}
     float cameraX()const{return w-pad-78;}
+    float rollX()const{return w-pad-249;}
+    bool onRoll(){return hovered(rollX()-99,barY()+30,198,32);}
     bool onTime(){return hovered(barStart()-7,barY()-23,barEnd()-barStart()+14,46);}
     bool onButton(float x){return hovered(x-23,barY()-21,49,42);}
     void timeline(const Replay& run,bool first,bool orbit){
@@ -245,11 +247,23 @@ struct Ui {
         for(float u=120;u<run.end();u+=120)box(lerp(a,b,float(u/run.end())),y-9,1,18,alpha(fog,.62f));
         box(a,y-1.6f,b-a,3.2f,alpha(fog,.44f));
         box(a,y-2,t-a,4,hot);
+        if(first)for(int frame:run.rolls){
+            float contact=lerp(a,b,float(frame/run.end()));
+            box(contact-1.5f,y-11,3,22,mint);
+        }
         slash(t-5,y-9,7,18,4,onTime()?mint:paper);
         digits(run.half?"0.5x":"1x",rateX(),y-10,18,button(rateX()),.5f);
         text(plain,first?"Eyes":"Chase",cameraX(),y-14,24,button(cameraX()),.5f);
         digits("SPACE   PLAY / PAUSE       ARROWS   SEEK       TAB   VIEW",pad+7,y+39,14,fog);
         if(!first)digits(orbit?"R   RECENTER":"DRAG   ORBIT",w-pad-161,y+39,14,fog,1);
+        else if(!run.rolls.empty()){
+            bool hover=onRoll();
+            Color ink=hover?dark:mint;
+            slash(rollX()-96,y+32,192,28,6,hover?mint:alpha(dark,.89f));
+            slash(rollX()-87,y+35,25,22,4,ink);
+            digits("C",rollX()-72,y+37,16,hover?mint:dark,.5f);
+            digits(run.fullRoll?"A / FULL ROLL":"B / STEADY ROLL",rollX()+15,y+38,15,ink,.5f);
+        }
         digits("ESC   BACK",w-pad-19,y+39,14,paper,1);
     }
     void menu(Screen mode,int selected,bool started,u64 seed,bool replay){
@@ -378,22 +392,30 @@ struct Ui {
         digits("Typefaces under SIL Open Font License 1.1",72,y+68,15,fog);
         digits("Runner anatomy adapted from Blender Studio Human Base Meshes (CC0)",72,y+93,15,fog);
     }
+    static constexpr int settingTop=163,settingStep=40;
     void controlsPanel(const Options &opts,int selected){
         panel("Settings");
-        float y=(h-720)*.5f+163;
-        const char *names[]={"Look sensitivity","Vertical field of view","Camera motion","Master volume","Music","Effects","Print texture","Graphics","Invert Y","Automatic sprint"};
-        for(int i=0;i<10;i++){
-            if(selected==i)slash(66,y,527,40,8,hot);
-            float vals[]={opts.sensitivity*1000,opts.fov,opts.motion*100,opts.volume*100,opts.music*100,opts.effects*100,opts.ink*100};
+        float y=(h-720)*.5f+settingTop;
+        static constexpr const char* names[]={"Look sensitivity","Vertical field of view","Camera motion",
+            "Roll camera","Master volume","Music","Effects","Print texture","Graphics","Invert Y","Automatic sprint"};
+        static_assert(std::size(names)==Options::count);
+        const float vals[]={opts.sensitivity*1000,opts.fov,opts.motion*100,0,opts.volume*100,opts.music*100,
+                            opts.effects*100,opts.ink*100};
+        const char* quality[]={"Low","Medium","High"};
+        for(int i=0;i<Options::count;i++){
+            if(selected==i)slash(66,y,527,settingStep-3,8,hot);
             Color tone=i==selected?dark:paper;
-            const char* quality[]={"Low","Medium","High"};
-            const char* val=i==7?quality[opts.quality]:i==8?(opts.invert?"On":"Off"):i==9?(opts.autoRun?"On":"Off"):TextFormat("%.0f",vals[i]);
-            text(plain,names[i],87,y+4,26,tone);
-            text(plain,"<",438,y+4,26,tone);text(plain,val,503,y+4,26,tone,.5f);
-            text(plain,">",558,y+4,26,tone);
-            y+=44;
+            const char* val=i==3?(opts.fullRoll?"Full":"Steady"):i==8?quality[opts.quality]:
+                i==9?(opts.invert?"On":"Off"):i==10?(opts.autoRun?"On":"Off"):TextFormat("%.0f",vals[i]);
+            text(plain,names[i],87,y+3,26,tone);
+            text(plain,"<",435,y+3,26,tone);text(plain,val,503,y+3,26,tone,.5f);
+            text(plain,">",562,y+3,26,tone);
+            y+=settingStep;
         }
-        digits("Arrows or click to adjust",72,y+8,15,fog);
+        const char* help=selected==3?(opts.motion<=0?"Camera motion at zero keeps the view upright.":
+            opts.fullRoll?"Follow the shoulder through a full turn.":"Dip and bank while keeping the horizon upright."):
+            "Arrows or click to adjust";
+        digits(help,72,y+8,15,fog);
     }
 };
 } // namespace gs

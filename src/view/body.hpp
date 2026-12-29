@@ -22,7 +22,7 @@ class Courier {
     std::vector<Index> triangles;
     std::vector<Vertex> moving;
     std::vector<float> collar;
-    u32 hidden=0,folded=0;
+    u32 hidden=0;
 
     // Blend rigid motions as dual quaternions. Linear position blending
     // collapses the wrist when a palm turns through half a revolution.
@@ -88,21 +88,6 @@ public:
             if(!p.weight[0]||sum!=255)return false;
         }
         for(auto i:triangles)if(i>=points.size())return false;
-        // During a roll the outside view follows the shoulder through
-        // a full turn. The stabilized eye stays above the ground. Keep
-        // the jacket and thighs that pass through that eye in shadow only.
-        auto nearEye=[&](Index index){
-            int bone=points[index].bone[0];
-            int part=(bone-10)%25;
-            return bone<10||part==Skeleton::Thigh||part==Skeleton::Upper||
-                   part==Skeleton::Clavicle||part==Skeleton::Elbow;
-        };
-        folded=hidden;
-        for(size_t i=hidden;i<triangles.size();i+=3){
-            if(!nearEye(triangles[i])&&!nearEye(triangles[i+1])&&!nearEye(triangles[i+2]))continue;
-            for(int j=0;j<3;j++)std::swap(triangles[i+j],triangles[folded+j]);
-            folded+=3;
-        }
         moving.resize(h.vertices);
         // Taper the first-person adjustment from the yoke to the hem
         // and cuffs in bind space. Never shift a planted hand or foot.
@@ -117,6 +102,18 @@ public:
         std::array<Motion,Skeleton::count> motions;
         for(int i=0;i<Skeleton::count;i++)motions[i]=Motion::between(rest[i],rig.pose[i]);
         bool planting=std::max(rig.contact[0],rig.contact[1])>0;
+        // The fabric on the insides of the thighs compresses before
+        // the bones reach their limits. Resolve it on the mid-surface
+        // of the two moving femurs, away from the shared crotch seam.
+        float tuck=r.grounded?ease(.626f,.904f,r.skid):0.f;
+        float curl=r.roll>0?ease(.261f,.353f,r.rollAge())*ease(1.071f,.901f,r.rollAge()):0.f;
+        V ground=r.p+(r.up-r.floorN)*radius;
+        float fold=r.reach.crossingWeight();
+        V socket[2],femur[2];
+        if(fold>0)for(int j=0;j<2;j++){
+            socket[j]=body.legs[j].root-body.pelvis;
+            femur[j]=norm(body.legs[j].joint-body.legs[j].root);
+        }
         for(size_t i=0;i<points.size();i++){
             auto& p=points[i];
             Motion m=motions[p.bone[0]];
@@ -146,6 +143,35 @@ public:
                 pos=lerp(pos,blend,w);
                 n=norm(lerp(n,normal,w),n);
             }
+            if(fold>0&&p.p.y<-.064f&&p.p.y>-.42f&&fabsf(p.p.x)<.166f){
+                int side=p.p.x>0;
+                auto away=[&](int j){
+                    V d=pos-socket[j];
+                    return d-femur[j]*std::clamp(dot(d,femur[j]),.013f,Posture::thigh);
+                };
+                V a=away(side),b=away(1-side);
+                float gap=len(b)-len(a);
+                if(gap<.036f){
+                    float form=ease(-.064f,-.112f,p.p.y)*ease(-.42f,-.339f,p.p.y);
+                    V gradient=norm(b)-norm(a);
+                    float need=(r.reach.fast()?.013f:.007f)-gap;
+                    float give=.5f*(need+sqrtf(need*need+.000079f));
+                    pos+=limit(gradient*(form*fold*give/std::max(.62f,len2(gradient))),.036f);
+                }
+            }
+            // On a feet-first slide the trousers take weight over the
+            // outside of the hip. Compress only the loaded fabric, along
+            // the local surface normal, including banked ground.
+            bool seat=tuck>0&&p.p.y<.043f&&p.p.y>-.399f&&fabsf(p.p.x)<.247f;
+            if(seat||(curl>0&&p.p.y>-.511f)){
+                float h=dot(body.pelvis+pos-ground,r.floorN);
+                if(h<.013f){
+                    float give=.5f*(sqrtf(h*h+.000019f)-h)*std::max(tuck,curl);
+                    pos+=r.floorN*std::min(curl>0?.048f:.033f,give);
+                    V flat=lerp(n,-r.floorN,ease(.0f,.019f,give)*.551f);
+                    n=norm(flat,n);
+                }
+            }
             // Compress the padding below the thumb as the runner leans
             // on it. Use the actual contact plane, including moving lips.
             if(planting&&p.bone[0]>=Skeleton::start(0)+Skeleton::Cuff){
@@ -154,11 +180,16 @@ public:
                 float weight=rig.contact[side];
                 if(weight>0&&joint>=Skeleton::Cuff&&joint<Skeleton::Elbow){
                     const auto& hand=r.palms[side];
-                    bool sliding=r.grounded&&r.slidePalm()>.49f&&side==(r.slideLead<0);
+                    bool sliding=r.roll>0||(r.grounded&&r.slidePalm()>.49f&&side==(r.slideLead<0));
                     V axis=sliding?r.floorN:hand.normal;
                     V at=sliding?r.p+(r.up-axis)*radius:hand.at;
                     float h=dot(body.pelvis+pos-at,axis);
-                    if(h<.007f){
+                    // Beyond the far face the fingers can curl down.
+                    // Compressing them against an infinite plane would
+                    // flatten the tips during the roll off a rail.
+                    if(rig.rim.hand==Skeleton::start(side))
+                        weight*=ease(.009f,.0005f,rig.rim.beyond(pos));
+                    if(h<.007f&&weight>0){
                         float depth=std::min(.012f,.5f*(sqrtf(h*h+.000001f)-h));
                         pos+=axis*(weight*depth);
                         n=norm(n+axis*(dot(n,axis)*weight*depth*116.f),n);
@@ -171,18 +202,45 @@ public:
         // landing or swing. Fit the collar to that lens. Advancing the
         // camera itself would let the player look through a wall.
         V fit{};
-        if(first&&fov>0&&r.roll<=0){
+        if(first&&fov>0){
             V to=eye-body.chest;
             float down=ease(.36f,1.45f,-r.pitch);
             float spread=ease(62.f,113.f,fov);
             float reach=lerp(.107f,.323f+.15f*spread,down);
+            // Keep the near shoulder behind the eye as the chest
+            // rotates away from the hand carrying the runner's weight.
+            if(r.skid>0){
+                float advance=.193f*fabsf(dot(body.shoulders,r.forward));
+                float room=ease(.196f,.625f,r.skid)*(1.f-down);
+                reach+=room*(.044f+.925f*advance);
+            }
+            if(r.roll>0){
+                float near=fabsf(dot(body.shoulders,r.forward));
+                reach+=.213f*ease(.327f,.971f,near)*ease(.933f,1.24f,r.rollAge());
+            }
             float back=std::max(0.f,reach-dot(to,r.forward));
             float low=std::max(0.f,.148f-dot(to,r.up));
             fit=-r.forward*back-r.up*low;
+            if(r.roll>0){
+                // The jacket crosses the stabilized eye twice as the
+                // rib cage turns. Carry the entire collar around that
+                // arc with continuous sleeves down to the loaded palms.
+                static constexpr MotionKey yoke[]={
+                    {0,{0,0,0}}, {.105f,{-.044f,0,0}}, {.226f,{-.142f,.062f,0}},
+                    {.312f,{-.146f,.182f,0}}, {.41f,{.032f,.253f,.032f}}, {.527f,{.061f,.182f,.056f}},
+                    {.607f,{.059f,.016f,.064f}}, {.723f,{.017f,-.069f,.005f}},
+                    {.864f,{-.055f,-.087f,.005f}}, {.989f,{-.081f,-.032f,.018f}}, {1.268f,{0,0,0}}
+                };
+                RollMotion body(r);
+                float t=body.t;
+                V d=MotionKey::sample(yoke,t);
+                V shift=body.f*d.x+body.n*d.y+body.right*d.z;
+                fit=lerp(fit,shift,ease(.014f,.123f,t)*ease(1.292f,1.064f,t));
+            }
         }
         // The sun still sees the complete, unadjusted runner, including
         // the hood, even when a different set of vertices is needed here.
-        auto mask=r.roll>0?folded:hidden;
+        auto mask=hidden;
         bool adjust=len2(fit)>.000001f;
         size_t split=first&&shadows?(adjust?triangles.size():mask):0;
         size_t cut=first?mask:0,start=m.data.size(),view=start+split;

@@ -31,20 +31,27 @@ int main(){
     r.tick(floor,{},Input{.advance=1,.duck=true},ev);
     float speed=r.speed();
     check(fabsf(speed-before)<.05f,"No instant slide boost");
-    for(int i=0;i<27;i++)r.tick(floor,{},Input{.advance=1,.duck=true},ev);
-    speed=r.speed();
-    r.tick(floor,{},Input{.advance=1,.jump=true,.duck=true},ev);
-    bool loaded=false,carry=true;
-    int wait=0;
-    while(r.grounded&&wait<29){
-        auto& foot=r.soles[r.slideLead<0];
-        loaded|=foot.fixed&&foot.weight>.72f;
-        carry&=fabsf(r.speed()-speed)<.1f;
-        r.tick(floor,{},Input{.advance=1},ev);
-        wait++;
-    }
-    check(wait>0&&wait<29&&loaded&&r.takeoff.sole.fixed,"Slide jump pushes through the folded foot");
-    check(carry&&fabsf(r.speed()-speed)<.1f&&r.v.y>7,"Slide jump carries speed");
+    const Runner entry=r;
+    auto leaveSlide=[&](int frame,bool front){
+        r=entry;
+        for(int i=1;i<frame;i++)r.tick(floor,{},Input{.advance=1,.duck=true},ev);
+        float push=front?r.slideLead:-r.slideLead;
+        float approach=r.speed();
+        r.tick(floor,{},Input{.advance=1,.jump=true,.duck=true},ev);
+        bool loaded=false;
+        int wait=0;
+        while(r.grounded&&wait<29){
+            const auto& foot=r.soles[push>0];
+            loaded|=foot.fixed&&foot.weight>.72f;
+            if(fabsf(r.speed()-approach)>=.1f)return false;
+            r.tick(floor,{},Input{.advance=1},ev);
+            wait++;
+        }
+        return wait>0&&wait<29&&loaded&&r.takeoff.sole.fixed&&r.kickOff==push&&
+               fabsf(r.speed()-approach)<.1f&&r.v.y>7;
+    };
+    check(leaveSlide(63,false),"Deep slide pushes through the folded foot and carries speed");
+    check(leaveSlide(28,true),"Shallow slide pushes through the front foot and carries speed");
     check(r.speed()>10.f,"Slide leaves momentum to carry into a jump");
     float launch=r.speed();
     for(int i=0;i<28;i++)r.tick(floor,{},Input{.advance=1},ev);

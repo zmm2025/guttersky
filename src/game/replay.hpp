@@ -24,11 +24,12 @@ private:
     u64 seed=0;
 public:
     double cursor=0;
-    bool paused=false,half=false;
+    bool paused=false,half=false,fullRoll=false;
+    std::vector<int> rolls;
     const Frame& at(int i)const{return frames[(head+capacity-count+i)%capacity];}
     bool available()const{return count>1;}
     double end()const{return double(std::max(0,count-1));}
-    void clear(){head=count=0;cursor=0;}
+    void clear(){head=count=0;cursor=0;rolls.clear();}
     void remember(const Game& g,const Posture& body,float weather,u64 audio){
         if(seed!=g.city.seed||(count&&g.clock<at(count-1).clock))clear();
         seed=g.city.seed;
@@ -36,7 +37,17 @@ public:
         head=(head+1)%capacity;
         count=std::min(count+1,capacity);
     }
-    void start(){cursor=0;paused=half=false;}
+    void start(const Options& opts={}){
+        cursor=0;paused=half=false;
+        // Compare the same landing from either lens without changing
+        // the live camera preference or restarting the audio track.
+        fullRoll=opts.fullRoll;
+        rolls.clear();
+        if(opts.motion<=0)return;
+        for(int i=0;i<count;i++){
+            if(at(i).runner.roll>0&&(!i||at(i-1).runner.roll<=0))rolls.push_back(i);
+        }
+    }
     void seek(double t){cursor=std::clamp(t,0.,end());}
     void toggle(){
         if(cursor>=end()){cursor=0;paused=false;}
