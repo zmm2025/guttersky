@@ -40,10 +40,10 @@ struct Mixer {
     static constexpr int hz=48000;
     enum Id:int {Foot=0,Grid=10,Land=20,Glove=23,Skid=25,Air=28,Click=29,
                  Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Clasp,Snap=Clasp+6,Silt=Snap+6,Brook,Leaves,Splash,Conveyor=Splash+6,Ratchet,Letters,Spray,Tide,Rollers,Brine,Cutting,Bias,Jacquard,Parade,Produce,Rattle,Crate,Millrace,Scoop,WoodSoles,WetSoles,Redcast,Cardamom,Drop,CanvasSoles,Phosphor,Downdraught,Bellows,Servos,Knuckle,Sheave=Knuckle+7,Tenter,Webbing,Effort,Petrel,Rope,Keel,Yards,
-                 Lockkeeper,Pump,Staves,Tumble,Hangers,Banister,Condensate,Selene,Last};
+                 Lockkeeper,Pump,Staves,Tumble,Hangers,Banister,Condensate,Selene,Toll,Pavane,Last};
     std::array<Sample,Last> samples;
     struct Voice { int id=-1;double pos=0;float pitch=1,gain=0,pan=0;float start=0,end=0,fade=0; };
-    static constexpr int beds=49;
+    static constexpr int beds=50;
     std::array<Voice,beds+20> voices{};
     struct Mix {float master=.7f,fx=.85f,music=.62f,rush=0,air=0,yard=0,quiet=1,duct=0,rain=0,speedway=0,depth=0,inside=0,motor=0,side=0,fan=0,fanSide=0,chain=0;TransitSound transit{};GardenSound garden{};float rail=0,glide=0;};
     struct Message {Mix mix{};Voice cue{};};
@@ -133,6 +133,8 @@ struct Mixer {
         samples[Banister].load(files,"banister");
         samples[Condensate].load(files,"condensate");
         samples[Selene].load(files,"selene");
+        samples[Toll].load(files,"toll");
+        samples[Pavane].load(files,"pavane");
         samples[Webbing].load(files,"webbing");samples[Effort].load(files,"effort");
         samples[CanvasSoles].load(files,"canvassoles");
         samples[WoodSoles].load(files,"oaksoles");samples[WetSoles].load(files,"wetsoles");
@@ -168,6 +170,7 @@ struct Mixer {
         voices[45].id=Tumble;
         voices[46].id=Banister;
         voices[47].id=Condensate;voices[48].id=Selene;
+        voices[49].id=Pavane;
         voices[40].pos=.186*samples[Keel].frames;
         voices[36].id=Sheave;voices[37].id=Tenter;
         voices[32].id=Phosphor;voices[33].id=Downdraught;
@@ -339,6 +342,7 @@ struct Mixer {
                 play(Pawl,.279f*gain,rnd.range(.618f,.838f),pan);
                 break;
             }
+            case Cue::Toll:play(Toll,.763f*gain,.847f,pan);break;
             case Cue::Dip:{
                 constexpr float starts[]={.453f,4.164f,8.425f,12.525f};
                 int i=variant(13,4);
@@ -430,6 +434,7 @@ struct Mixer {
         smoothGain(place.washers,arrive.washers,6.52f);
         smoothGain(place.washerPan,arrive.washerPan,12.3f);
         smoothGain(place.condensate,arrive.condensate,1.842f);
+        smoothGain(place.court,arrive.court,1.637f);
         smoothGain(place.gutter,arrive.gutter,4.234f);
         smoothGain(place.gutterPan,arrive.gutterPan,7.317f);
         if((resume||place.wheel<.0001f)&&arrive.wheel>.0001f)
@@ -487,7 +492,8 @@ struct Mixer {
         float dock=ease(.071f,.952f,place.dock);
         float score=current.music*(1.f-s.crossing)*(1.f-dock);
         float condenser=ease(.035f,.941f,place.condensate)*(rest-forge-tea-lamp);
-        float district=score*(rest-forge-tea-lamp-condenser);
+        float court=ease(.054f,.928f,place.court)*(rest-forge-tea-lamp-condenser);
+        float district=score*(rest-forge-tea-lamp-condenser-court);
         float musical=district*(1.f-current.duct*.21f)*(1.f-orchard)*(1.f-letters);
         float drive=ease(.25f,.90f,t);
         float sweep=ease(-.66f,.66f,sinf(float(elapsed)*.057f-1.1f));
@@ -572,6 +578,7 @@ struct Mixer {
         loop(47,current.fx*place.gutter*.836f,1.f);
         voices[47].pan=place.gutterPan*.858f;
         loop(48,score*condenser*(.764f+.161f*drive-.148f*place.gutter),1.f);
+        loop(49,score*court*(.955f+.221f*drive),1.f);
         for(int k=0;k<int(voices.size());k++){
             auto &voice=voices[k];if(voice.id<0)continue;
             auto &s=samples[voice.id];if(!s.frames)continue;

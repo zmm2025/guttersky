@@ -75,12 +75,24 @@ struct Plot {
     }
     // On a through gallery a marker can lie halfway along a flight,
     // or off one of the landings. Keep the junctions leading there.
-    static std::vector<V> stairsTo(const PublicStair& stair,V p){
+    static std::vector<V> stairsTo(const PublicStair& stair,V p,V outside={}){
         if(stair.branches.empty()){
             auto& line=flight(stair,p);
             return {line.begin(),line.begin()+stopAt(line,p)+1};
         }
-        return Gallery(stair).between(stair.up.front(),p);
+        auto route=Gallery(stair).between(stair.up.front(),p);
+        if(stair.streetDoors.empty())return route;
+        auto cost=[&](const std::vector<V>& line){
+            if(line.empty())return 1.e12f;
+            float d=len(line.front()-outside);
+            for(size_t k=1;k<line.size();k++)d+=len(line[k]-line[k-1]);
+            return d;
+        };
+        for(auto door:stair.streetDoors){
+            auto other=Gallery(stair).between(door,p);
+            if(cost(other)<cost(route))route=std::move(other);
+        }
+        return route;
     }
     // Compare both doors of a tall building. The fire stair may be
     // much closer to the runner, or the car may have just left.
@@ -183,7 +195,7 @@ struct Plot {
             auto near=stairsTo(stair,f.local(pin.p));
             if(!near.empty()&&len2(near.back()-f.local(pin.p))<sq(12.f))return false;
         }
-        auto line=stairsTo(stair,start);
+        auto line=stairsTo(stair,start,f.local(pin.p));
         if(line.empty())return false;
         int first=int(line.size())-1;
         V end=line[first];
@@ -256,7 +268,7 @@ struct Plot {
         }
         auto& stair=atlas.page(id).entrance;
         if(!stair||atlas.stopped()||(stair.branches.empty()&&fabsf(goal.z)>61.f))return false;
-        auto line=stairsTo(stair,goal);
+        auto line=stairsTo(stair,goal,f.local(from));
         int last=int(line.size())-1;
         if(last<=0)return false;
         V start=line.front(),end=line[last];
@@ -388,6 +400,39 @@ struct Plot {
         // receiving street and climbing the next building.
         auto fromCell=Weir::read(atlas.origin,start,atlas.seed).cell;
         bool gallery=Cradle::foundation(fromCell,atlas.seed)||Cradle::foundation(district(pin),atlas.seed);
+        // The heat mains join the foundry to the gardens at roof
+        // height. Try the crossing before descending either stairwell.
+        auto endCell=district(pin);
+        bool pipes=(fromCell==BellCourt::first&&endCell==Stillhouse::first)||
+                   (fromCell==Stillhouse::first&&endCell==BellCourt::first);
+        if(pipes&&Fold::frame(atlas.origin,fromCell).local(start).y>Borough::street+5.f&&
+           Fold::frame(atlas.origin,endCell).local(pin.p).y>Borough::street+5.f){
+            gallery=true;
+            // Use the actual switchbacks to change levels, then walk the
+            // short link to the gardens. A grid search at this height can
+            // see the next landing through the rails on the level below.
+            bool leaving=fromCell==BellCourt::first;
+            auto f=Fold::frame(atlas.origin,BellCourt::first);
+            V gate=f.point(BellCourt::landing);
+            float h=f.local(leaving?start:pin.p).y;
+            if(budget>=1400&&fabsf(h-BellCourt::landing.y)>7.f){
+                Pin door{gate,f.b.y,BellCourt::first,true,gate,{},true};
+                Plot stairs(atlas);
+                bool ok=stairs.viaStairs(leaving?start:gate,leaving?door:pin,budget);
+                visited+=stairs.visited;
+                if(ok){
+                    Search walk(atlas);
+                    auto link=walk.find(leaving?gate:start,leaving?pin:door,budget);
+                    visited+=walk.visited;
+                    if(link.arrived&&!link.steps.empty()){
+                        if(!leaving)extend(link,{});
+                        for(auto& step:stairs.course.steps)append(step);
+                        if(leaving)extend(link,{});
+                        return true;
+                    }
+                }
+            }
+        }
         auto publicWay=[&](){return (depart&&fromStairs(start,pin,budget))||viaStairs(start,pin,budget);};
         if(!gallery&&publicWay())return true;
         Search search(atlas);

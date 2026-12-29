@@ -163,7 +163,10 @@ inline constexpr Departure stops[]={
         {},{},-Z,.067f,{},{},true,-1,Quarter::Other,Departure::Rope},
     {"The Stillhouse","Cross the sorting gap and climb to the roof gardens.",
         Stillhouse::first,{-19.635f,Stillhouse::street+.017f,1.374f},X,-.076f,
-        {-13.617f,1.831f,.971f},{16.118f,1.62f,1.416f}}
+        {-13.617f,1.831f,.971f},{16.118f,1.62f,1.416f}},
+    {"Bell Court","Cross the heat pipes to the Stillhouse roof.",
+        BellCourt::first,{17.823f,BellCourt::street+2*BellCourt::rise+.017f,18.238f},X,.037f,
+        {10.197f,-12.913f,16.335f},{-3.f,-7.644f,0}}
 };
 constexpr int stopCount=int(std::size(stops));
 
@@ -480,6 +483,19 @@ struct Game {
             }
         }
         for(const auto& room:city.halls){
+            if(room.bells){
+                V ear=room.pose.local(r.p+r.up*1.53f);
+                // The chime is a punctual sound from an actual mouth
+                // above the court. The music follows the whole square.
+                float edge=std::max(fabsf(ear.x)-19.616f,fabsf(ear.z)-20.916f);
+                float height=std::max(BellCourt::street-ear.y,ear.y-BellCourt::sounder.y-12.f);
+                garden.court=std::max(garden.court,ease(20.f,1.f,std::max(edge,height)));
+                if(BellCourt::toll(haulTime,haulTime-tick)){
+                    V d=BellCourt::sounder-ear;
+                    float level=ease(107.f,9.f,len(d));
+                    if(level>.015f)events.emit(Cue::Toll,level,.819f*dot(right,room.pose.b*norm(d)));
+                }
+            }
             if(room.condensing){
                 // The score reaches the roof gardens. Below the fins
                 // the four spillways take over as the ear approaches

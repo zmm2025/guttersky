@@ -224,6 +224,7 @@ struct VerticalStroke {
 // ground prediction can interrupt either, including on a higher roof.
 struct JumpMotion {
     float time=0,weight=0,run=0,carry=0,arrive=0,remaining=0,hang=0,aloft=0;
+    float draft=0,reach=0;
     bool stepOff=false;
     JumpMotion()=default;
     JumpMotion(const Runner& r,const Runner::Flight& air){
@@ -238,9 +239,18 @@ struct JumpMotion {
         // comes into reach long after a level jump would finish.
         aloft=flight;
         float delay=ease(.008f,.202f,flight+remaining-normal);
-        float reach=ease(.309f,.026f,remaining);
+        // The wind can pick up a running jump or a near-vertical push.
+        // The rising shoulder leads until the head clears the draft.
+        // Use velocity to turn the reach over at the actual apex.
+        if(r.leap.draft>0){
+            float t=r.leap.draft;
+            float crest=ease(11.8f,-3.8f,air.rise);
+            draft=std::min(t,.594f)+.477f*crest*ease(.197f,.682f,t);
+            reach=ease(.019f,.179f,t)*ease(-.038f,.192f,remaining);
+        }
+        float settle=ease(.309f,.026f,remaining);
         time=lerp(time,std::min(time,.382f),delay);
-        time=lerp(time,.643f-remaining,reach);
+        time=lerp(time,.643f-remaining,settle);
         hang=ease(.234f,.482f,flight)*delay*ease(.045f,.29f,remaining);
         float transfer=std::max({r.reachArm,r.ascent,r.skid,r.compression,r.swing,
                                  r.wallSoon,fabsf(r.lean),r.seated});
@@ -311,6 +321,21 @@ struct JumpMotion {
         tilt.y+=5.f*brake+21.f*dip;
         gaze.x+=12.f*dip;
         gaze.x+=6.f*brake;gaze.y*=asymmetry;
+        if(reach>0){
+            // The belt follows the raised knee and the shoulder advances
+            // on the opposite side. The head turns ahead of the ribcage.
+            constexpr Key rise[]={
+                {.00f,{ 1,12,  1},{ 1, -1, 1},{ 5, 1,1}},
+                {.19f,{-2, 4, 11},{-3, -7, 5},{-4,-3,2}},
+                {.46f,{-5, 6, 18},{-6,-12, 9},{-6,-4,1}},
+                {.64f,{-4,10, 14},{-5, -9, 6},{ 2,-2,3}},
+                {.89f,{ 2,16,  4},{-1, -3,-1},{12, 3,6}},
+                {1.1f,{ 4,19, -9},{ 4,  6,-6},{15, 2,8}}
+            };
+            tilt=lerp(tilt,MotionKey::read(rise,draft,&Key::tilt),reach);
+            turn=lerp(turn,MotionKey::read(rise,draft,&Key::turn),reach);
+            gaze=lerp(gaze,MotionKey::read(rise,draft,&Key::gaze),reach);
+        }
         return {tilt*rad,turn*rad,gaze*rad};
     }
     // Thigh elevation from the hanging leg, knee flexion, shoe pitch.
@@ -349,6 +374,18 @@ struct JumpMotion {
             V lead={53.f-8.f*fold,76.f-32.f*fold,-24.f+16.f*fold};
             V heel={-24.f+46.f*fold,47.f+53.f*fold,-71.f-21.f*fold};
             angle=lerp(angle,push?heel:lead,load*(1.f-hang));
+        }
+        if(reach>0){
+            struct Stroke {float t;V knee,toe;};
+            constexpr Stroke lift[]={
+                {.00f,{ 12, 29,-38},{ 10,32,-44}},
+                {.18f,{ 39, 71,-44},{ -3,44,-68}},
+                {.37f,{ 67, 92,-23},{ -9,53,-84}},
+                {.61f,{ 76, 81,-12},{  7,81,-87}},
+                {.85f,{ 65, 65, -4},{ 26,96,-78}},
+                {1.1f,{ 43, 45,  4},{ 52,99,-54}}
+            };
+            angle=lerp(angle,MotionKey::read(lift,draft,push?&Stroke::toe:&Stroke::knee),reach);
         }
         return angle*rad;
     }
@@ -404,7 +441,26 @@ struct JumpMotion {
         trail+=.096f*(1.f-run)*ease(-.091f,.0f,time)*ease(.347f,.118f,time);
         float fist=drive?run*ease(-.076f,.012f,time)*ease(.209f,.046f,time):0.f;
         if(stepOff&&drive)fist=std::max(fist,run*ease(.354f,.104f,aloft));
-        return {a,turn,trail,roll,.58f+.288f*open+.056f*breathe-.183f*together-.266f*fist};
+        float spread=.58f+.288f*open+.056f*breathe-.183f*together-.266f*fist;
+        if(reach>0){
+            struct Stroke {float t;V lead,free;};
+            constexpr Stroke rise[]={
+                {.00f,{ 76,59,19},{ 53,57,24}},
+                {.16f,{109,46,29},{ 21,51,35}},
+                {.35f,{105,37,34},{-26,41,38}},
+                {.59f,{ 84,37,33},{-41,44,32}},
+                {.78f,{ 55,42,36},{-22,49,43}},
+                {.95f,{ 19,55,42},{ 15,59,32}},
+                {1.1f,{-24,61,31},{ 49,59,27}}
+            };
+            a=lerp(a,MotionKey::read(rise,draft,drive?&Stroke::lead:&Stroke::free),reach);
+            float present=ease(27.f,85.f,a.x);
+            turn=lerp(turn,.136f+.139f*present,reach);
+            trail=lerp(trail,.071f-.197f*present,reach);
+            roll=lerp(roll,lerp(.872f,.293f,present),reach);
+            spread=lerp(spread,.674f+.222f*present,reach);
+        }
+        return {a,turn,trail,roll,spread};
     }
 };
 

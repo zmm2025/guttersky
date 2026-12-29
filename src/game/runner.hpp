@@ -8,7 +8,7 @@ struct Input {
     float sideways=0,advance=0,lookX=0,lookY=0;
     bool jump=false,jumpDown=false,duck=false,walk=false,use=false;
 };
-enum class Cue:u8 { Step,Jump,Land,Skid,Vault,Kick,Wall,Boost,Reset,Check,Finish,Select,Flip,Plant,Stride,Pass,Drift,Servo,Couple,Vent,Arrival,Departure,Brake,Depart,Grip,Loose,Tray,Delivery,Dip,Strike,Stamp,Effort,Brush,Rustle,Hanger };
+enum class Cue:u8 { Step,Jump,Land,Skid,Vault,Kick,Wall,Boost,Reset,Check,Finish,Select,Flip,Plant,Stride,Pass,Drift,Servo,Couple,Vent,Arrival,Departure,Brake,Depart,Grip,Loose,Tray,Delivery,Dip,Strike,Stamp,Effort,Brush,Rustle,Hanger,Toll };
 struct TransitSound {
     float lift=0,liftPan=0,train=0,trainPan=0,pitch=1;
     float mail=0,mailPan=0,sorting=0;
@@ -374,6 +374,7 @@ struct Runner {
         bool active=false;
         float release=0,pace=0,remaining=1,brake=0;
         bool stepOff=false;
+        float draft=0;
     } leap;
     // A duck in free fall gathers the legs under the hips. Only
     // part of the change in capsule height reaches the head.
@@ -2733,6 +2734,7 @@ struct Runner {
         if(leap.active){
             float stop=sq(in.sideways)+sq(in.advance)<sq(.094f)?1.f:0.f;
             leap.brake=damp(leap.brake,stop,14.f,dt);
+            if(boost>0||leap.draft>0)leap.draft+=dt;
         }
         if(reach.left>0&&!reach.high)kickOff=-reach.lead;
         if(wall&&!onWall)stride=wallSide>0?0.f:pi;

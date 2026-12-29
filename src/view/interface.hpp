@@ -306,9 +306,22 @@ struct Ui {
     bool routeButton(){
         return hovered(w-518,h-105,220,62);
     }
-    static constexpr float stopSpace=450.f/(stopCount-1);
-    float stopTop(int i)const{return (h-720)*.5f+142+i*stopSpace;}
-    bool stopRow(int i){return hovered(59,stopTop(i),335,stopSpace);}
+    // Keep full-size pointer targets as the timetable grows.
+    static constexpr int pages=(stopCount+12)/13;
+    static constexpr int rows=(stopCount+pages-1)/pages;
+    static constexpr float stopSpace=425.f/rows;
+    static int firstStop(int selected){return selected/rows*rows;}
+    static int pageTurn(int selected,int direction){
+        int next=imod(selected/rows+direction,pages);
+        return std::min(next*rows+selected%rows,stopCount-1);
+    }
+    float stopTop(int row)const{return (h-720)*.5f+146+row*stopSpace;}
+    bool stopRow(int i,int selected){
+        int row=i-firstStop(selected);
+        return row>=0&&row<rows&&hovered(59,stopTop(row),335,stopSpace);
+    }
+    float pageX(int step)const{return step<0?70.f:326.f;}
+    bool pageHover(int step){return hovered(pageX(step)-4,stopTop(rows)+5,57,42);}
     void starts(int selected,int shown,bool active,u64 seed){
         float top=(h-720)*.5f;
         float left=70,edge=left+298;
@@ -318,21 +331,31 @@ struct Ui {
         marker(left,top+44,22,paper);
         digits(TextFormat("GUTTERSKY   /   S%05llu",seed),left+33,top+44,14,paper,0,1.1f);
         text(display,active?"Destinations":"Starting points",left-4,top+66,68,paper,0,-.6f);
-        box(left+9,stopTop(0)+12,3,stopSpace*(stopCount-1),alpha(fog,.55f));
-        for(int i=0;i<stopCount;i++){
-            float y=stopTop(i);
+        int first=firstStop(selected),end=std::min(first+rows,stopCount);
+        float mid=.5f*stopSpace;
+        box(left+9,stopTop(0)+mid,3,stopSpace*(end-first-1),alpha(fog,.55f));
+        for(int i=first;i<end;i++){
+            float y=stopTop(i-first);
             bool pick=i==selected;
-            if(!pick&&stopRow(i))slash(left+38,y+1,263,stopSpace-1,8,alpha(paper,.19f));
-            DrawCircleV({s*(left+10.5f),s*(y+12)},(pick?10.f:6.5f)*s,pick?hot:paper);
-            DrawCircleV({s*(left+10.5f),s*(y+12)},(pick?4.5f:3.f)*s,dark);
+            if(!pick&&stopRow(i,selected))slash(left+38,y+1,277,stopSpace-3,8,alpha(paper,.19f));
+            DrawCircleV({s*(left+10.5f),s*(y+mid)},(pick?10.f:6.5f)*s,pick?hot:paper);
+            DrawCircleV({s*(left+10.5f),s*(y+mid)},(pick?4.5f:3.f)*s,dark);
             if(pick){
-                box(left+19,y+10,29,4,hot);
-                slash(left+38,y+1,263,stopSpace-1,8,hot);
-                slash(left+306,y+1,5,stopSpace-1,8,paper);
+                box(left+19,y+mid-2,29,4,hot);
+                slash(left+38,y+1,277,stopSpace-3,8,hot);
+                slash(left+321,y+1,5,stopSpace-3,8,paper);
             }
-            digits(TextFormat("%02d",i+1),left+61,y+5,13,pick?dark:fog);
-            text(plain,stops[i].title(seed),left+99,y-.6f,22,pick?dark:paper);
+            digits(TextFormat("%02d",i+1),left+61,y+mid-7,14,pick?dark:fog);
+            text(plain,stops[i].title(seed),left+99,y+mid-14,25,pick?dark:paper);
         }
+        float switchY=stopTop(rows)+10;
+        for(int step:{-1,1}){
+            float x=pageX(step);
+            Color ink=pageHover(step)?hot:paper;
+            slash(x,switchY,45,32,6,alpha(ink,.16f));
+            text(display,step<0?"<":">",x+17,switchY-1,30,ink);
+        }
+        digits(TextFormat("PAGE  %02d / %02d",selected/rows+1,pages),left+93,switchY+8,15,paper,0,.7f);
         digits("ESC   BACK",left,h-82,16,hovered(45,h-104,174,62)?hot:paper,0,.8f);
         const auto &place=stops[shown];
         float right=w-62;

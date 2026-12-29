@@ -282,6 +282,7 @@ int ventLaunch(){
         g.restart(homeSeed,{cell,start,heading});
         PoseTrack body;Chase lens;
         bool landed=false;
+        int leading=0;
         for(int t=-45;t<274;++t){
             Input in;
             in.jump=t==0;in.jumpDown=t>=0&&t<25;
@@ -301,6 +302,15 @@ int ventLaunch(){
             // A delayed two-foot push can strand the visible runner
             // on the intake even when the physical jump lands cleanly.
             V hip=body.now.pelvis;
+            if(t>23&&t<96){
+                // The shoulder on the push side leads the airborne reach.
+                // The opposite knee comes forward as the heels separate.
+                const auto& pose=body.now;
+                int i=r.kickOff>0;
+                V wrists=pose.arms[i].end-pose.arms[1-i].end;
+                V shoes=pose.legs[1-i].end-pose.legs[i].end;
+                if(dot(wrists,heading)>.379f&&dot(shoes,heading)>.27f)leading++;
+            }
             V d=hip-view.p;
             float span=dot(d,view.dir)*tanf(.5f*view.fov*rad);
             if(!lens.external||span<=0)return 1;
@@ -308,7 +318,8 @@ int ventLaunch(){
             peak=std::max(peak,(hip.y-previous)/tick);
             lag=std::max(lag,r.p.y+.91f-hip.y);
         }
-        if(!landed)return 1;
+        printf("Vent start %d, reach %d ticks\n",delay,leading);
+        if(!landed||leading<24)return 1;
     }
     printf("Vent launch %.2f m/s, separation %.3f, frame %.3f\n",peak,lag,frame);
     return peak>17.5f||lag>.52f||frame>.79f;
