@@ -1,5 +1,7 @@
 #pragma once
 #include "neighborhood.hpp"
+#include "lockyard.hpp"
+#include "highbank.hpp"
 
 namespace gs {
 
@@ -9,13 +11,32 @@ namespace gs {
 struct Wetland {
     Weir weir;
     float phase;
-    Wetland(Weir map,u64 seed):weir(map),phase(Rng{hashCell(map.foot,seed+47391)}.range(-pi,pi)){}
+    std::array<RiverWard,Weir::vertical> wards{};
+    std::array<float,2> viaducts{};
+    Wetland(Weir map,u64 seed):weir(map),phase(Rng{hashCell(map.foot,seed+47391)}.range(-pi,pi)){
+        int spans=0;
+        for(int i=0;i<Weir::vertical;i++){
+            wards[i]=RiverWard::plan(map,seed,Weir::arcs+i);
+            auto lot=Ropewalk::plan(map,seed,Weir::arcs+i);
+            if(lot.span())viaducts[spans++]=lot.reach();
+        }
+    }
+    float toBridge(float s)const{
+        if(!viaducts[0])return 1.e6f;
+        return std::min(fabsf(s-viaducts[0]),fabsf(s-viaducts[1]));
+    }
+    const RiverWard* works(float s)const{
+        float h=s-weir.shoulder();
+        if(h<=0||h>=weir.mast())return nullptr;
+        int band=std::min(Weir::vertical-1,int(h*Weir::vertical/weir.mast()));
+        return wards[band]?&wards[band]:nullptr;
+    }
     float shore(float s)const{return std::min(s,weir.length()-s);}
     static float channel(float u){return u< -15.f?-55.f:25.f;}
     float feeder(float s)const{
         return ease(.145f,.206f,shore(s)/weir.length());
     }
-    float lateral(float s,float u)const{
+    float course(float s,float u)const{
         float t=ease(0,58,shore(s));
         float meander=7.5f*sinf(s*.023f+phase)+5.25f*sinf(.037f*s-.7f*phase);
         float eddy=4.1f*sinf(s*.052f+u*.043f+1.75f*phase);
@@ -29,9 +50,22 @@ struct Wetland {
         float width=.371f*sinf(s*.039f+arm*.078f+phase)+.148f*sinf(s*.104f-phase);
         if(arm>0)width=width*feeder(s);
         float swell=std::clamp(delta,-5.f,5.f)*width*ease(17.f,5.f,d);
-        return u+t*(lerp(meander+eddy,-side*cut,taper*.665f)+swell);
+        float free=u+t*(lerp(meander+eddy,-side*cut,taper*.665f)+swell);
+        if(auto yard=works(s))return yard->channel(s,u,free);
+        return free;
     }
-    float grade(float s,float u)const{
+    float lateral(float s,float u)const{
+        if(u>=-65.f)return course(s,u);
+        // Join the measured position of the water to the edge of the
+        // cut. Interpolating a noisy offset into a flat one can turn
+        // the terrain back on itself where a meander is at its widest.
+        float f=Ropewalk::terrace(weir,s);
+        if(f<=0)return course(s,u);
+        float cut=u<=Ropewalk::rim?u:
+            lerp(course(s,-65.f),Ropewalk::rim,(u+65.f)/(Ropewalk::rim+65.f));
+        return f>=1?cut:lerp(course(s,u),cut,f);
+    }
+    float bankHeight(float s,float u)const{
         float near=shore(s),t=ease(0,76,near);
         float mid=.5f+.5f*cosf(.014f*s-1.48f*phase);
         float bluff=5.6f+8.23f*mid;
@@ -48,15 +82,35 @@ struct Wetland {
         float pool=.5f+.5f*sinf(.067f*s+phase+arm*.039f);
         float surface=plain(arm)+.11f-1.73f*pool;
         float raised=surface+bank*(2.15f+.36f*pool+.31f*sinf(.082f*s+u*.47f));
-        return t*lerp(relief,raised,wet*ease(22.f,8.4f,d));
+        float ground=t*lerp(relief,raised,wet*ease(22.f,8.4f,d));
+        if(auto yard=works(s))return yard->floor(s,u,ground);
+        return ground;
+    }
+    float grade(float s,float u)const{
+        if(u>=-65.f){
+            float y=bankHeight(s,u);
+            if(u>=9.f||u<=-47.f||toBridge(s)>=26.f)return y;
+            // Cut a level foot for the steps on the receiving ridge.
+            // The spine of the ridge can meander by more than a bay.
+            float x=lateral(s,u);
+            float f=ease(26.f,10.f,toBridge(s))*ease(-37.f,-29.f,x)*ease(8.f,-6.f,x);
+            return lerp(y,Ropewalk::shelf,f);
+        }
+        float f=Ropewalk::terrace(weir,s);
+        if(f<=0)return bankHeight(s,u);
+        float cut=u<=Ropewalk::rim?Ropewalk::base:
+            lerp(bankHeight(s,-65.f),Ropewalk::base,ease(-65.f,Ropewalk::rim,u));
+        return f>=1?cut:lerp(bankHeight(s,u),cut,f);
     }
     bool wet(float s,float u)const{
+        if(auto yard=works(s);yard&&yard->mooring(s,u))return true;
         return fabsf(u+55.f)<5.f||(fabsf(u-25.f)<5.f&&feeder(s)>.422f);
     }
     Finish earth(float s,float u)const{
         float dist=shore(s);
         if(dist<8.f)return Finish::Stucco;
         if(fabsf(u)>117.f)return Finish::Basalt;
+        if(u< -90.f&&Ropewalk::terrace(weir,s)>.975f)return Finish::Fired;
         if(dist<57.f&&fabsf(u+55.f)<6.7f)return Finish::Tile;
         return Finish::Leafage;
     }
@@ -134,6 +188,10 @@ struct Sluice : Borough {
                     Pigment se=marsh.sample(s-interval,across+x,brook);
                     Pigment nw=marsh.sample(s,across+prevX,brook);
                     Pigment ne=marsh.sample(s,across+x,brook);
+                    // Interpolate along the flow, not a projection onto
+                    // horizontal ground. Both shores agree on every seam.
+                    sw.reach=se.reach=u8((255*(i-1)+n/2)/n);
+                    nw.reach=ne.reach=u8((255*i+n/2)/n);
                     auto top=[&](V a,V b,V c,Pigment l,Pigment m,Pigment r){
                         if(brook||soil==Finish::Leafage)
                             ch.washes.push_back({ch.shapes.size(),{l,m,r}});
@@ -273,6 +331,15 @@ struct Sluice : Borough {
     }
     void archSite(){
         if(strip==-1){
+            auto ward=marsh.works((from+to)*.5f);
+            if(ward)Lockyard(*this,weir,*ward).build();
+            if(Ropewalk::on(weir,row)){
+                Highbank(*this,Ropewalk::plan(weir,seed,row)).build();
+                return;
+            }
+            if(ward)return;
+        }
+        if(strip==-1){
             // Wheel houses sit beyond the far bank, while public shade
             // and access both span the water itself.
             if(row==0||row==6||row==14)
@@ -283,7 +350,7 @@ struct Sluice : Borough {
                 header(-12.85f,.48f,8.1f,row==7?49.f:17.3f,row==1||row==7||row==10);
         }
         if(strip==0){
-            if(row==0||row==5||row==11||row==15)
+            if(row==0||row==15||((row==5||row==11)&&!marsh.works((from+to)*.5f)))
                 header(-17.28f,row==5?.32f:.69f,9.8f,row==11?84.1f:31.74f,true);
             if(row==4||row==13)gazebo(15.26f,.41f,31.61f,27.43f,10.76f,true);
         }
@@ -339,12 +406,19 @@ struct Sluice : Borough {
             Rng growth{hash64(grove.state+i+39)};
             float x=growth.range(-35.3f,35.3f),f=growth.range(.11f,.88f);
             float s=lerp(from,to,f);
+            float u=marsh.lateral(s,across+x);
+            if(strip<0&&Ropewalk::on(weir,row)&&u< -81.f)continue;
+            if(marsh.toBridge(s)<13.42f&&u< -5.f)continue;
             float gap=fabsf(x-path);
             float high=growth.range(4.1f,8.76f);
             bool crag=i%5==3||(!wood&&i%3==0);
             float foot=crag?growth.range(2.65f,5.68f):high*.26f;
             if(gap<foot*1.45f+4.f||marsh.wet(s,across+x)||fabsf(x+across)>113.f)continue;
             auto root=plane(f,x,-.24f);
+            if(auto yard=marsh.works(s)){
+                auto site=yard->frame(weir).local(marsh.place(s,across+x).p);
+                if(fabsf(site.x)<28.f+foot&&fabsf(site.z)<21.f+foot)continue;
+            }
             if(!clear(root.p,foot+1.68f))continue;
             if(crag){
                 float height=foot*growth.range(.41f,1.41f);
@@ -362,6 +436,7 @@ struct Sluice : Borough {
             float f=grove.range(.061f,.943f);
             float x=strip<0?path+grove.side()*grove.range(6.04f,9.6f):grove.range(-36.66f,36.66f);
             if(fabsf(x-path)<4.97f)continue;
+            if(strip==0&&marsh.toBridge(lerp(from,to,f))<4.7f&&x<1.f)continue;
             auto p=plane(f,x,-.134f);
             if(clear(p.p,.297f))prop(Monument::Reed,p.p,p.b,grove.range(.66f,1.92f));
         }

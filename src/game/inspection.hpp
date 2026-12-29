@@ -31,6 +31,7 @@ struct Inspection {
         if(ch.activeFreight&&!clear(Solid({0,ch.route.rise-5.f,0},{24.f,14.23f,50.55f})))return false;
         for(auto& chain:ch.sorters)if(!clear(chain.boundary()))return false;
         for(auto& chain:ch.spindles)if(!clear(chain.boundary()))return false;
+        for(auto& bale:ch.bales)if(!clear(bale.boundary()))return false;
         bool ok=true;
         for(auto& r:ch.roads)if(r.near(middle,radius)){
             r.pieces(middle,radius,[&](const Solid& s){if(ok&&!clear(s))ok=false;});

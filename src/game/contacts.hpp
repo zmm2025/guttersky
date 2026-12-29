@@ -596,6 +596,8 @@ inline void Runner::footprints(Scene scene,float dt,Events& ev,bool pushing){
                 auto hit=Footfall::tread(scene,base,up);
                 if(hit){
                     foot.place(hit,toe,Support::Floor);
+                    if(hit.hit->kind==Kind::Channel&&pace>.53f&&strike<.12f&&skid<.31f)
+                        displace(foot.at+foot.along*.091f,foot.normal,foot.along,.416f+.51f*ease(1.f,12.f,pace));
                     if(leap.active&&strike>.164f&&side!=kickOff)foot.weight=1;
                 }
             }

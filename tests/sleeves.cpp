@@ -141,7 +141,7 @@ int fingerContact(Courier& courier,Clothing& suit){
     Batch mesh;
     int tested=0,errors=0,sides=0;
     float nearest=1,wrap=1,wall=1;
-    for(float width:{.078f,.105f,.162f,.217f,.564f})for(int k=0;k<4;k++){
+    for(float width:{.078f,.105f,.162f,.217f,.265f,.331f,.438f,.564f,.671f,.879f,.981f,1.12f})for(int k=0;k<4;k++){
         constexpr float high=.9275f;
         float h=width<.2f?.115f:high;
         Solid scene[]={{{0,-1,0},{25,2,46}},
@@ -195,7 +195,7 @@ int diagonal(Courier& courier,Clothing& suit){
         r.v=r.forward*11.94f;
         bool jump=false;
         for(int k=0;k<96;k++){
-            Input in{.advance=1,.sideways=.134f*side};
+            Input in{.sideways=.134f*side,.advance=1};
             if(!jump&&r.p.z<2.238f*-r.forward.z)in.jump=jump=true;
             in.jumpDown=jump;
             r.tick(scene,{},in,ev);

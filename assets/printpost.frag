@@ -32,7 +32,9 @@ float linearZ(float depth){
 }
 float sampleZ(vec2 p){return linearZ(texture(depths,p).r);}
 float horizon(float dz,float size){
-    return clamp(dz/(size+abs(dz)),-1.,1.)*(1.-smoothstep(size*2.5,size*12.,abs(dz)));
+    // Keep contact shade local. A distant wall or a stream behind an
+    // airborne foot must not receive a second silhouette of the shoe.
+    return dz/(size+abs(dz))*(1.-smoothstep(size*1.18,size*3.32,abs(dz)));
 }
 float occlusion(vec2 p,float z,vec2 stepVec,float size){
     float a=horizon(z-sampleZ(p+stepVec),size);
@@ -61,7 +63,7 @@ void main(){
     float ink=smoothstep(.022,.118,edge)*(1.-smoothstep(28.,155.,z));
     if(enhanced>.5&&z<60.){
         float texel=2.*viewTan*z/viewport.y;
-        float radius=clamp(.26/texel,2.,15.);
+        float radius=clamp(.218/texel,2.,13.);
         float size=radius*texel;
         vec2 stepVec=vec2(dx.x,dy.y)*radius;
         float shade=occlusion(p,z,vec2(stepVec.x,0),size)+occlusion(p,z,vec2(0,stepVec.y),size);

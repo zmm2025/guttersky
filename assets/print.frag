@@ -33,11 +33,13 @@ uniform int fixtureCount;
 uniform vec4 fixture[10];
 uniform int printCount;
 uniform vec4 contact[6];
+uniform int ringCount;
+uniform vec4 rings[12];
 uniform vec4 prints[36];
 uniform int markCount;
 uniform vec4 mark[12];
 uniform int boundsCount;
-uniform vec4 chambers[24];
+uniform vec4 chambers[30];
 
 float hash(vec2 v) {
     vec3 r=fract(vec3(v.xyx)*vec3(.1031,.1030,.0973));
@@ -138,6 +140,11 @@ void main(){
     vec3 view=p-eye;
     float dist=length(view);
     vec3 ray=view/max(.001,dist);
+    if(ink==87){
+        float glint=.43+.34*dot(n,sun)+.196*abs(dot(ray,n));
+        finalColor=vec4(tone*mix(vec3(.122,.473,.536),vec3(.905,.981,.881),glint),1.);
+        return;
+    }
     if(ink==84||ink==85){
         float edge=abs(wash.x*2.-1.);
         float head=fract(wash.y-clockTime*.75);
@@ -150,7 +157,7 @@ void main(){
         finalColor=vec4(mix(burn,vec3(1.,.425,.216),.42*smoothstep(11.,39.,dist)),1.);
         return;
     }
-    if(ink>=78){
+    if(ink>=78&&ink<=83){
         finalColor=vec4(runnerSurface(n,ray,dist),1.);
         return;
     }
@@ -304,12 +311,12 @@ void main(){
     vec3 aisle=vec3(0.);
     vec3 mill=vec3(0.);
     vec3 interior=vec3(0.);
-    if(dist<766.)for(int i=0;i<boundsCount;i+=4){
+    if(dist<766.)for(int i=0;i<boundsCount;i+=5){
         vec4 mouth=chambers[i+3];
         if(dist>=157.&&mouth.w!= -6.)continue;
         vec3 d=p-chambers[i].xyz;
-        vec2 turn=vec2(chambers[i].w,chambers[i+1].w);
-        d.yz=vec2(dot(d.yz,turn),dot(d.yz,vec2(-turn.y,turn.x)));
+        vec3 right=chambers[i+4].xyz, up=vec3(chambers[i+4].w,chambers[i].w,chambers[i+1].w);
+        d=vec3(dot(d,right),dot(d,up),dot(d,cross(right,up)));
         vec3 gaps=chambers[i+1].xyz-abs(d);
         if(mouth.w>0. && d.y>mouth.y-8.){
             float r=length(d.xz-mouth.xz);
@@ -497,6 +504,94 @@ void main(){
             base+=vec3(.288,.427,.348)*detail*(fall?.32+streak:edge*.463+.38*step(1.71,a1));
             base+=warm*(.086+.49*glint*vis)*max(.4,rim);
         }
+    }
+    if(ink==88){
+        // A fired gauge panel. Its scale and painted current share the
+        // exact depth of the masonry, including at grazing angles.
+        vec2 dial=(wash-vec2(.5))*vec2(9.36,-3.14);
+        vec2 fw=max(fwidth(dial)*.72,vec2(.001));
+        vec2 q=vec2(abs(dial.x),dial.y);
+        float enamel=.025*hash(floor(uv*23.))+.028*sin(uv.x*3.+uv.y*6.2);
+        vec3 paint=vec3(.034,.378,.405)+enamel*.49;
+        vec3 cane=vec3(.046,.119,.171);
+        vec3 gold=vec3(.992,.687,.187);
+        vec3 white=vec3(.931,.892,.726);
+        float crest=.128*sin(dial.x*2.64);
+        float rise=dial.y-crest;
+        float dy=.061+.49*abs(fwidth(rise));
+        float field=1.-smoothstep(3.334,3.342+fw.x,q.x);
+        paint=mix(paint,gold,field*(1.-smoothstep(.061,dy+.007,abs(rise-.389))));
+        paint=mix(paint,white,field*(1.-smoothstep(.061,dy+.007,abs(rise))));
+        paint=mix(paint,vec3(.015,.594,.63),field*(1.-smoothstep(.061,dy+.007,abs(rise+.389))));
+        paint=mix(paint,cane,block(q-vec2(3.99,0.),vec2(.427,1.55),fw));
+        float j=clamp(floor(q.y/.325+.5),-4.,4.);
+        float dv=q.y-j*.325;
+        bool big=mod(j,2.)==0.;
+        float graduation=block(vec2(q.x-3.799,dv),vec2(big?.16:.072,.019),fw);
+        paint=mix(paint,j==2.?gold:white,graduation);
+        if(big&&q.x>3.95){
+            // Seven-segment stencils for the even graduations, 2 to 6.
+            int level=int(.5*j)+4;
+            vec2 r=vec2(dial.x-sign(dial.x)*4.173,dv);
+            float stroke=block(r,vec2(.058,.011),fw);
+            if(level!=4)stroke=max(stroke,block(vec2(r.x,abs(r.y)-.096),vec2(.053,.009),fw));
+            bool right=r.y>0.?level<5:level!=2;
+            bool left=r.y>0.?level>=4:level==2||level==6;
+            vec2 bar=vec2(.009,.042);
+            if(right)stroke=max(stroke,block(vec2(r.x-.051,abs(r.y)-.049),bar,fw));
+            if(left)stroke=max(stroke,block(vec2(r.x+.051,abs(r.y)-.049),bar,fw));
+            paint=mix(paint,white,stroke*(1.-smoothstep(.025,.103,fw.x)));
+        }
+        float trim=block(vec2(q.x,abs(q.y)-1.516),vec2(4.65,.017),fw);
+        paint=mix(paint,vec3(.362,.688,.627),trim);
+        base=paint*(.552+.563*value+.36*lit)+warm*vis*glint*.29;
+    }
+    if(ink==86){
+        // Use full turns along the reach so a change of address cannot
+        // split a ripple, even around the curved parts of a weir.
+        float v=vermilion*6.2831853;
+        float t=clockTime;
+        float x=local.x+.43*sin(5.*v+.372*local.x-.764*t);
+        float shoal=wash.y;
+        float shelf=wash.x-.42*shoal;
+        float major=sin(7.*v+1.276*t+x*.75)+.46*cos(x*2.21-3.*v-.428*t);
+        float trace=cos(21.*v+2.148*t+2.04*major-.69*x)
+                   +.46*sin(47.*v+1.307*t-x*.93+major);
+        float detail=1.-smoothstep(.056,.281,pixel);
+        float reflection=clamp(.153+.316*value+.174*rim+.47*shelf+.097*major+.09*trace,0.,1.);
+        vec3 deep=vec3(.018,.184,.216),light=vec3(.116,.564,.517);
+        vec3 silt=mix(vec3(.132,.27,.197),vec3(.337,.591,.443),value);
+        base=mix(mix(deep,light,reflection),silt,shoal*.65);
+        base=mix(base,mix(haze,interior,cover),(.082+.27*rim)*(.67+.236*major));
+        float ripple=smoothstep(1.06,1.36,trace)*smoothstep(-.37,1.25,major);
+        float foam=smoothstep(.51,.902,shoal+.12*major+.102*trace);
+        float dash=.39*ripple+.53*foam*smoothstep(-.17,.93,trace);
+        base=mix(base,vec3(.693,.914,.772),dash*detail);
+        base+=warm*vis*(.035+.146*glint)*(.59+.307*trace);
+        base*=.753+.35*value;
+    }
+    if((ink==44||ink==86)&&dist<22.&&ringCount>0){
+        float crest=0.,trough=0.;
+        for(int i=0;i<ringCount;i++){
+            vec4 mark=rings[2*i],foot=rings[2*i+1];
+            vec3 delta=p-mark.xyz;
+            float age=mark.w;
+            float peak=.085+age*(1.73-.688*age)*(.532+.51*foot.w);
+            if(dot(delta,delta)>pow(peak+.292,2.))continue;
+            float stretch=dot(delta,foot.xyz);
+            float along=dot(delta,cross(foot.xyz,n));
+            vec3 localStep=delta-foot.xyz*stretch*.113;
+            float d=length(localStep)+.016*sin(32.*along+19.*stretch)+.009*sin(25.*stretch);
+            float thick=.026+min(.042,pixel*.641);
+            float fade=(1.-smoothstep(.231,.913,age))*min(1.,foot.w);
+            float ridge=1.-smoothstep(.008,thick,abs(d-peak));
+            float wake=(1.-smoothstep(.018,thick+.016,abs(d-.63*peak)))*smoothstep(.08,.26,age);
+            float shade=1.-smoothstep(.014,thick*2.3,abs(d-peak+.059));
+            float broken=smoothstep(-.813,.406,sin(16.*stretch+11.*along)+.427*sin(39.*along));
+            crest=max(crest,fade*(ridge+.417*wake)*(.346+.553*broken));
+            trough=max(trough,fade*shade);
+        }
+        base=mix(base*(1.-.29*trough),vec3(.814,.989,.915),crest);
     }
     if(ink==55||ink==56){
         // Follow the same buried layers through both sides of the cut.

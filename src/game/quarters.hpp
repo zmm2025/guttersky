@@ -77,7 +77,7 @@ struct Quarter : Houses {
     // The lower cross-street continues under a stone bridge. Two pairs
     // of stepped alleys lead up to the trades on the bridge itself.
     void stepside(){
-        b.ch.name="Bellfounder Steps";
+        b.ch.name="Coppersmith Steps";
         street(F::Shale);
         lane.p.x=std::clamp(lane.p.x,-.57f,.57f);
         lane.p.z=std::clamp(lane.p.z,-.54f,.54f);
@@ -184,14 +184,18 @@ struct Quarter : Houses {
             if(close()){
                 b.railing(at(28.221f*i,top,2.456f*i),at(28.221f*i,top,-3.013f*i),.879f);
                 hedge(at(26.327f*i,top,-2.611f*i),-i*Z,2.475f,3.493f);
-                // Two brass chimes hang from a yoke between the upper houses.
+                // Stacked sheet copper and open hoops on the drying beam.
                 V a=at(9.12f*i,top+7.692f,-4.75f),q=at(9.12f*i,top+7.692f,4.75f);
                 truss(a,q,.361f,.467f,F::Wood);
                 for(int n=-1;n<2;n++){
-                    V bell=(a+q)*.5f+dir(Z)*(n*1.692f);
-                    b.tube(bell-Y*.148f,bell-Y*(1.377f+.336f*n),.061f,Kind::Pipe);
-                    b.tube(bell-Y*(1.258f+.336f*n),bell-Y*(2.076f+.296f*n),
-                           .529f-.11f*n,Kind::Pipe,Steam);
+                    V hub=(a+q)*.5f+dir(Z)*(n*2.164f)-Y*(2.061f+.383f*n);
+                    V from=hub+Y*(2.061f+.383f*n);
+                    for(float side:{-1.f,1.f})
+                        b.tube(from+dir(Z)*(.627f*side),hub+dir(Z)*(.592f*side),.049f,Kind::Pipe);
+                    for(int j=0;j<12;j++){
+                        auto edge=[&](int k){return hub+(Y*cosf(k*pi/6.f)+dir(Z)*sinf(k*pi/6.f))*.732f;};
+                        b.tube(edge(j),edge(j+1),.156f,Kind::Pipe,Steam);
+                    }
                 }
             }
         }

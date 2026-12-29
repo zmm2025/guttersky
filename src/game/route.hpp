@@ -469,21 +469,251 @@ struct Plot {
         for(auto s:local.steps)append(s);
         return local.arrived;
     }
+    // Probe both ramps in the direction of travel. If the receiving
+    // floor is blocked, keep the open water route around the yard.
+    bool acrossQuay(Bank entry,const Wetland& wet,const RiverWard& yard,float direction){
+        auto f=entry.base*yard.frame(entry.wall);
+        V up=f.b.y,axis=f.b.z*(-direction*yard.bank);
+        bool gate=yard.crossing==RiverWard::Shutter;
+        bool gap=yard.crossing==RiverWard::Raceway;
+        bool wall=yard.trade==RiverWard::Filter;
+        bool rail=yard.trade==RiverWard::Vats;
+        float launch=gap?yard.gap+.841f:3.686f;
+        float clear=wall?yard.gap+2.377f:gap?5.51f:4.312f;
+        Search survey(atlas);
+        std::vector<Step> deck;
+        auto walk=[&](float a,float b){
+            int n=int(ceilf((b-a)/1.12f));
+            for(int i=0;i<=n;++i){
+                float d=lerp(a,b,float(i)/n);
+                float slope=sat((fabsf(d)-yard.apron)/(yard.toe-yard.apron));
+                V foot=f.p+axis*d+up*std::max(0.f,lerp(yard.deck,-.21f,slope));
+                if(wall)foot+=f.b.x*(yard.runner*ease(20.92f,9.821f,fabsf(d)));
+                if(rail)foot+=f.b.x*(yard.railSide*ease(3.238f,8.69f,d)*ease(yard.join,22.f,d));
+                if(fabsf(d)>yard.toe){
+                    V bed=entry.base.point(wet.place(yard.mid+d*direction,yard.line).p);
+                    foot=lerp(foot,bed,ease(yard.toe,yard.join,fabsf(d)));
+                }
+                auto h=survey.drop(foot,up,1.23f,1.94f);
+                if(!survey.standing(h,up))return false;
+                deck.push_back({h.point,up,Move::Walk,{},{},0,h.hit->kind});
+            }
+            return true;
+        };
+        if(!walk(-yard.join+.81f,-launch))return false;
+        size_t contact=deck.size();
+        if(!walk(clear,rail?yard.head-3.211f:yard.join-.81f))return false;
+        if(rail){
+            // Meet the down rail in stride. Its last point is the
+            // runout on the far bank, beyond the low end of the ramp.
+            size_t on=deck.size();
+            if(!walk(yard.tail+2.137f,yard.join-.81f))return false;
+            V a=f.p+up*(yard.deck+yard.seat)+f.b.x*yard.railSide+axis*yard.head;
+            V span=axis*(yard.tail-yard.head)-up*yard.drop();
+            auto lip=atlas.segment(a+span*.184f+up*.27f,-up,.491f);
+            if(!lip||lip.hit->kind!=Kind::Rail)return false;
+            deck[on]={deck[on].p,up,Move::Rail,a,norm(span),len(span),Kind::Rail};
+        }
+        auto& exit=deck[contact];
+        exit.side=f.b.x;exit.width=2.17f;
+        V floor=f.p+up*yard.deck;
+        if(wall){
+            // Check the entire working face, not just the takeoff and
+            // the receiving edge. The shoulder must have continuous
+            // purchase above the channel from either direction.
+            exit.move=Move::Wall;
+            exit.edge=floor+f.b.x*yard.sluice+up*1.71f;
+            exit.width=yard.gap;
+            for(int i=0;i<=15;i++){
+                V q=floor+axis*lerp(-yard.gap,yard.gap,i/15.f)+f.b.x*yard.runner;
+                V shoulder=q+up*2.361f;
+                auto h=atlas.segment(shoulder,-f.b.x,.597f);
+                if(!h||dot(h.normal,f.b.x)<.992f||!atlas.free(q+up*1.751f,up))return false;
+            }
+        }else if(gap){
+            exit.move=Move::Jump;
+            exit.edge=floor-axis*yard.gap;
+            for(int i=0;i<=10;i++){
+                float t=.1f*i;
+                V foot=floor+axis*lerp(-launch,clear,t)+up*(.083f+4.f*t*(1.f-t)*1.36f);
+                if(!atlas.free(foot,up))return false;
+            }
+        }else{
+            auto touch=atlas.segment(floor+up*(gate?.39f:1.61f),gate?up:-up,1.28f);
+            if(!touch||touch.hit->kind!=(gate?Kind::Gate:Kind::Vault))return false;
+            exit.move=gate?Move::Slide:Move::Vault;
+            exit.edge=touch.point;exit.material=touch.hit->kind;
+        }
+        for(auto& s:deck)append(s);
+        return true;
+    }
+
+    // The wet street and the ropewalk share a postal address. Transfer
+    // at a real stair or a transverse span, never by dropping a marker
+    // through the upper floor onto the path under it.
+    struct Arcade {
+        Ropewalk block;
+        float distance=0;
+        bool upper=false;
+        explicit operator bool()const{return block.half>0;}
+        float stair()const{return block.mid-((block.pattern&1)?12.73f:-12.73f);}
+    };
+    Arcade arcade(const Bank& bank)const{
+        const auto& w=bank.wall;
+        auto q=bank.focus;
+        if(q.distance<w.shoulder()||q.distance>w.length()-w.shoulder())return {};
+        auto a=Ropewalk::plan(w,atlas.seed,Ropewalk::row(w,q.distance));
+        if(!a.half)return {};
+        float h=a.level(a.mid-q.distance);
+        bool across=a.span()&&fabsf(a.reach()-q.distance)<3.07f&&q.side< -25.f&&q.lift>h-2.91f;
+        bool high=q.side< -84.f&&q.lift>h-2.03f;
+        float d=across?a.reach():q.distance;
+        float edge=a.mid-a.cut;
+        if(a.opening!=Ropewalk::Clear&&fabsf(d-edge)<4.941f)
+            d=edge+sign(d-edge)*5.183f;
+        return {a,d,high||across};
+    }
+    // Follow the actual walkable tops. A short section of the run may
+    // be a lamp bridge, steps, or a plank on the grade between houses.
+    bool publicLine(V& from,V to,V up){
+        Search trace(atlas);
+        int n=std::max(1,int(ceilf(len(from-to)/1.127f)));
+        for(int j=0;j<=n&&!atlas.stopped();j++){
+            V target=lerp(from,to,float(j)/n);
+            auto hit=trace.drop(target,up,.719f,.863f);
+            if(!trace.standing(hit,up))return false;
+            append({hit.point,up,Move::Walk,{},{},0,hit.hit->kind});
+        }
+        if(atlas.stopped()||course.steps.empty())return false;
+        from=course.steps.back().p;
+        return true;
+    }
+    bool ropeFloor(V& from,Bank a,float first,float last){
+        const auto& w=a.wall;
+        const float direction=sign(last-first);
+        float limit=fabsf(last-first);
+        V up=(a.base*w.surface(first)).b.y;
+        auto point=[&](Ropewalk block,float t){return a.base.point(block.floor(w,t).p);};
+        Search trace(atlas);
+        int previous=-1;
+        Ropewalk lot;
+        auto walk=[&](float l,float r){
+            int n=std::max(1,int(ceilf((r-l)/1.083f)));
+            for(int j=0;j<=n&&!atlas.stopped();j++){
+                float t=first+lerp(l,r,float(j)/n)*direction;
+                int row=Ropewalk::row(w,t);
+                if(previous!=row){previous=row;lot=Ropewalk::plan(w,atlas.seed,row);}
+                V target=point(lot,t);
+                auto hit=trace.drop(target,up,.564f,.739f);
+                if(!trace.standing(hit,up))return false;
+                append({hit.point,up,Move::Walk,{},{},0,hit.hit->kind});
+            }
+            return !atlas.stopped();
+        };
+        float here=0;
+        for(int i=0;i<Weir::vertical;++i){
+            int k=direction>0?i:Weir::vertical-1-i;
+            auto b=Ropewalk::plan(w,atlas.seed,Weir::arcs+k);
+            if(b.opening==Ropewalk::Clear)continue;
+            float pos=b.mid-b.cut;
+            float along=(pos-first)*direction;
+            if(along<0||along>limit)continue;
+            bool well=b.opening==Ropewalk::Well,gate=b.opening==Ropewalk::Beam;
+            float lead=well?b.hole+.924f:3.912f;
+            float after=well?5.43f:4.193f;
+            if(along-lead<here||along+after>limit||!walk(here,along-lead))return false;
+            auto frame=a.base*b.floor(w,pos);
+            V edge=frame.p,axis=frame.b.z*(-direction);
+            Kind material=Kind::Cladding;
+            if(well){
+                for(int j=0;j<=12;j++){
+                    float f=j/12.f;
+                    V p=frame.p+axis*lerp(-lead,after,f)+up*(.117f+5.431f*f*(1-f));
+                    if(!atlas.free(p,up))return false;
+                }
+                edge-=axis*b.hole;
+            }else{
+                auto hit=atlas.segment(edge+up*(gate?.32f:1.418f),gate?up:-up,1.216f);
+                if(!hit||hit.hit->kind!=(gate?Kind::Gate:Kind::Vault))return false;
+                material=hit.hit->kind;
+                edge=hit.point;
+            }
+            auto landing=trace.drop(frame.p+axis*after,up,.479f,.692f);
+            if(!trace.standing(landing,up))return false;
+            append({landing.point,up,well?Move::Jump:gate?Move::Slide:Move::Vault,
+                    edge,frame.b.x,b.halfWidth-.25f,material});
+            here=along+after;
+        }
+        if(!walk(here,limit)||course.steps.empty())return false;
+        from=course.steps.back().p;
+        return true;
+    }
+    bool ropeStair(V& from,const Bank& a,Arcade end,bool down){
+        auto block=end.block;
+        float hand=(block.pattern&1)?1.f:-1.f;
+        auto f=a.base*a.wall.surface(block.mid,Ropewalk::walk);
+        V pads[]={{0,block.hall,hand*12.73f},{4.518f,block.hall,hand*12.73f},
+                  {4.518f,block.hall,hand*10.742f},{4.518f,Ropewalk::base,-hand*11.92f}};
+        for(int i=1;i<=3;i++)
+            if(!publicLine(from,f.point(pads[down?i:3-i]),f.b.y))return false;
+        return true;
+    }
+    Path highStreet(V from,Pin pin,Bank a,Bank b,int budget){
+        auto start=arcade(a),end=arcade(b);
+        if(!start||!end||(!start.upper&&!end.upper))return {};
+        // Where the river already passes under this address, leave
+        // local approaches to the ordinary three-dimensional survey.
+        if(start.upper!=end.upper){
+            auto& q=start.upper?b.focus:a.focus;
+            if(q.side> -28.f||q.lift>10.5f)return {};
+        }
+        if(!start.upper)start.distance=start.stair();
+        if(!end.upper)end.distance=end.stair();
+        course={atlas.origin,pin,{},atlas.generation};
+        auto landing=[&](Arcade entry){
+            auto r=entry.block;
+            if(entry.upper)return a.base*r.floor(a.wall,entry.distance);
+            return a.base*a.wall.surface(r.mid+((r.pattern&1)?11.92f:-11.92f),
+                                         r.walk+4.518f,r.base);
+        };
+        auto begin=landing(start);
+        int local=std::min(budget,6400);
+        if(len2(from-begin.p)>.349f){
+            if(!reach(from,{begin.p,begin.b.y,{},true,begin.p,{},true},local))return {};
+            if(course.steps.empty())return {};
+            from=course.steps.back().p;
+        }
+        if(!start.upper&&!ropeStair(from,a,start,false))return {};
+        if(!ropeFloor(from,a,start.distance,end.distance))return {};
+        if(!end.upper&&!ropeStair(from,b,end,true))return {};
+        if(len2(from-pin.p)>.229f&&!reach(from,pin,local))return {};
+        return finish();
+    }
     // There are two walking banks on the long water districts. Follow
     // the actual meanders and sample the exact triangulated riverbed.
     bool river(V& start,Bank entry,float from,float until,int budget){
         auto w=entry.wall;
         Wetland wet(w,atlas.seed);
-        float side=-55.f;
+        float side=RiverWard::line;
         auto point=[&](float d){return entry.base*wet.place(d,side);};
         auto join=point(from);
         if(len2(join.p-start)>sq(1.29f)){
             if(!reach(start,Pin{join.p,join.b.y,{},true,join.p},budget))return false;
         }
         int n=std::max(1,int(ceilf(fabsf(until-from)/1.484f)));
+        float stride=(until-from)/n;
         Search test{atlas};
         for(int i=0;i<=n&&!atlas.stopped();i++){
-            auto p=point(lerp(from,until,float(i)/n));
+            float d=lerp(from,until,float(i)/n);
+            if(auto yard=wet.works(d)){
+                float dir=sign(stride),ahead=(yard->mid-d)*dir;
+                if(ahead<=yard->join&&ahead>yard->join-fabsf(stride)&&
+                   (until-yard->mid)*dir>yard->join&&acrossQuay(entry,wet,*yard,dir)){
+                    i+=int((ahead+yard->join)/fabsf(stride));
+                    continue;
+                }
+            }
+            auto p=point(d);
             auto hit=test.drop(p.p,p.b.y,1.37f,2.38f);
             if(!test.standing(hit,p.b.y)){
                 int j=std::min(i+6,n);
@@ -752,6 +982,17 @@ struct Plot {
     }
     Path street(V from,Pin pin,int budget){
         if(!pin.fixed){Search(atlas).address(pin);pin.fixed=true;}
+        // Halfway up a weir the city switches to the receiving bank's
+        // addresses. This isn't a trip between cable stations. Try the
+        // continuous river before sending both ends down to the street.
+        // A saved starting point uses the street address underneath it,
+        // whereas a surface pick names the actual river parcel.
+        if(!atlas.aboard&&!pin.ticket&&pin.owner.y>=0&&bank(from).same(bank(pin.p))){
+            Plot crossing(atlas);
+            auto line=crossing.walk(from,pin,budget);
+            visited+=crossing.visited;
+            if(line.arrived||atlas.stopped())return line;
+        }
         auto train=express(from,pin,budget);
         if(train.arrived||atlas.stopped())return train;
         return connect(from,pin,budget);
@@ -968,7 +1209,24 @@ struct Plot {
         linked=enter(from,down,budget)&&enter(from,exitStreet,budget);
         if(!linked)return std::move(course);
         if(a.same(b)){
-            if(fabsf(a.focus.distance-b.focus.distance)>141.f)
+            float distance=fabsf(a.focus.distance-b.focus.distance);
+            if(distance>8.f){
+                Plot above(atlas);
+                auto line=above.highStreet(from,pin,a,b,budget);
+                visited+=above.visited;
+                if(line.arrived||atlas.stopped())return line;
+            }
+            bool nearby=false;
+            if(distance<=141.f&&distance>2*RiverWard::join){
+                Wetland works(a.wall,atlas.seed);
+                auto approach=[&](const Bank& bank){
+                    auto& q=bank.focus;
+                    return fabsf(q.side-works.lateral(q.distance,RiverWard::line))<3.42f;
+                };
+                if(approach(a)&&approach(b))for(auto& ward:works.wards)
+                    nearby|=ward&&std::abs(ward.mid-.5f*(a.focus.distance+b.focus.distance))<distance*.5f-ward.join;
+            }
+            if(distance>141.f||nearby)
                 linked=river(from,a,a.focus.distance,b.focus.distance,budget);
         }else{
             if(a.direction)linked=river(from,a,a.focus.distance,exit(a,pin.p),budget);

@@ -17,10 +17,10 @@ enum Mark : unsigned {
 };
 struct Field { V at; float radius, height; unsigned type; V axis=Y; float core=.72f; bool silk=false; };
 enum class Monument:unsigned { Turbine, Fig, Flowering, Reed, Vine, Citrus, HerbBox, Sunshade, Shutter, Drying, FishShop, Glasshouse, BathSign, PantrySign, Aperture, OrchardSign, Pantry, Cuttings, PostBoxes, Express, DyeWorks, Bunting, Cataract, IntakeHall, Gazette, TypeCase, Letterpress, SaltSign,
-    Selvedge, Skein, Banner, WeaveShop, Creel, Pinion, Pattern, Jacquard, Proof, DryingBed, ServicePlate,
-    Grocer, Lightwell, Gable, Roundel, Lantern, Spillway, Landing, Furnace, Kite, Chase, Tenement, Counter, Registry, Loft, Exhaust, Passage, CourtSign, CourtDoor };
+    Watermark, Selvedge, Skein, Banner, WeaveShop, Creel, Pinion, Pattern, Jacquard, Proof, DryingBed, ServicePlate,
+    Grocer, Lightwell, Gable, Roundel, Lantern, Spillway, Landing, Furnace, Kite, Chase, Tenement, Counter, Registry, Loft, Exhaust, Passage, CourtSign, CourtDoor, Ropery, HoistLip };
 enum class MillLabel {Rise,Dock,Stairs,Packing,Pattern,Air};
-enum class Finish:unsigned { Stucco, Glazed, Indigo, Wood, Onyx, Warm, Straw, Salt, Brick, Leafage, Tile, Clear, Basalt, Halite, StoneCap, CastIron, Copper, Skylight, Terrazzo, Fired, Plaster, Zinc, Shale, Plank, RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion };
+enum class Finish:unsigned { Stucco, Glazed, Indigo, Wood, Onyx, Warm, Straw, Salt, Brick, Leafage, Tile, Clear, Basalt, Halite, StoneCap, CastIron, Copper, Skylight, Terrazzo, Fired, Plaster, Zinc, Shale, Plank, RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion, Gauge };
 struct Site {
     Monument type;V at;Basis frame;float size;u64 key;V dims{};
     // Large fitted objects have a solid public face even when the shelf
@@ -37,6 +37,7 @@ struct Enclosure {
     int market=0;
     bool lantern=false;
     float bendRadius=0;
+    bool settling=false;
     float amount(V p)const{
         V d=half-abs3(p-center);
         if(radius>0&&p.y>outlet.y-8.f){
@@ -51,7 +52,7 @@ struct Enclosure {
     }
 };
 struct Pigment {
-    u8 value=0,edge=0;
+    u8 value=0,edge=0,reach=0;
     static Pigment make(float value,float edge){
         return {u8(sat(value)*255.f+.5f),u8(sat(edge)*255.f+.5f)};
     }
@@ -89,6 +90,7 @@ struct Chunk {
     std::vector<Enclosure> halls;
     std::vector<Wash> washes;
     std::vector<LiftCar> lifts;
+    std::vector<BaleLift> bales;
     std::vector<Porter> porters;
     std::vector<DropForge> presses;
     std::vector<Noria> wheels;

@@ -652,6 +652,119 @@ bool schedule(){
     auto c=guide.lift(g);
     return a.ready&&!a.aboard&&!b.ready&&b.seconds>1&&c.aboard&&c.ready;
 }
+// Block addresses on a fold can change halfway down the same flight.
+// Walk the posted route with real inputs, including both sides of a well,
+// the slide shutters and the two ways down from the high street.
+bool ropeStreet(u64 seed,const Weir& w,bool reverse,int connection=0){
+    auto plank=[&](float s){return Ropewalk::plan(w,seed,Ropewalk::row(w,s)).floor(w,s);};
+    auto a=plank(w.shoulder()+3.1f),b=plank(w.length()-w.shoulder()-3.1f);
+    if(connection){
+        a=plank(547.41f);
+        if(connection==1)b=Wetland(w,seed).place(606.f,RiverWard::line);
+        else{
+            auto lot=Ropewalk::plan(w,seed,Weir::arcs+5);
+            if(!lot.span())return false;
+            b=w.surface(lot.reach(),-37.51f,lot.low);
+        }
+    }
+    if(reverse)std::swap(a,b);
+    Cell at=Weir::read(w.foot,a.p,seed).cell;
+    auto here=Fold::frame(at,w.foot);
+    auto from=here.point(a.p+a.b.y*.047f),to=here.point(b.p);
+    int row=Ropewalk::row(w,w.project(b.p).distance);
+    Atlas atlas({at,seed,from,{},{},{},11,0});
+    auto path=Plot(atlas).find(from,{to,here.b*b.b.y,w.tile(row,-1),true,to});
+    if(!path.arrived||path.steps.size()<2||!path.rides.empty()||len(path.pin.p-to)>1.64f)return false;
+    if(!connection){
+        auto count=[&](Move which){
+            return std::count_if(path.steps.begin(),path.steps.end(),[=](auto& step){return step.move==which;});
+        };
+        if(count(Move::Vault)!=2||count(Move::Jump)!=2||count(Move::Slide)!=1)return false;
+    }
+    Game game;
+    game.restart(seed,{at,from,norm(reject(path.steps[1].p-from,here.b*a.b.y)),here.b*a.b.y});
+    SurveyRun trial;
+    Chase camera;
+    Lens previous;
+    Cell origin=at;
+    int leaps=0,vaults=0,slides=0;
+    float slow=30.f,worst=0;
+    for(int i=0;i<10800&&!trial.done;i++){
+        auto input=trial.input(game,path);
+        auto& r=game.r;
+        bool vault=r.vaultPose>.3f,low=r.slide>.45f;
+        game.step(input);game.events.sounds.clear();
+        if(game.resetFlash>0)return false;
+        if(input.jump)leaps++;
+        if(r.slide>.45f&&!low)slides++;
+        if(r.vaultPose>.3f&&!vault)vaults++;
+        if(i>150)slow=std::min(slow,r.speed());
+        if(i%2)continue;
+        auto f=Fold::frame(game.city.origin,origin);
+        if(camera.valid)camera.before=f.point(camera.before);
+        auto lens=camera.view(r,game.city.near,16.f/9.f,71,.84f,2*tick);
+        if(!camera.external)return false;
+        if(i)worst=std::max(worst,len(lens.p-f.point(previous.p)));
+        origin=game.city.origin;
+        previous=lens;
+    }
+    printf("Ropewalk %llu link %d %s jumps %d vaults %d slides %d low %.2f camera %.3f\n",
+           (unsigned long long)seed,connection,reverse?"down":"up",leaps,vaults,slides,slow,worst);
+    if(!connection&&(leaps<2||vaults!=2||slides!=1))return false;
+    return trial.done&&slow>(connection?6.4f:10.f)&&worst<(connection?.78f:.47f)&&
+           len2(Fold::frame(at,game.city.origin).point(game.r.p)-to)<sq(2.12f);
+}
+bool highBanks(){
+    for(bool reverse:{false,true}){
+        auto w=Weir::plan(0,0,homeSeed);
+        for(int i=0;i<=2;i++)if(!ropeStreet(homeSeed,w,reverse,i))return false;
+        if(!ropeStreet(34511,Weir::plan(1,-46,34511),reverse))return false;
+    }
+    return true;
+}
+bool riverRoute(bool reverse){
+    auto w=Weir::plan(0,0,homeSeed);
+    Wetland wet(w,homeSeed);
+    auto a=wet.place(231.f,RiverWard::line,.042f);
+    auto b=wet.place(w.length()-234.f,RiverWard::line);
+    if(reverse)std::swap(a,b);
+    Cell address=Weir::read(w.foot,a.p,homeSeed).cell;
+    auto here=Fold::frame(address,w.foot);
+    V from=here.point(a.p),to=here.point(b.p);
+    Cell target=reverse?w.tile(3,-1):Weir::read(w.foot,b.p,homeSeed).cell;
+    Atlas atlas({address,homeSeed,from,{},{},{},11,0});
+    auto path=Plot(atlas).find(from,{to,here.b*b.b.y,target,true,to});
+    if(!path.arrived||path.length>w.length()||!path.rides.empty())return false;
+    auto count=[&](Move which){
+        return std::count_if(path.steps.begin(),path.steps.end(),[=](auto& step){return step.move==which;});
+    };
+    if(count(Move::Vault)<2||count(Move::Jump)<1||count(Move::Slide)<2||
+       count(Move::Rail)!=1||count(Move::Wall)!=1)return false;
+    // Traverse with real inputs and watch the replay boom through the
+    // two flood doors and around the exit from the wall run.
+    Game game;
+    game.restart(homeSeed,{address,from,here.b*a.b.z*(reverse?1.f:-1.f),here.b*a.b.y});
+    SurveyRun run;
+    Chase camera;
+    float wall=0,seated=0;
+    Lens last;
+    Cell base=address;
+    for(int i=0;i<14400&&!run.done;i++){
+        game.step(run.input(game,path));game.events.sounds.clear();
+        if(game.resetFlash>0)return false;
+        auto& r=game.r;
+        if(r.wall)wall+=tick;
+        if(r.seat.active)seated+=tick;
+        if(i%2)continue;
+        auto frame=Fold::frame(game.city.origin,base);
+        if(camera.valid)camera.before=frame.point(camera.before);
+        auto lens=camera.view(r,game.city.near,16.f/9.f,71,.84f,2*tick);
+        if(!camera.external||(i&&len2(lens.p-frame.point(last.p))>sq(.73f)))return false;
+        base=game.city.origin;
+        last=lens;
+    }
+    return run.done&&wall>.63f&&seated>.68f&&len2(Fold::frame(address,game.city.origin).point(game.r.p)-to)<sq(2.12f);
+}
 }
 int main(){
     int failures=0;
@@ -661,6 +774,8 @@ int main(){
     bool wall=pickBank(g,guide);
     check(wall,"Pick the green river from the live spawn lens and run the whole fold");
     check(wall&&detour(g,guide),"Reroute after a cell change and clear at the destination");
+    check(riverRoute(false)&&riverRoute(true),"Run both ways through the working yards with a continuous replay view");
+    check(highBanks(),"Clear both hoist wells and keep pace through the span and stair transfers");
     check(rail(g,guide),"Highlight the actual railing picked from the spawn roof");
     check(directory(g,guide),"Choose a destination without moving the runner");
     check(controls(g,guide),"Hold to cancel an active request, tap for arrival");

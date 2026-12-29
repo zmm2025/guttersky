@@ -192,7 +192,23 @@ struct Architecture {
         if(lod>1)return;
         for(float hand:{1.f,-1.f}){
             V f=w*hand,right=u*hand,p=s.c+f*(c+.008f);
-            if(shutter&&flowers){
+            if(!shutter&&(s.key&Dock)){
+                // A covered ice bin or the paper mill's roller case.
+                // The stamped face repeats on the loading side.
+                m.rect(p,right*(a-.084f),v*(b-.109f),flowers?Enamel:Plank);
+                for(int i=-3;i<=3;i++){
+                    V strip=p+right*(i*.566f)+f*.011f;
+                    m.rect(strip,right*.017f,v*(b-.128f),flowers?SeaGlass:Fir);
+                    if(!lod)for(float k:{1.f,-1.f})
+                        m.rect(strip+f*.01f+v*(k*(b-.17f)),right*.012f,v*.012f,Deep);
+                }
+                signboard(p+f*.031f,right,v,1.971f,.357f,flowers?"FRESH ICE":"RAG PAPER",flowers?Ultramarine:Fir,Lime);
+                for(float k:{-1.f,1.f}){
+                    V handle=p+right*(k*1.454f)+f*.03f;
+                    m.rect(handle,right*.271f,v*.075f,Zinc);
+                    m.rect(handle+f*.012f,right*.227f,v*.045f,Deep);
+                }
+            }else if(shutter&&flowers){
                 for(int i=-7;i<=7;i++){
                     V rib=p+v*(i*b*.119f);
                     m.rect(rib,right*(a-.017f),v*.009f,Deep);
@@ -584,7 +600,8 @@ struct Architecture {
     static Ink cover(const Solid& s){
         constexpr Ink treatments[]={Lime,Enamel,Ultramarine,Fir,Cinder,Sandstone,Suncloth,SeaGlass,Hibiscus,Moss,Mosaic,SlateGlass,Fieldstone,SaltVein,Crust,Verdigris,Bronze,
                                     Skylight,Terrazzo,Fired,Plaster,Zinc,Shale,Plank,
-                                     RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion};
+                                     RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion, Enamel};
+        static_assert(std::size(treatments)==int(Finish::Gauge)+1);
         return treatments[s.key];
     }
     void planted(const Solid& s){
@@ -592,7 +609,20 @@ struct Architecture {
         V p=s.c,r=s.r,top=p+v*r.y;
         if(s.kind==Kind::Cladding){
             Ink coat=cover(s);
-            m.box(p,r*2,coat,s.b);
+            if(s.key!=unsigned(Finish::Gauge))m.box(p,r*2,coat,s.b);
+            else{
+                // The scale fills a strip of the actual running face.
+                // Projected trim here used to hide the planted fingers.
+                V a=u*r.x,d=v*r.y,c=w*r.z;
+                m.rect(p-a,c,d,coat);
+                m.rect(p+d,c,a,coat);m.rect(p-d,a,c,coat);
+                m.rect(p+c,a,d,coat);m.rect(p-c,d,a,coat);
+                V start=top+a,high=start-v*1.732f,low=high-v*3.14f;
+                V end=p+a-d;
+                m.rect((start+high)*.5f,-c,(start-high)*.5f,coat);
+                m.mapped(FloodMark,low+c,low-c,high-c,high+c);
+                m.rect((low+end)*.5f,-c,(low-end)*.5f,coat);
+            }
         }else if(s.kind==Kind::Channel){
             m.box(p,r*2,(s.key&Steam)?Foam:Lagoon,s.b);
         }else{
@@ -1016,14 +1046,15 @@ struct Architecture {
             if(s.form==Solid::Form::Face){
                 Ink ink=s.kind==Kind::Channel?Lagoon:cover(s);
                 m.tri(s.c+s.b.x,s.c+s.b.y,s.c+s.b.z,Batch::mat(ink));
-                // The two spare colour channels store interpolated dye.
-                // Flat materials keep the same ink on all three corners.
+                // The water also uses the tone channel for distance
+                // around the weir. The shader restores unit brightness.
                 if(wash<ch.washes.size()&&ch.washes[wash].index==size_t(&s-ch.shapes.data())){
                     auto& marks=ch.washes[wash++].corners;
                     for(int j=0;j<3;j++){
                         auto& rgba=m.data[m.data.size()-3+j].rgba;
                         rgba.g=marks[j].value;
                         rgba.b=marks[j].edge;
+                        if(ink==Lagoon){rgba.a=Current;rgba.r=marks[j].reach;}
                     }
                 }
                 continue;

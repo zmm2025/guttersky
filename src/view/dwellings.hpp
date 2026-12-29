@@ -314,8 +314,47 @@ struct Dwelling:Interior {
         lettering(m,at(w*.307f,h*.527f,.143f),x,y,.163f,number,Chalk);
         tile(-w*.209f,h*.368f,.094f,.373f,.066f,Bronze);
     }
+    void hoistLip(){
+        if(lod>2)return;
+        // Renew the stripes across the top as well as the drop face.
+        // Keep the break legible along the grain in either direction.
+        float pitch=(w-.851f)/9;
+        for(int i=-4;i<=4;i++){
+            float u=i*pitch;
+            V a=at(u-.133f,.011f,-.5f*h),b=at(u+.132f,.011f,.5f*h);
+            V half=x*(.279f*pitch);
+            m.quad(a-half,b-half,b+half,a+half,Suncloth);
+            m.rect(at(u,-.143f,-.5f*h-.012f),-half,y*.106f,Suncloth);
+            if(lod)continue;
+            for(float s:{-1.f,1.f})m.rect(at(u+s*.17f,.018f,.37f*h),x*.019f,-z*.019f,Zinc);
+        }
+        for(float s:{-1.f,1.f}){
+            tile(s*(w*.5f-.23f),-.126f,-.5f*h-.016f,.342f,.17f,Opal);
+            m.rect(at(s*1.822f,-.009f,.864f),x*.065f,-z*.47f,Suncloth);
+        }
+    }
+    void ropeSign(){
+        int k=std::clamp(int(site.dims.y),0,7);
+        constexpr const char* names[]={"ROPERS","CABLE LOFT","SLIP","WASHHOUSE",
+                                      "TWINE","DRYING GREEN","LAMPS","TRELLIS"};
+        constexpr Ink paints[]={Ultramarine,Madder,Enamel,Peacock,Evergreen,Carbon,Madder,Fir};
+        tile(0,0,.013f,w-.056f,h-.052f,paints[k]);
+        float em=std::min(.513f*h,.722f*w/(.812f*std::strlen(names[k])));
+        lettering(m,at(0,0,.037f),x,y,em,names[k],Opal);
+        if(lod>1)return;
+        for(float s:{-1.f,1.f}){
+            tile(0,s*.409f*h,.031f,w-.155f,.027f*h,Suncloth);
+            // A rope eye picked out in enamel at both ends of the plate.
+            float u=.427f*w*s;
+            float r=std::min(.167f*h,.039f*w);
+            m.band(at(u,0,.041f),x,y,r,.274f*r,Suncloth,16);
+            for(int j=-1;j<2;j++)tile(u-.88f*s*r,.466f*j*r,.057f,1.924f*r,.153f*r,Opal);
+        }
+    }
     void decorate(){
         switch(site.type){
+            case Monument::Ropery:ropeSign();break;
+            case Monument::HoistLip:hoistLip();break;
             case Monument::Kite:kite();break;
             case Monument::Tenement:rooms();break;
             case Monument::Chase:sign();break;
