@@ -14,6 +14,7 @@
 #include "lantern.hpp"
 #include "kitecourt.hpp"
 #include "quarters.hpp"
+#include "stillhouse.hpp"
 #include "nightwash.hpp"
 #include "chandlers.hpp"
 #include "coopers.hpp"
@@ -48,6 +49,7 @@ struct Land {
             if(c==CZ)return Habitats;
             if(c==CX-CZ)return Substation;
             if(c==-CX-CZ)return Habitats;
+            if(c==Stillhouse::first)return Purifier;
             if(c.x==-1&&c.z==-2)return Purifier;
             if(c.x==1&&c.z==-2)return Kilns;
             if(c.x==-1&&c.z==-3)return Causeway;
@@ -495,12 +497,22 @@ struct Fabric : Borough {
         }
     }
 
-    bool neighborhood()const{
+    bool stillhouse()const{
+        auto id=ch.id;
+        if(land.place!=Place::Purifier||!Stillhouse::fits(id))return false;
+        if(id==Stillhouse::first)return true;
+        if(id==Cell{-2,0,2}||id==Cell{1,0,1})return false;
+        return imod(id.x+id.z*3,5)==1;
+    }
+    bool tradeQuarter()const{
         if(land.empty||Drydock::inside(ch.id)||Siphon::terminal(ch.id-CX)||home||yard(ch.id,seed)||wharf||ch.id==CX||ch.id==CX-CZ)return false;
         if(land.place==Place::Street)return true;
         return land.place==Place::Habitats&&!stackService(ch.id,land)&&
             (ch.key%5<3||ch.id==Cell{2,0,-4});
     }
+    // The plant shares the street grid and footbridges with the shops.
+    // Only a trade quarter can supply a shop's departure address.
+    bool neighborhood()const{return tradeQuarter()||stillhouse();}
     // Market loading alleys also serve the workshops behind them.
     // A river cut or a cable span has no matching street on its side.
     bool streetFront()const{
@@ -595,7 +607,11 @@ struct Fabric : Borough {
         }else if(wharf){
             ch.hub={0,street,0};
             Quay{{*this},wharf}.make();
-        }else if(neighborhood()){
+        }else if(stillhouse()){
+            settled=true;
+            carriageway(true);
+            Stillhouse(*this).make();
+        }else if(tradeQuarter()){
             settled=true;
             carriageway(true);
             Quarter block{*this};

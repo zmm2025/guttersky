@@ -53,6 +53,7 @@ inline void lettering(Batch& m,V p,V u,V v,float h,const char* word,Ink ink){
 #include "dwellings.hpp"
 #include "laundry.hpp"
 #include "parcels.hpp"
+#include "condensation.hpp"
 
 namespace gs {
 struct Architecture {
@@ -1100,6 +1101,11 @@ struct Architecture {
             else if(s.type==Monument::WashSign)WashArt(m,s,lod).plate();
             else if(s.type==Monument::LaundryWall)WashArt(m,s,lod).wall();
             else if(s.type==Monument::Cleaners)WashArt(m,s,lod).runner();
+            else if(s.type==Monument::Condenser)CondensingRoom(m,s,lod).bank();
+            else if(s.type==Monument::StillSign)CondensingRoom(m,s,lod).lintel();
+            else if(s.type==Monument::SluiceDial)CondensingRoom(m,s,lod).registerPlate();
+            else if(s.type==Monument::Clerestory)CondensingRoom(m,s,lod).canopy();
+            else if(s.type==Monument::SortingLip)CondensingRoom(m,s,lod).loading();
             else if(s.type==Monument::Dispatch)ParcelRoom(m,s,lod).mail();
             else if(s.type==Monument::Postmark)ParcelRoom(m,s,lod).postmark();
             else if(s.type==Monument::BeltPost)ParcelRoom(m,s,lod).drum();

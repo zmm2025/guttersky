@@ -3679,10 +3679,11 @@ struct PoseTrack {
             bool trailing=r.step.active&&r.step.rim>0&&i==(r.step.side>0)&&
                 !r.soles[i].fixed&&r.step.distance>r.step.release&&
                 r.step.distance<r.step.release+.86f;
-            if(trailing||(r.leap.stepOff&&!r.grounded&&r.airTime<.319f)){
-                // The old roof can still be under the back of the
-                // boot after the heel joint has passed the lip. Test
-                // the heel and ball separately before lowering it.
+            bool edge=r.leap.stepOff&&(r.grounded?r.strike>0:r.airTime<.319f);
+            if(trailing||edge){
+                // A boot can bridge a roof lip on departure or straddle
+                // the first tread after impact. Check the heel and ball
+                // separately as the knee folds.
                 V sole=l.end-l.normal*Posture::sole;
                 // Include the back of the contact patch even when
                 // its centre has just gone past a sharp corner.

@@ -31,7 +31,7 @@ struct Departure {
         auto find=[&](Cell id,Anchor& start){
             if(Quarter::trade(id,seed)!=quarter)return false;
             Fabric f(id,seed);
-            if(!f.neighborhood()||Concourse::plan(id,seed)||Cradle::foundation(id,seed)||
+            if(!f.tradeQuarter()||Concourse::plan(id,seed)||Cradle::foundation(id,seed)||
                SaltCut::measure(id,seed)||Loom::ward(id))return false;
             Quarter q(f);
             auto parcel=f.make(false);
@@ -68,6 +68,10 @@ struct Departure {
 
     Anchor anchor(u64 seed)const{
         if(quarter!=Quarter::Other)return door(seed);
+        if(cell==Stillhouse::first){
+            Fabric city(cell,seed);
+            return {cell,foot+Y*Stillhouse(city).stage,norm(heading)};
+        }
         if(orchard){
             Weir w=Weir::plan(0,0,seed);
             Wetland wet(w,seed);
@@ -156,7 +160,10 @@ inline constexpr Departure stops[]={
     {"Mill Reach","Follow the working river through the floodgates.",
         {},{},-Z,-.038f,{},{},true,-1,Quarter::Other,Departure::Works},
     {"The Ropewalk","Clear the hoist wells above the drying yards.",
-        {},{},-Z,.067f,{},{},true,-1,Quarter::Other,Departure::Rope}
+        {},{},-Z,.067f,{},{},true,-1,Quarter::Other,Departure::Rope},
+    {"The Stillhouse","Cross the sorting gap and climb to the roof gardens.",
+        Stillhouse::first,{-19.635f,Stillhouse::street+.017f,1.374f},X,-.076f,
+        {-13.617f,1.831f,.971f},{16.118f,1.62f,1.416f}}
 };
 constexpr int stopCount=int(std::size(stops));
 
@@ -473,6 +480,30 @@ struct Game {
             }
         }
         for(const auto& room:city.halls){
+            if(room.condensing){
+                // The score reaches the roof gardens. Below the fins
+                // the four spillways take over as the ear approaches
+                // a particular drain. Pan in the listener's local frame.
+                V ear=room.pose.local(r.p+r.up*1.49f);
+                V gap=room.half-abs3(ear-room.center);
+                float blend=ease(-12.51f,3.675f,std::min({gap.x,gap.z,gap.y+7.269f}));
+                garden.condensate=std::max(garden.condensate,blend);
+                if(blend>.001f){
+                    float power=0,pan=0;
+                    for(float i:{-1.f,1.f})for(float j:{-1.f,1.f}){
+                        V d=V{i*9.164f,Stillhouse::pit+1.16f,j*12.34f}-ear;
+                        d.z-=std::clamp(d.z,-4.936f,4.936f);
+                        float level=58.f/(58.f+len2(d));
+                        power+=level;
+                        pan+=dot(right,room.pose.b*d)*level/std::max(1.483f,len(d));
+                    }
+                    float wet=std::min(1.f,power)*blend*ease(-4.f,3.4f,gap.y);
+                    if(wet>garden.gutter){
+                        garden.gutter=wet;
+                        garden.gutterPan=pan/power;
+                    }
+                }
+            }
             if(room.settling){
                 // Closest of the three valve chambers. Their thuds carry
                 // out of both doors and up through the metal galleries.

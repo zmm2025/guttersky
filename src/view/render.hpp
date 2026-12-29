@@ -152,7 +152,7 @@ struct Stream {
     std::vector<Visible> draws;
     struct Dial {Site site;Frame3 pose;double offset;};
     std::vector<Dial> clocks;
-    std::vector<Placed<Site>> washing,cleaners;
+    std::vector<Placed<Site>> washing,cleaners,waterworks;
     std::vector<Placed<Site>> fans;
     std::vector<Placed<Hauler>> freight;
     std::vector<Placed<Scout>> scouts;
@@ -176,6 +176,7 @@ struct Stream {
     Cell atGap{};
     void update(City &city,Lens cam,float aspect,float range,bool prime){
         draws.clear();clocks.clear();washing.clear();cleaners.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();bales.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();order.clear();
+        waterworks.clear();
         if(city.seed!=seed){seed=city.seed;stage.cancel();tiles.clear();}
         Cell mid=Fold::nearest(city.origin,cam.p);
         V x=cam.right(),y=norm(cross(x,cam.dir));
@@ -303,6 +304,8 @@ struct Stream {
                         washing.emplace_back(site,n.pose);
                     if(site.type==Monument::Cleaners||site.type==Monument::LaundryWall)
                         cleaners.emplace_back(site,n.pose);
+                    if(site.type==Monument::Condenser||site.type==Monument::SluiceDial)
+                        waterworks.emplace_back(site,n.pose);
                     if(site.type==Monument::Roundel)
                         clocks.push_back({site,n.pose,Tramway::clockOffset(n.id,seed)});
                 }
@@ -585,6 +588,9 @@ struct Renderer {
         for(auto& s:stream.cleaners)place(s.pose,[&]{
             WashArt(dynamic,s,0).laundry(travel,s.pose.local(camera.p));
         });
+        for(auto& s:stream.waterworks)if(s.type==Monument::SluiceDial)place(s.pose,[&]{
+            CondensingRoom(dynamic,s,0).needle(travel);
+        });
         for(auto &s:stream.clocks)place(s.pose,[&]{
             MarketArt(dynamic,s.site,0).hands(Tramway::phase(travel,s.offset));
         });
@@ -667,6 +673,10 @@ struct Renderer {
             V along=f.axis*std::clamp(dot(camera.p-f.at,f.axis),0.f,f.height);
             if(len2(f.at+along-camera.p)<sq(f.silk?78.f:46.f))drift.zone(f,camera.p);
         }
+        const int opaque=int(dynamic.data.size());
+        for(auto& s:stream.waterworks)if(s.type==Monument::Condenser)place(s.pose,[&]{
+            CondensingRoom(dynamic,s,0).fall(travel,s.pose.local(camera.p));
+        });
         auto& live=changes[frame++%changes.size()];
         live.upload(dynamic,true);
         Basis axes=Weir::read(city.origin,camera.p,city.seed).axes;
@@ -693,7 +703,7 @@ struct Renderer {
             depth.begin();depth.set("lightVP",light);depth.set("clockTime",time);
             motion.apply(depth);
             stream.draw(depth,light,zero,true);
-            depth.at(zero);live.draw(runnerEnd);
+            depth.at(zero);live.draw(runnerEnd,opaque);
             rlDisableShader();EndTextureMode();
             // Reserve a small light frustum for the courier. A whole
             // district per map texel used to leave a hand just one pixel wide.
@@ -741,23 +751,31 @@ struct Renderer {
         rlActiveTextureSlot(cloth);rlEnableTexture(silk.id);rlActiveTextureSlot(0);
         // An infinite reversed projection needs only one pass. Older GL
         // contexts get bounded near, street and skyline intervals instead.
-        auto pass=[&](float nearClip,float farClip,bool reversed=false){
+        auto pass=[&](float nearClip,float farClip,bool water){
+            bool reversed=viewDepth.reversed;
             Matrix vp=camera.vp(w,h,nearClip,farClip,reversed);
             paint.set("vp",vp);
-            stream.draw(paint,vp,camera.p,false,nearClip,farClip);
-            paint.at(zero);live.draw(shadowOnly);
+            if(!water)stream.draw(paint,vp,camera.p,false,nearClip,farClip);
+            paint.at(zero);
+            if(water)live.draw(opaque);
+            else live.draw(shadowOnly,opaque);
         };
-        if(viewDepth.reversed){
-            pass(.052f,1660.f,true);
-        }else if(viewDepth.range){
+        auto layers=[&](bool water){
+            if(viewDepth.reversed||!viewDepth.range)return pass(.052f,1660.f,water);
             viewDepth.range(0.,.26);
-            pass(.052f,1.66f);
+            pass(.052f,1.66f,water);
             viewDepth.range(.26,.62);
-            pass(1.6599f,52.57f);
+            pass(1.6599f,52.57f,water);
             viewDepth.range(.62,1.);
-            pass(52.569f,1660.f);
-        }else{
-            pass(.052f,1660.f);
+            pass(52.569f,1660.f,water);
+        };
+        layers(false);
+        if(live.vertices()>opaque){
+            // Keep the depth of the walls and railings behind the falling
+            // water. Otherwise the ink pass outlines each drop in black.
+            rlDisableDepthMask();
+            layers(true);
+            rlEnableDepthMask();
         }
         viewDepth.end();
         rlActiveTextureSlot(cloth);rlDisableTexture();rlActiveTextureSlot(0);

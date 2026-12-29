@@ -130,6 +130,8 @@ struct Ui {
             case routes::Move::Slide:label="SHIFT  SLIDE";break;
             case routes::Move::Vault:label="VAULT";break;
             case routes::Move::Jump:label="SPACE  JUMP";break;
+            case routes::Move::Drop:label="RUN OFF EDGE";break;
+            case routes::Move::Wind:label="SPACE + W  UPDRAFT";break;
             case routes::Move::Wall:label="WALL RUN";break;
             case routes::Move::Rail:label="SHIFT  RAIL";break;
             case routes::Move::Mantle:label="HOLD SPACE  CLIMB";break;
@@ -391,7 +393,7 @@ struct Ui {
             text(plain,val[i],302,y-5,32,paper);y+=53;
         }
         digits("MUSIC",72,y+5,16.5f,mint,0,.5f);
-        for(auto titles:{"Wakes  /  Windcut  /  Undertow  /  Press  /  Turbine  /  Silt",
+        for(auto titles:{"Wakes  /  Windcut  /  Undertow  /  Press  /  Turbine  /  Silt  /  Selene",
                          "Letters  /  Tide  /  Brine  /  Bias  /  Orangerie  /  Millrace",
                          "Redcast  /  Cardamom  /  Phosphor  /  Petrel  /  Keel  /  Lockkeeper"}){
             text(plain,titles,302,y-4,27,paper);y+=33;

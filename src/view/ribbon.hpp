@@ -115,6 +115,26 @@ struct Ribbon {
             auto move=b.move;
             V dest=local.b*b.up;
             V forward=norm(reject(q-p,y),norm(reject(next,y),Z));
+            if(move==Move::Wind){
+                active=false;
+                V start=local.point(b.edge);
+                if(len2(start-eye)>sq(68.f))continue;
+                V span=q-start;
+                V toward=norm(reject(span,y));
+                float height=dot(span,y);
+                for(int j=0;j<=33;++j){
+                    float t=j/33.f;
+                    // Draw the crest above the headrail. The first
+                    // part rises in the core before bending to the sill.
+                    constexpr float bow=15.75f;
+                    V tangent=norm(y*(height+bow*(1-2*t))+reject(span,y)*(2*t));
+                    V plane=norm(cross(cross(toward,y),tangent));
+                    V v=start+y*(height*t+bow*t*(1-t))+reject(span,y)*(t*t);
+                    line(v+y*.034f,plane,tangent,move);
+                }
+                active=false;
+                continue;
+            }
             if(move==Move::Ride){
                 if(i+1!=ride.step){active=false;continue;}
                 active=false;
@@ -184,7 +204,7 @@ struct Ribbon {
                     ++count;
                 }
             }
-            if(len2(p-eye)>sq(71.f)||move==Move::Lift||move==Move::Wind||move==Move::Wall||move==Move::Rail){
+            if(len2(p-eye)>sq(71.f)||move==Move::Lift||move==Move::Wall||move==Move::Rail){
                 active=false;continue;
             }
             if(move==Move::Ascent){
@@ -230,6 +250,12 @@ struct Ribbon {
                     }
                     pavement(point,up,direction,move,a.material==Kind::Stair||b.material==Kind::Stair);
                     continue;
+                }else if(move==Move::Drop&&b.runOff>0){
+                    V lip=local.point(b.edge);
+                    float level=dot(p-q,up);
+                    float remaining=dot(q-lip,forward);
+                    float phase=sat(dot(point-lip,forward)/std::max(.01f,remaining));
+                    point+=up*(level*(t-phase*phase));
                 }else if(move==Move::Vault||move==Move::Mantle){
                     // A highlight can extend toward the centre of the
                     // whole rail. The line crosses it where the runner

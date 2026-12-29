@@ -30,7 +30,9 @@ struct PostHouse:Stonework {
                 {15.86f,ground,28.22f},2.32f,.38f,Side,0,10);
         for(float side:{-1.f,1.f}){
             float cx=x+side*6.159f;
-            for(float q:{4.44f,12.74f,18.7f,26.98f}){
+            // Set the west column back from the diagonal line off
+            // the drying deck. A balancing arm swings past this corner.
+            for(float q:{4.44f,side<0?13.393f:12.74f,18.7f,26.98f}){
                 b.clad({cx,pavement,q},{.716f,ground-pavement-.782f,.651f},Finish::Glazed);
                 b.clad({cx,pavement,q},{.96f,1.42f,.894f},Finish::Warm);
             }
@@ -57,7 +59,7 @@ struct PostHouse:Stonework {
             }
         }
         if(b.broad())return;
-        b.railing({16.09f,ground,8.84f},{16.09f,ground,12.74f},.817f);
+        b.railing({16.09f,ground,8.84f},{16.09f,ground,13.393f},.817f);
         b.railing({28.86f,ground,13.44f},{28.86f,ground,20.61f},.817f);
         // The swing from dispatch lands at the mouth of the counter hall.
         b.trough({27.32f,ground,4.31f},3.33f,1.061f,.713f,Basis::along(-Z),2.761f,.73f);

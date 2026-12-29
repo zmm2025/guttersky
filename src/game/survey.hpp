@@ -33,6 +33,9 @@ struct Step {
     V edge{},side{};
     float width=0;
     Kind material{};
+    // Speed at the sill for a clear run off a ledge. Other drops
+    // still require a jump to pass a parapet or a longer opening.
+    float runOff=0;
 };
 struct StreetRide {
     Cell enter{},exit{};
@@ -294,7 +297,10 @@ struct Page {
         }
         for(const auto& lift:page.bales)motion.push_back(lift.boundary().placed(f));
         for(auto &s:page.lifts)lifts.emplace_back(s,f);
-        for(auto s:page.fields){s.at=f.point(s.at);s.axis=f.b*s.axis;fields.push_back(s);}
+        for(auto s:page.fields){
+            s.at=f.point(s.at);s.axis=f.b*s.axis;s.outlet=f.b*s.outlet;
+            fields.push_back(s);
+        }
         divide(0,pieces.size());
     }
     void gather(V p,float d,std::vector<const Solid*>& bin,int i=0)const{
