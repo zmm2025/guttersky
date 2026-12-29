@@ -20,6 +20,35 @@ struct Interior {
     void tile(float u,float v,float d,float a,float b,Ink k,float tone=1.f){
         m.rect(at(u,v,d),x*(a*.5f),y*(b*.5f),k,tone);
     }
+    // Vitreous enamel survives even where the winter flood has stripped
+    // the limewash. Everything on a runnable face stays in the glaze.
+    void watermark(){
+        if(lod>2)return;
+        auto wave=[&](float u,float v,float width,float d,int turns,float amplitude,Ink paint){
+            int n=(lod?5:11)*turns;
+            V half=y*(.053f*h);
+            auto point=[&](int j){
+                float t=float(j)/n;
+                return at(u+width*(t-.5f),v+amplitude*sinf(t*tau*turns),d);
+            };
+            V a=point(0);
+            for(int j=1;j<=n;j++){
+                V b=point(j);
+                m.quad(a-half,b-half,b+half,a+half,paint);
+                a=b;
+            }
+        };
+        lettering(m,at(0,0,.032f),x,y,h,"SEDIMENT HALL",Lime);
+        for(float k:{-1.f,1.f}){
+            float u=(w*.5f-2.14f)*k;
+            tile(0,k*h*.822f,.023f,w,.049f,SeaGlass);
+            tile(0,k*h*.738f,.023f,w,.026f,SeaGlass);
+            float x0=6.4f*h,x1=fabsf(u)-1.7f;
+            for(int j:{0,1})wave((x0+x1)*.5f*k,(j-.5f)*.47f,x1-x0,.04f,4,.139f,j?SeaGlass:Suncloth);
+            numeral(m,at(u,0,.032f),x,y,h,int(site.dims.y),Suncloth);
+            for(float s:{-1.f,1.f})tile(u+s*.711f,0,.033f,.064f,.93f,SeaGlass);
+        }
+    }
     void doors(){
         // The window lives behind the timber screens, with a transom,
         // reveal, stone sill, two rails and an offset sliding sash.
@@ -569,6 +598,7 @@ struct Interior {
             case Monument::Drying:washing();break;
             case Monument::Pantry:counter();break;
             case Monument::FishShop:market();break;
+            case Monument::Watermark:watermark();break;
             case Monument::OrchardSign:seedSign();break;
             case Monument::PantrySign:emblem(false);break;
             case Monument::BathSign:emblem(true);break;

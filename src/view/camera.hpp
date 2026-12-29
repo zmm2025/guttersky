@@ -46,6 +46,7 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
         r.reach.gather=lerp(prev.reach.gather,next.reach.gather,f);
     }
     if(next.wallTime>prev.wallTime)r.wallTime=lerp(prev.wallTime,next.wallTime,f);
+    if(next.wallFollow>prev.wallFollow)r.wallFollow=lerp(prev.wallFollow,next.wallFollow,f);
     if(next.scramble.age>prev.scramble.age)r.scramble.age=lerp(prev.scramble.age,next.scramble.age,f);
     if(next.slideTime>prev.slideTime)r.slideTime=lerp(prev.slideTime,next.slideTime,f);
     if((next.grip.overhead&&prev.grip.overhead)||(next.grip.active&&prev.grip.active)){
@@ -65,6 +66,12 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
         r.step.distance=lerp(prev.step.distance,r.step.distance,f);
     }
     step(r.previousStep,prev.previousStep.active?prev.previousStep:prev.step);
+    for(size_t i=0;i<r.wakes.size();i++){
+        auto& now=r.wakes[i];
+        const auto& past=prev.wakes[i];
+        if(now.seed==past.seed&&now.age<=Runner::Wake::life)
+            now.age=lerp(past.age,now.age,f);
+    }
     r.verticalJump.weight=lerp(prev.verticalJump.weight,next.verticalJump.weight,f);
     if(prev.verticalJump.weight>0&&next.verticalJump.weight>0&&
        fabsf(next.verticalJump.time-prev.verticalJump.time)<.1f){
@@ -355,7 +362,7 @@ inline Lens eyes(const Runner& r,float fov,float motion,bool fullRoll=Options{}.
 // An orbit belongs to the viewer. It never changes the direction used by
 // movement, the hand probes or the listener.
 struct Chase {
-    float distance=0,azimuth=0,elevation=0,drop=0;
+    float distance=0,azimuth=0,elevation=0,drop=0,duck=0,bank=0;
     V before{};
     bool valid=false,external=false,orbit=false;
     void drag(float dx,float dy,float pitch){
@@ -385,16 +392,47 @@ struct Chase {
             azimuth=damp(azimuth,0,12,dt);
             elevation=damp(elevation,0,12,dt);
         }
+        // During a slide the eyes are driven by the reclining spine, not
+        // the standing spring. Keep the boom below the shutter until the
+        // *camera* has cleared its far edge, even on a very short slide.
+        float low=ease(.035f,.728f,std::max(r.skid,r.slideCrouch));
+        bool cut=!valid||len2(r.p+r.up*1.02f-before)>sq(2.5f);
+        if(!cut&&duck>0.f){
+            V feet=r.p-r.forward*1.915f;
+            for(const auto& s:scene){
+                if(s.kind!=Kind::Gate||!s.near(feet,4.7f))continue;
+                V q=s.b.local(feet-s.c);
+                V d=abs3(q)-s.r;
+                if(d.y<.5f||d.y>1.75f||d.x>.26f)continue;
+                low=std::max(low,duck*ease(3.272f,2.31f,d.z));
+            }
+        }
+        duck=cut?low:std::max(low,damp(duck,low,9.5f,dt));
         float pitch=std::clamp(r.pitch+elevation-.163f,-1.389f,1.24f);
+        if(!orbit)pitch=lerp(pitch,std::clamp(pitch,-.084f,.062f),duck);
         V heading=rotate(r.forward,r.up,azimuth);
+        // The runner turns away from a wall before the trailing lens
+        // clears the end of it. Follow the tangent until there is space
+        // for the rear of the boom to swing through the same turn.
+        float wall=r.wall?r.wallSide:r.lean;
+        bank=cut?wall:damp(bank,wall,fabsf(wall)>fabsf(bank)?15.42f:3.09f,dt);
+        if(!orbit&&fabsf(bank)>.024f){
+            V n=norm(reject(r.wallN,r.up));
+            float turn=dot(n,heading);
+            float gap=dot(r.p-r.wallPoint,n);
+            float swing=.034f+std::max(0.f,gap-.45f)*.234f;
+            if(turn>swing){
+                float hold=ease(.024f,.464f,fabsf(bank))*ease(.968f,.643f,turn);
+                heading=norm(heading-n*((turn-swing)*hold),heading);
+            }
+        }
         V right=norm(cross(heading,r.up),r.right());
         V aim=rotate(heading,right,pitch);
         V high=norm(cross(right,aim),r.up);
         // Keep the feet in shot without aiming the screen centre at them.
         // At a vault keep the pivot near the much smoother eye trajectory.
-        float target=std::clamp(r.eye-.189f,.56f,1.48f);
+        float target=lerp(std::clamp(r.eye-.189f,.56f,1.48f),.586f,duck);
         V pivot=r.p+r.up*target;
-        bool cut=!valid||len2(pivot-before)>sq(2.5f);
         if(cut)drop=0;
         else{
             float rise=dot(pivot-before,r.up);
@@ -404,9 +442,9 @@ struct Chase {
         float viewAngle=std::clamp(62.f+(fov-74.f)*.59f+4.f*r.fovSpeed*motion,50.f,82.f);
         float cone=tanf(viewAngle*.5f*rad);
         float pad=std::clamp(.058f*sqrtf(1.f+cone*cone*(1.f+aspect*aspect)),.123f,.24f);
-        float shoulder=.367f-.413f*r.lean;
+        float shoulder=lerp(.367f,-.377f*bank,smooth(fabsf(bank)));
         V offset=-aim*(3.49f+.24f*r.fovSpeed*motion)+right*shoulder+
-                 high*(.122f-drop+.205f*(r.skid+r.seated));
+                 high*((.122f-drop)*(1.f-duck)+.205f*r.seated);
         V dir=norm(offset,-aim);
         float room=boom(pivot,dir,len(offset),pad,scene);
         distance=cut?room:std::min(room,damp(distance,room,7.4f,dt));

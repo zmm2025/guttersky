@@ -60,10 +60,20 @@ struct VaultStroke {
             // A drop carries the centre of mass past the crest. Meet
             // the actual fall rather than stretching a level jump.
             float over=rise*ease(.319f,.232f,t);
-            float press=base.y+ground+(path.rise-.95f)*over;
+            // On a fold the takeoff normal tilts toward or away from
+            // the bench. Measure in the palm's frame like the hips.
+            float lip=dot(path.hand-path.from,up);
+            float press=base.y+ground+(lip-.95f)*over;
             float drop=ease(.258f,.47f,t);
             float land=.572f+.383f*drop-.137f*ease(.418f,.541f,t);
             base.y=lerp(press,land,ease(.241f,.352f,t))+path.impactRise();
+            // The collision capsule still clears the back of the bench
+            // as the body unfolds. Counting both rises puts a second
+            // crest in the hip path after the hand has already released.
+            float arc=dot(path.hand-r.p,up)+.616f-2.86f*sq(std::max(0.f,t-.212f));
+            float join=sat(1.f-fabsf(base.y-arc)/.121f);
+            float fall=std::min(base.y,arc)-.03025f*sq(join);
+            base.y=lerp(base.y,fall,ease(.167f,.244f,t)*ease(.497f,.412f,t));
         }else{
             base.y+=ground+dot(path.to-path.from,up)*tilt+(path.rise-.95f)*contact;
         }

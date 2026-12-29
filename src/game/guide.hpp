@@ -135,6 +135,7 @@ struct Guide {
             if(step.move==Move::Ride||step.move==Move::Lift)break;
             auto dir=norm(reject(step.p-path.steps[i-1].p,step.up));
             float ahead=dot(step.edge-p,dir);
+            if(step.move==Move::Wall)ahead-=step.width;
             if(ahead>-.62f&&dist+ahead<14.5f)return step.move;
             break;
         }

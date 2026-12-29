@@ -118,6 +118,7 @@ struct Crossing {
         }
         for(auto &chain:parcel.sorters)pieces.push_back(chain.boundary().placed(at));
         for(auto &chain:parcel.spindles)pieces.push_back(chain.boundary().placed(at));
+        for(auto &bale:parcel.bales)pieces.push_back(bale.boundary().placed(at));
         std::stable_sort(seats.begin(),seats.end(),[](const Seat& a,const Seat& b){return a.score<b.score;});
         if(seats.size()>20)seats.resize(20);
         return edge;

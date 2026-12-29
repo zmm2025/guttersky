@@ -160,6 +160,7 @@ int moving(){
         }
         Survey{mesh}.draw(makeScout(-Z*7,Z*6,CX,homeSeed),t,zero);check("surveyor",i);
         art.winch(LiftCar{},t,zero);check("lift",i);
+        art.bale(BaleLift{zero,5.16f,.34,52u,i%2!=0},t,zero);check("bale lift",i);
         art.mail(ParcelHoist{{},32,11},t,zero);check("post",i);
         art.miner(Cutter{},t,zero);check("cutter",i);
         art.porter(Porter{zero,i%2?1.f:-1.f,.724f,16u,unsigned(i%4)},t,zero);check("porter",i);
@@ -313,7 +314,11 @@ int main(){
         for(int i=0;i<4;i++)
             errors+=inspect({dock,dock+CX,dock==Siphon::head?dock-CZ:dock+CZ},i,(i+1)%4);
     }
-    auto high=Weir::plan(0,0,homeSeed).crown();
+    auto river=Weir::plan(0,0,homeSeed);
+    for(int row=Weir::arcs;row<Weir::arcs+Weir::vertical;row++)
+        for(int i=0;i<4;i++)
+            errors+=inspect({river.tile(row,-1),river.tile(row,0)},i,(i+1)%4);
+    auto high=river.crown();
     for(int i=0;i<4;i++)
         errors+=inspect({high-CX,high,high+CX,high+CX+CX},i,(i+1)%4);
     auto shaft=Cradle::plan(0,0,homeSeed);

@@ -24,6 +24,7 @@ struct Departure {
     bool orchard=false;
     int trade=-1;
     Quarter::Trade quarter=Quarter::Other;
+    enum Bank { Orchard, Works, Rope } bank=Orchard;
     // Resolve the door and heading against the same lot the player
     // will enter. A different seed may put this shop on a different hill.
     Anchor door(u64 seed)const{
@@ -70,7 +71,32 @@ struct Departure {
         if(orchard){
             Weir w=Weir::plan(0,0,seed);
             Wetland wet(w,seed);
-            auto f=wet.place(w.shoulder()*.78f,-55.f,.135f);
+            float start=w.shoulder()*.78f;
+            auto f=wet.place(start,RiverWard::line,.135f);
+            if(bank==Rope){
+                for(int j=0;j<Weir::vertical;j++){
+                    auto a=Ropewalk::plan(w,seed,Weir::arcs+j);
+                    if(a.use!=Ropewalk::Drying)continue;
+                    f=a.floor(w,a.mid-13.32f,.038f);
+                    break;
+                }
+            }else if(bank==Works){
+                // Start on an actual vertex at the head of the longest
+                // group of working yards. Aim along its first ramp.
+                int longest=0,count=0,first=0;
+                for(int i=0;i<Weir::vertical;i++){
+                    count=wet.wards[i]?count+1:0;
+                    if(count>longest){first=i+1-count;longest=count;}
+                }
+                if(longest){
+                    auto& yard=wet.wards[first];
+                    start=yard.mid-yard.half*.875f;
+                    f=wet.place(start,yard.line,.067f);
+                    V lip=yard.frame(w).p;
+                    f.b.z=norm(reject(f.p-lip,f.b.y),f.b.z);
+                    f.b.x=cross(f.b.y,f.b.z);
+                }
+            }
             auto bank=Weir::read(w.foot,f.p,seed).cell;
             auto at=Fold::frame(bank,w.foot)*f;
             return {bank,at.p,-at.b.z,at.b.y};
@@ -109,7 +135,7 @@ inline constexpr Departure stops[]={
         {3,0,0},{-24.84f,55.91f,12.0648f},X,.227f,{-24.84f,57.548f,12.0648f},{74,87,24}},
     {"Sun Loft","Silk patterns hang above the weaving floor.",
         CZ,Loom::atPlate,Loom::byPlate,.034f,{-11.2f,57.884f,34.873f},{-19.72f,55.11f,18.42f}},
-    {"Bellfounder Steps","Castings cool in the shops below the stair market.",
+    {"Coppersmith Steps","Castings cool in the shops below the stair market.",
         {-2,0,4},{},X,-.074f,{},{},false,-1,Quarter::Steps},
     {"Palm House","The nursery draws warm water from the mill.",
         {-3,0,4},{},{1,0,.588f},-.076f,{},{},false,-1,Quarter::Planting},
@@ -126,7 +152,11 @@ inline constexpr Departure stops[]={
     {"Chandlers","Two spiral ramps serve the old customs canal.",
         {3,0,3},{32.693f,-15.983f,14.476f},{-1,0,-.344f},-.069f,{26.06f,-11.862f,8.636f},{-5.782f,-7.433f,-4.284f}},
     {"Tideglass","Cross above the night post at the head of the river.",
-        {0,0,-24},{-26.45f,-15.982f,1.658f},{1,0,-.105f},.109f,{-23.85f,-13.94f,4.954f},{12.f,-7.574f,1.494f}}
+        {0,0,-24},{-26.45f,-15.982f,1.658f},{1,0,-.105f},.109f,{-23.85f,-13.94f,4.954f},{12.f,-7.574f,1.494f}},
+    {"Mill Reach","Follow the working river through the floodgates.",
+        {},{},-Z,-.038f,{},{},true,-1,Quarter::Other,Departure::Works},
+    {"The Ropewalk","Clear the hoist wells above the drying yards.",
+        {},{},-Z,.067f,{},{},true,-1,Quarter::Other,Departure::Rope}
 };
 constexpr int stopCount=int(std::size(stops));
 
@@ -281,6 +311,15 @@ struct Game {
     void listenToGarden(float affinity){
         garden={};
         V right=r.right();
+        // A single piece follows the working bank through all eight plots.
+        // Walk across to the orchard or over either lip to leave it behind.
+        if(affinity>0)Weir::nearby(city.origin,r.p,0,city.seed,[&](const Weir& w,Frame3 frame){
+            auto q=w.project(frame.local(r.p));
+            float inside=std::min(q.distance,w.length()-q.distance)-w.shoulder();
+            float across=ease(59.f,20.f,fabsf(q.side-RiverWard::line));
+            float level=q.weight*across*ease(-49.f,37.f,inside)*ease(73.f,34.f,q.lift);
+            garden.locks=std::max(garden.locks,level);
+        });
         Cell dock=Drydock::slip-city.origin;
         if(std::abs(dock.x)<4&&std::abs(dock.z)<4){
             auto f=Fold::frame(city.origin,Drydock::slip);
@@ -341,6 +380,14 @@ struct Game {
             if(level>0&&wheel.scoop(haulTime,haulTime-tick))events.emit(Cue::Dip,level,pan);
             level*=.624f;
             if(level>garden.water){garden.water=level;garden.waterPan=pan;}
+            V hub=wheel.pose.point(wheel.axle)-r.p-r.up*1.43f;
+            float motor=ease(31.81f,4.11f,len(hub));
+            if(motor>garden.wheel){
+                garden.wheel=motor;
+                garden.wheelPan=dot(right,hub)/std::max(3.7f,len(hub));
+                constexpr double period=Noria::beat*16;
+                garden.wheelPhase=float(fmod(haulTime,period)/period);
+            }
         }
         for(const auto& cart:city.porters){
             auto s=cart.at(haulTime),before=cart.at(haulTime-tick);
@@ -396,6 +443,18 @@ struct Game {
             }
         }
         for(const auto& room:city.halls){
+            if(room.settling){
+                // Closest of the three valve chambers. Their thuds carry
+                // out of both doors and up through the metal galleries.
+                V ear=room.pose.local(r.p+r.up*1.51f);
+                V source=room.outlet-ear;
+                source.z-=std::clamp(source.z,-5.943f,5.943f);
+                float gain=ease(42.f,3.54f,len(source))*(.369f+.631f*room.amount(ear));
+                if(gain>garden.pump){
+                    garden.pump=gain;
+                    garden.pumpPan=dot(right,room.pose.b*source)/std::max(2.14f,len(source));
+                }
+            }
             if(room.lantern){
                 V ear=room.pose.local(r.p+r.up*1.54f)-room.center;
                 V gap=room.half-abs3(ear);
@@ -566,6 +625,19 @@ struct Game {
                 V source=mail.pose.b*(Y*(local.y>mail.rise*.5f?mail.rise:0.f)-local);
                 float click=ease(19.8f,1.82f,len(source));
                 if(click>.016f)events.emit(Cue::Tray,click,dot(r.right(),norm(source)));
+            }
+        }
+        for(const auto& bale:city.bales){
+            V source=bale.pose.point(bale.top(haulTime))-r.p-r.up*1.27f;
+            float gain=.658f*ease(26.1f,1.36f,len(source));
+            if(gain<.007f)continue;
+            float pan=dot(r.right(),norm(source));
+            bool rest=bale.still(haulTime);
+            if(rest!=bale.still(last))events.emit(rest?Cue::Tray:Cue::Departure,gain,pan);
+            float motion=ease(0,.017f,fabsf(bale.travel(haulTime)-bale.travel(last)));
+            if(motion*gain>transit.lift){
+                transit.lift=motion*gain;
+                transit.liftPan=pan;
             }
         }
         for(auto &car:city.lifts){

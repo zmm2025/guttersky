@@ -58,6 +58,43 @@ struct LiftCar {
     }
 };
 
+// Two travelling ropes carry a loaded pallet between the salt-glazed
+// packing bench below the walk and the delivery sill above. Neither
+// clock nor load responds to a passenger.
+struct BaleLift {
+    V lower;
+    float rise;
+    double phase;
+    u32 id;
+    bool cloth;
+    static constexpr V load{1.503f,.584f,2.696f};
+    static constexpr float dwell=2.504f;
+    float leg()const{return dwell+1.39f+rise*.3175f;}
+    float age(double time)const{
+        double span=2.*leg();
+        double t=fmod(time+phase,span);
+        return float(t<0?t+span:t);
+    }
+    bool still(double t)const{
+        float u=age(t),l=leg();
+        return (u<l?u:u-l)<dwell;
+    }
+    float travel(double t)const{
+        float u=age(t),l=leg();
+        return rise*(u<l?ease(dwell,l,u):ease(2*l,l+dwell,u));
+    }
+    V top(double time)const{return lower+Y*travel(time);}
+    Solid boundary()const{
+        return {lower+Y*((rise-load.y)*.5f),load+Y*rise,{},Kind::Carrier,id};
+    }
+    template<class Emit>void parts(double t,double last,Emit emit)const{
+        V p=top(t);
+        Solid pallet(p-Y*(.5f*load.y),load,{},Kind::Carrier,id);
+        if(t>last)pallet.speed=(p-top(last))/float(t-last);
+        emit(pallet);
+    }
+};
+
 // Trays hang from pivots on two parallel chains. The decks stay
 // level over the sprockets. Equal spacing is measured along the chain,
 // so the two straight runs and the two semicircles meet at cable speed.

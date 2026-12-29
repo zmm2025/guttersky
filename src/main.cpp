@@ -9,7 +9,7 @@
 
 namespace gs {
 struct Capture {
-    bool test=false,video=false,check=false,bench=false,chase=false;
+    bool test=false,video=false,check=false,bench=false,chase=false,hud=true;
     std::string take="run",dir=".work/frames";
     int w=1280,h=720,fps=30,frames=225,quality=2;
     u64 seed=homeSeed;
@@ -24,7 +24,7 @@ struct Capture {
         return which>=1&&which<=stopCount?which-1:-1;
     }
     bool wayfinding()const{
-        return take=="walkto"||take=="navigate"||take=="pin"||take=="ticket"||take=="kite"||take=="loftline"||take=="galley"||destination()>=0;
+        return take=="waterway"||take=="ropewalk"||take=="walkto"||take=="navigate"||take=="pin"||take=="ticket"||take=="kite"||take=="loftline"||take=="galley"||destination()>=0;
     }
 
     bool photo=false,tripod=false;
@@ -50,6 +50,7 @@ struct Capture {
             else if(arg=="--fps")fps=std::clamp(atoi(val()),10,120);
             else if(arg=="--video")video=true;
             else if(arg=="--chase")chase=true;
+            else if(arg=="--no-hud")hud=false;
             else if(arg=="--replay-from")replayFrom=atoi(val());
             else if(arg=="--width")w=std::clamp(atoi(val()),480,3840);
             else if(arg=="--height")h=std::clamp(atoi(val()),270,2160);
@@ -254,7 +255,8 @@ struct App {
             game.haulTime=fmod(std::chrono::duration<double>(epoch).count(),86400.);
         }
         game.restart(cap.seed);
-        if(!cap.test){loadOptions(opts,game);HideCursor();}else opts.quality=cap.quality;
+        if(!cap.test){loadOptions(opts,game);HideCursor();}
+        else{opts.quality=cap.quality;opts.hud=cap.hud;}
         previous=pose=game.r;
         // A recorded frame must always contain the same scenery, even on
         // a machine that takes longer to draw than to build the next block.
@@ -272,6 +274,7 @@ struct App {
                 screen=Screen::Starts;active=cap.take=="directory";
             }
             if(cap.take=="help")screen=Screen::Help;
+            if(cap.take=="credits")screen=Screen::Credits;
             if(cap.take=="settings")screen=Screen::Settings;
             if(cap.take=="pause"){screen=Screen::Pause;active=true;cursorTest=true;}
             if(cap.take=="crossarm"||cap.take=="wallstep"){
@@ -284,6 +287,29 @@ struct App {
                 auto w=Weir::plan(0,0,game.city.seed);
                 auto target=Wetland(w,game.city.seed).place(584,-55.f).p;
                 Cell address=game.city.origin;
+                if(cap.take=="waterway"||cap.take=="ropewalk"){
+                    // Use developed distances even when the start and
+                    // finish are on opposite sides of the address change.
+                    Wetland water(w,cap.seed);
+                    float from=cap.start?std::clamp(cap.start->x,1.f,w.length()-1.f):243.f;
+                    float to=cap.target.x>0?std::min(cap.target.x,w.length()-1.f):w.length()-238.f;
+                    auto a=water.place(from,RiverWard::line,.083f);
+                    auto b=water.place(to,RiverWard::line);
+                    if(cap.take=="ropewalk"){
+                        auto edge=w.shoulder()+3.3f;
+                        from=std::clamp(from,edge,w.length()-edge);
+                        to=std::clamp(to,edge,w.length()-edge);
+                        a=Ropewalk::plan(w,cap.seed,Ropewalk::row(w,from)).floor(w,from,.059f);
+                        b=Ropewalk::plan(w,cap.seed,Ropewalk::row(w,to)).floor(w,to);
+                    }
+                    auto origin=Weir::read(w.foot,a.p,cap.seed).cell;
+                    auto basis=Fold::frame(origin,w.foot);
+                    a=basis*a;target=basis.point(b.p);
+                    int row=0;
+                    while(row<Weir::count-1&&w.end(row+1)<to)++row;
+                    address=w.tile(row,-1);
+                    game.restart(cap.seed,{origin,a.p,a.b.z*sign(from-to),a.b.y});
+                }
                 if(cap.take=="walkto"){
                     auto bounded=[](i64 n){return n>=-1024&&n<=1024;};
                     if(bounded(cap.address.x)&&bounded(cap.address.z)&&cap.address.y==0&&len2(cap.target)<sq(500.f)){
@@ -306,9 +332,9 @@ struct App {
                     target=Fold::frame(game.city.origin,address).point(a.at);
                 }
                 auto& r=game.r;
-                auto gaze=norm(target-(r.p+Y*1.665f));
-                if(cap.destination()>=0||cap.take=="walkto")gaze=r.facing();
-                r.forward=norm(reject(gaze,Y));r.pitch=asinf(gaze.y);
+                auto gaze=norm(target-(r.p+r.up*1.665f));
+                if(cap.destination()>=0||cap.take=="walkto"||cap.take=="waterway"||cap.take=="ropewalk")gaze=r.facing();
+                r.forward=norm(reject(gaze,r.up),r.forward);r.pitch=asinf(std::clamp(dot(gaze,r.up),-1.f,1.f));
                 pose=previous=r;
                 Lens camera=eyes(r,opts.fov,opts.motion,opts.fullRoll);
                 routes::Request req{game.city.origin,game.city.seed,r.p,camera.p,camera.dir,{},1,cap.elapsed,r.carrier};
@@ -757,6 +783,7 @@ struct App {
                 const auto& a=runner.arms[i];
                 draw.imprint(i,l.end,l.along,l.normal,a.end+a.along*.067f);
             }
+            draw.shallows(r);
         }
         if(live&&opts.hud)draw.ribbon.build(draw.dynamic,guide,game,camera.p);
         if(preview){

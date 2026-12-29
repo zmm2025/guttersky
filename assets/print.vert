@@ -34,5 +34,6 @@ void main(){
     surfaceNormal=rawNormal;
     sunPos=lightVP*vec4(p,1.);
     tone=rawMaterial.r*255./180.;
+    if(ink==86)tone=1.;
     gl_Position=vp*vec4(p-eye,1.);
 }

@@ -156,6 +156,7 @@ struct Stream {
     std::vector<Placed<Scout>> scouts;
     std::vector<Placed<Cutter>> cutters;
     std::vector<Placed<LiftCar>> lifts;
+    std::vector<Placed<BaleLift>> bales;
     std::vector<Placed<Porter>> porters;
     std::vector<Placed<DropForge>> presses;
     std::vector<Placed<Noria>> wheels;
@@ -172,7 +173,7 @@ struct Stream {
     float nearestGap=0;
     Cell atGap{};
     void update(City &city,Lens cam,float aspect,float range,bool prime){
-        draws.clear();clocks.clear();washing.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();order.clear();
+        draws.clear();clocks.clear();washing.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();bales.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();order.clear();
         if(city.seed!=seed){seed=city.seed;stage.cancel();tiles.clear();}
         Cell mid=Fold::nearest(city.origin,cam.p);
         V x=cam.right(),y=norm(cross(x,cam.dir));
@@ -292,6 +293,7 @@ struct Stream {
                 for(auto& chain:ch.spindles)spindles.emplace_back(chain,n.pose);
                 for(auto& chain:ch.sorters)sorters.emplace_back(chain,n.pose);
                 for(auto& car:ch.lifts)lifts.emplace_back(car,n.pose);
+                for(auto& bale:ch.bales)bales.emplace_back(bale,n.pose);
                 if(ch.inspector)scouts.emplace_back(ch.inspector,n.pose);
                 if(ch.activeFreight)freight.emplace_back(ch.route,n.pose);
                 for(Site site:ch.sites){
@@ -374,6 +376,46 @@ struct Renderer {
     } motion;
     Ribbon ribbon;
     Vector4 contact[6]{};
+    Vector4 rings[12]{};
+    int nrings=0;
+    void shallows(const Runner& r){
+        for(const auto& hit:r.wakes){
+            float t=hit.age;
+            if(t>=Runner::Wake::life)continue;
+            V p=hit.at,n=hit.normal,f=hit.along;
+            rings[2*nrings]={p.x,p.y,p.z,t};
+            rings[2*nrings+1]={f.x,f.y,f.z,hit.strength};
+            ++nrings;
+            // Two small fans on either side of the sole. Each drop
+            // follows a ballistic arc back into the local water plane.
+            if(t>.491f)continue;
+            V x=cross(f,n);
+            Rng pick{hash64(hit.seed)};
+            int count=int(9+hit.strength*16);
+            for(int i=0;i<count;i++){
+                float age=t-pick.range(0,.063f);
+                float side=pick.side(),push=pick.range(.53f,1.91f)*hit.strength;
+                float launch=pick.range(.864f,2.82f)*hit.strength;
+                V along=(x*(side*push)+f*pick.range(-1.14f,1.018f));
+                float size=pick.range(.011f,.035f)*hit.strength;
+                V toe=p+x*(.051f*side)+f*pick.range(-.106f,.097f);
+                float h=age*(launch-9.64f*age);
+                if(age<=0||h<=0)continue;
+                V center=toe+n*h+along*age;
+                V speed=along+n*(launch-19.28f*age);
+                Basis axes=Basis::along(speed,n);
+                size*=ease(0,.042f,h);
+                V arc=axes.z*size*(1.38f+.42f*len(speed));
+                V a=axes.x*size,b=axes.y*size;
+                Color dye=Batch::mat(Spindrift,.72f+.44f*sat(4.f*h));
+                for(int k=0;k<4;k++){
+                    dynamic.tri(center+arc,center+a,center+b,dye);
+                    dynamic.tri(center-arc,center+b,center+a,dye);
+                    V next=-a;a=b;b=next;
+                }
+            }
+        }
+    }
     void imprint(int i,V ankle,V toe,V sole,V hand){
         auto mark=[](V p)->Vector4{return {p.x,p.y,p.z,1.f};};
         V heel=ankle-sole*.052f-toe*.048f;
@@ -417,7 +459,7 @@ struct Renderer {
             int bw=color.t.texture.width/4,bh=color.t.texture.height/4;
             lightA.reset(bw,bh);lightB.reset(bw,bh);
         }
-        dynamic.clear();shadowOnly=runnerEnd=runnerCount=0;ribbon.count=0;contact[0].w=0;
+        dynamic.clear();shadowOnly=runnerEnd=runnerCount=nrings=0;ribbon.count=0;contact[0].w=0;
     }
     void glint(){
         int w=lightA.t.texture.width,h=lightA.t.texture.height;
@@ -434,8 +476,8 @@ struct Renderer {
         pass(lightB,lightA,{0,1.f/h},0);
     }
     void interiors(const City& city,V eye){
-        // Fold frames rotate about the east-west axis. A single pair of
-        // sine and cosine values transforms a world point into the room.
+        // A building on the dam can turn its floor onto either wall.
+        // Send two full axes so the shade stays inside its own room.
         struct Candidate {const Placed<Enclosure>* room;float range;};
         constexpr int limit=6;
         Candidate closest[limit];
@@ -450,7 +492,7 @@ struct Renderer {
             closest[i]={&space,range};
             found=std::min(found+1,limit);
         }
-        Vector4 bounds[limit*4];
+        Vector4 bounds[limit*5];
         int count=0;
         for(int i=0;i<found;i++){
             const auto& space=*closest[i].room;
@@ -462,6 +504,8 @@ struct Renderer {
             bounds[count++]={space.light.x,space.light.y,space.light.z,gain};
             if(space.lantern)mouth={space.bendRadius,space.half.x-3-space.bendRadius,space.half.y-3-space.bendRadius};
             bounds[count++]={mouth.x,mouth.y,mouth.z,space.lantern?-6.f:space.market?-1.f-space.market:space.mill?-1.f:space.radius};
+            V x=space.pose.b.x;
+            bounds[count++]={x.x,x.y,x.z,space.pose.b.y.x};
         }
         if(count)rlSetUniform(paint.loc("chambers[0]"),bounds,RL_SHADER_UNIFORM_VEC4,count);
         rlSetUniform(paint.loc("boundsCount"),&count,RL_SHADER_UNIFORM_INT,1);
@@ -591,6 +635,9 @@ struct Renderer {
         for(auto& cart:stream.porters)place(cart.pose,[&]{
             TransitArt{dynamic}.porter(cart,travel,cart.pose.local(camera.p));
         });
+        for(auto& bale:stream.bales)place(bale.pose,[&]{
+            TransitArt{dynamic}.bale(bale,travel,bale.pose.local(camera.p));
+        });
         for(auto &s:stream.lifts)place(s.pose,[&]{
             TransitArt{dynamic}.winch(s,travel,s.pose.local(camera.p));
         });
@@ -656,6 +703,8 @@ struct Renderer {
         if(ribbon.count)rlSetUniform(paint.loc("mark[0]"),ribbon.contact.data(),RL_SHADER_UNIFORM_VEC4,3*ribbon.count);
         int contacts=paint.loc("contact[0]");
         if(contacts>=0)rlSetUniform(contacts,contact,RL_SHADER_UNIFORM_VEC4,6);
+        rlSetUniform(paint.loc("ringCount"),&nrings,RL_SHADER_UNIFORM_INT,1);
+        if(nrings)rlSetUniform(paint.loc("rings[0]"),rings,RL_SHADER_UNIFORM_VEC4,nrings*2);
         int list=paint.loc("prints"),total=paint.loc("printCount");
         if(total>=0)rlSetUniform(total,&nprints,RL_SHADER_UNIFORM_INT,1);
         if(list>=0&&nprints)rlSetUniform(list,prints,RL_SHADER_UNIFORM_VEC4,nprints);

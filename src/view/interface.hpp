@@ -130,6 +130,8 @@ struct Ui {
             case routes::Move::Slide:label="SHIFT  SLIDE";break;
             case routes::Move::Vault:label="VAULT";break;
             case routes::Move::Jump:label="SPACE  JUMP";break;
+            case routes::Move::Wall:label="WALL RUN";break;
+            case routes::Move::Rail:label="SHIFT  RAIL";break;
             case routes::Move::Mantle:label="HOLD SPACE  CLIMB";break;
             case routes::Move::Ascent:label="HOLD SPACE  WALL STEP";break;
             default:break;
@@ -302,8 +304,8 @@ struct Ui {
     bool routeButton(){
         return hovered(w-518,h-105,220,62);
     }
-    static constexpr int stopSpace=24;
-    float stopTop(int i)const{return (h-720)*.5f+146+i*stopSpace;}
+    static constexpr float stopSpace=450.f/(stopCount-1);
+    float stopTop(int i)const{return (h-720)*.5f+142+i*stopSpace;}
     bool stopRow(int i){return hovered(59,stopTop(i),335,stopSpace);}
     void starts(int selected,int shown,bool active,u64 seed){
         float top=(h-720)*.5f;
@@ -381,12 +383,18 @@ struct Ui {
     }
     void credits(){
         panel("Credits");
-        float y=(h-720)*.5f+189;
-        const char* row[]={"ORIGINAL CONCEPT","DIRECTION","ENGINE","TYPE","MUSIC"};
-        const char* val[]={"Armaan","Zain","Custom C++  /  raylib","Barlow Condensed  /  IBM Plex Mono","Wakes  /  Windcut  /  Undertow  /  Press  /  Turbine  /  Silt"};
-        for(int i=0;i<5;i++){
+        float y=(h-720)*.5f+181;
+        const char* row[]={"ORIGINAL CONCEPT","DIRECTION","ENGINE","TYPE"};
+        const char* val[]={"Armaan","Zain","Custom C++  /  raylib","Barlow Condensed  /  IBM Plex Mono"};
+        for(int i=0;i<4;i++){
             digits(row[i],72,y+6,16.5f,mint,0,.5f);
-            text(plain,val[i],302,y-5,32,paper);y+=62;
+            text(plain,val[i],302,y-5,32,paper);y+=53;
+        }
+        digits("MUSIC",72,y+5,16.5f,mint,0,.5f);
+        for(auto titles:{"Wakes  /  Windcut  /  Undertow  /  Press  /  Turbine  /  Silt",
+                         "Letters  /  Tide  /  Brine  /  Bias  /  Orangerie  /  Millrace",
+                         "Redcast  /  Cardamom  /  Phosphor  /  Petrel  /  Keel  /  Lockkeeper"}){
+            text(plain,titles,302,y-4,27,paper);y+=33;
         }
         digits("Original game and media. All rights reserved.",72,y+43,16,fog);
         digits("Typefaces under SIL Open Font License 1.1",72,y+68,15,fog);

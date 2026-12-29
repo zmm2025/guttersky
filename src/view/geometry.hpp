@@ -10,7 +10,8 @@ enum Ink:u8 {
     Evergreen, Herb, Leaf, Petal, Apricot, Bark, Fir, Lime, Enamel, Ultramarine,
     Sandstone, Moss, Lagoon, Foam, SlateGlass, Suncloth, Mosaic, Hibiscus, Cinder, SeaGlass, Fieldstone, Runoff, Newsprint, SaltVein, Crust,
     Verdigris, Bronze, Madder, Peacock, Marigold, Violet, Skylight, Terrazzo, Fired, Plaster, Zinc, Shale, Plank,
-    RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion, SwiftSilk, Transom
+    RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion, SwiftSilk, Transom,
+    Current=86, Spindrift, FloodMark
 };
 // The upper bit marks a flexible surface. The blue channel measures
 // how far a vertex is from the pinned seam or the root of the plant.

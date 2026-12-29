@@ -150,7 +150,21 @@ struct Ribbon {
                 V center=local.point(b.edge),side=local.b*b.side;
                 if(move==Move::Vault||move==Move::Mantle)center-=y*.246f;
                 if(move==Move::Slide)center+=y*.148f;
-                if(move==Move::Ascent){
+                if(move==Move::Rail){
+                    center+=side*(.5f*b.width);
+                    V normal=norm(reject(y,side));
+                    contact[3*count]={center.x,center.y,center.z,.5f*b.width+.036f};
+                    contact[3*count+1]={side.x,side.y,side.z,.057f};
+                    contact[3*count+2]={normal.x,normal.y,normal.z,.071f};
+                    ++count;
+                }else if(move==Move::Wall){
+                    // Run the painted chevrons along the masonry itself.
+                    // The runner passes half a shoulder away from that face.
+                    contact[3*count]={center.x,center.y,center.z,-.371f};
+                    contact[3*count+1]={y.x,y.y,y.z,.064f};
+                    contact[3*count+2]={forward.x,forward.y,forward.z,b.width};
+                    ++count;
+                }else if(move==Move::Ascent){
                     // Let the directory, lettering and raised stops receive
                     // the same paint. A separate strip floats over the board.
                     float h=dot(center-p,dest)*.5f;
@@ -170,7 +184,7 @@ struct Ribbon {
                     ++count;
                 }
             }
-            if(len2(p-eye)>sq(71.f)||move==Move::Lift||move==Move::Wind){
+            if(len2(p-eye)>sq(71.f)||move==Move::Lift||move==Move::Wind||move==Move::Wall||move==Move::Rail){
                 active=false;continue;
             }
             if(move==Move::Ascent){

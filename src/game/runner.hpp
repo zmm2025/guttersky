@@ -324,6 +324,34 @@ struct Footprint {
 struct Runner {
     Gravity gravity;
     std::array<Footprint,2> soles{},palms{};
+    // Keep the water strikes in survey coordinates like the feet. A
+    // replay can scrub back through a splash, even across a gravity fold.
+    struct Wake {
+        V at{},normal=Y,along=-Z;
+        float age=2.f,strength=0;
+        u32 seed=0;
+        static constexpr float life=.913f;
+        void rebase(Frame3 f){
+            if(age<life){at=f.point(at);normal=f.b*normal;along=f.b*along;}
+        }
+    };
+    std::array<Wake,6> wakes{};
+    unsigned splashes=0;
+    void displace(V point,V normal,V direction,float strength){
+        auto& mark=wakes[splashes%wakes.size()];
+        mark={point,normal,norm(reject(direction,normal),Basis::along(normal).x),0,strength,++splashes};
+    }
+    void disturbWater(bool landed){
+        if(!grounded||groundKind!=Kind::Channel)return;
+        V spot=p+(up-floorN)*radius;
+        if(landed&&strike>.15f){
+            displace(spot,floorN,v,.85f+impact*.615f);
+        }else if((skid>.47f||roll>0)&&len2(v)>3.f){
+            auto& last=wakes[(splashes+wakes.size()-1)%wakes.size()];
+            if(last.age>.132f||len2(spot-last.at)>sq(1.42f))
+                displace(spot,floorN,v,.783f);
+        }
+    }
     float shorten[2]{};
     // The collision arc starts on the input tick. The runner finishes
     // loading the takeoff leg and rolls over the ball of that foot.
@@ -604,7 +632,9 @@ struct Runner {
     float footPhase(float side)const{return fmodf(stride+(side>0?0.f:pi),tau)/tau;}
     // The first foot finds the wall before the arm can open and take load.
     static constexpr float wallCycle=.401f;
-    float wallStroke() const{return fmodf(wallTime+wallCycle-.105f,wallCycle);}
+    float wallFollow=0;
+    float wallAge() const{return wall?wallTime:wallFollow;}
+    float wallStroke() const{return fmodf(wallAge()+wallCycle-.105f,wallCycle);}
     float flight() const{return std::min(airTime,jumpAge);}
     struct Flight {
         float age=0,rise=0,gather=0,spread=0,weight=0;
@@ -667,7 +697,7 @@ struct Runner {
     Kind groundKind=Kind::Floor;
     Tread tread=Tread::Default,wallTread=Tread::Default;
     V stairStep{},riser{};
-    float stairGrade=0;
+    float stairGrade=0,landingRun=0;
     V slideNormal{};
     void onFlight(const Solid& s){
         stairStep=s.stairs()?s.b.z*(2.f*s.r.z/s.risers()):zero;
@@ -1001,6 +1031,7 @@ struct Runner {
         step.rebase(f);previousStep.rebase(f);
         takeoff.base=f.point(takeoff.base);takeoff.sole.rebase(f);takeoff.other.rebase(f);
         for(auto &foot:soles)foot.rebase(f);
+        for(auto& wake:wakes)wake.rebase(f);
         slideHeel.rebase(f);
         for(auto &hand:palms)hand.rebase(f);
         reach.edge=f.b*reach.edge;reach.normal=f.b*reach.normal;
@@ -1143,8 +1174,12 @@ struct Runner {
     // Fit the loaded shoulder and the heel of the hand on a continuous
     // strip. Keep the close catch for thin posts, steps and moving loads.
     void prepareVault(Scene scene,const RayHit& top){
+        // At speed a deeper counter still clears under the tucked
+        // trail leg. Carry the same loaded palm and hip turn over it,
+        // with speed in reserve for the heel to clear the back edge.
+        float width=.824f+.306f*ease(6.47f,9.71f,reach.approach);
         if(!grounded||reach.high||reach.carrier||reach.approach<4.211f||
-           reach.rise<.642f||reach.rise>1.207f||reach.depth>.824f||
+           reach.rise<.642f||reach.rise>1.207f||reach.depth>width||
            dot(reach.normal,up)<.994f||dot(floorN,up)<.974f)return;
         V out=reach.out();
         if(dot(-out,reach.dir)<.873f)return;
@@ -1926,6 +1961,11 @@ struct Runner {
         // velocity onto the horizon each tick compounds its cosine loss.
         if(grounded&&dot(floorN,up)>.68f)horiz=norm(horiz)*len(reject(v,floorN));
         float pace=len(horiz);
+        // Carry the stair stride across a landing. A pair of right
+        // turns is still one run, even when the input changes in a tick.
+        if(!grounded||input.walk||down||effort<.38f)landingRun=0;
+        else if(stairGrade!=0)landingRun=.742f;
+        else landingRun=std::max(0.f,landingRun-dt);
         if(grounded){
             coyote=.108f;wallTime=0;wall=false;hang=0;
             // A second press while still on the hip continues the glide.
@@ -2082,13 +2122,18 @@ struct Runner {
                 // existing tangent before applying acceleration so a change
                 // in heading cannot add speed or discard it on each step.
                 // A deliberate reversal still needs braking and a new push.
-                if(!down&&pace>3.4f&&effort>.54f&&along>.21f*pace){
+                float bend=ease(0.f,.19f,landingRun);
+                if(!down&&pace>3.4f&&effort>.54f&&along>(.21f-.556f*bend)*pace){
                     float theta=atan2f(dot(cross(horiz,driveDir),up),along);
                     float rate=std::clamp(89.f/pace,4.76f,8.2f);
                     V heading=rotate(horiz/pace,up,std::clamp(theta,-dt*rate,dt*rate));
                     float drag=braking(pace);
+                    // Spend a little speed on a planted cut. A continuous
+                    // mouse turn stays below this load, including on exit.
+                    float cut=bend*ease(.751f,1.52f,fabsf(theta));
                     float acc=acceleration(pace);
-                    horiz=heading*approach(pace,targetSpeed,dt*(pace<targetSpeed?acc:drag));
+                    float speed=approach(pace,targetSpeed,dt*(pace<targetSpeed?acc:drag));
+                    horiz=heading*std::max(0.f,speed-dt*7.82f*cut);
                 }else{
                     V sideways=horiz-driveDir*along;
                     float brake=(along<0?60.f:42.f);
@@ -2134,6 +2179,14 @@ struct Runner {
                 auto col=collide(p+up*.23f,up,1.15f,radius,s,wall?.36f:.31f);
                 if(!col||fabsf(dot(col.n,up))>.45f||fabsf(dot(col.n,forward))>.78f||
                     dot(dir,col.n)>.42f || (wallLock>0&&dot(col.n,lastWall)>.55f))continue;
+                // The capsule brushes a corner before and after the
+                // runner passes the face. Its rotating separation vector
+                // is not a wall normal. Wait for an actual panel to bear
+                // the load and leave on its tangent.
+                if(s.form==Solid::Form::Box){
+                    V axis=abs3(s.b.local(col.n));
+                    if(std::max({axis.x,axis.y,axis.z})<.9998f)continue;
+                }
                 if(-col.depth>=closest||fabsf(dot(norm(cross(up,col.n)),horiz))<=3.67f)continue;
                 // A foot grazing the edge just left behind is not a
                 // wall run. There must be a surface to brace against.
@@ -2645,9 +2698,14 @@ struct Runner {
         }
         if(reach.left>0&&!reach.high)kickOff=-reach.lead;
         if(wall&&!onWall)stride=wallSide>0?0.f:pi;
+        // Keep the arm travelling after the last push. Touching down
+        // resets the traction timer before the shoulders have unwound.
+        wallFollow=wall?wallTime:fabsf(lean)>.001f?wallFollow+dt:0.f;
         path+=len(p-prev);
         tickState(dt,in);
+        for(auto& wake:wakes)if(wake.age<Wake::life)wake.age+=dt;
         footprints(scene,dt,ev,in.advance>.245f);
+        disturbWater(!standing);
         // Reach with the shoes before compressing at impact. The
         // duck button can also mean sliding under a low ceiling.
         bool prepare=in.duck&&leap.active&&!grounded&&leap.remaining<.341f&&

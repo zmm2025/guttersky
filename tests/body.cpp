@@ -941,12 +941,20 @@ int wallHands(){
         r.forward=r.torso=norm(-Z+X*(side*.25f));
         r.jumpAge=r.airTime=.13f;
         int hits=0;
+        float opening=0,arc=0;
         for(int i=0;i<132;i++){
             r.tick(lane,{},Input{.advance=1},ev,tick,Y);
             track.advance(r,lane,tick*i);
             if(!legsClear(track))failed++;
             if(!r.wall)continue;
-            if(!naturalArm(track.now,side>0))failed++;
+            if(!naturalArm(track.now,side>0)||!naturalArm(track.now,side<0))failed++;
+            if(r.wallTime>.226f&&r.wallTime<.89f){
+                auto& free=track.now.arms[side<0];
+                auto& prior=track.last.arms[side<0];
+                V span=free.end-free.root;
+                opening=std::max(opening,dot(span,r.wallN));
+                arc+=len(span-(prior.end-prior.root));
+            }
             auto& arm=track.now.arms[side>0];
             auto& old=track.last.arms[side>0];
             auto& pad=r.palms[side>0];
@@ -964,7 +972,9 @@ int wallHands(){
             if(dot(arm.normal,pad.normal)<.992f)failed++;
             hits++;
         }
-        if(hits<3)failed++;
+        // One balance sweep over several steps, without cycling the
+        // outside elbow between the knee and the ear on each of them.
+        if(hits<3||opening<.425f||arc>1.54f)failed++;
         plants+=hits;checks++;
     }
     if(snap>19.f||drift>.004f||tilt>81.f||clearance<.022f)failed++;
@@ -1966,6 +1976,7 @@ int speedVaults(){
     struct Run {float pace,distance,h,w,drop;};
     constexpr Run runs[]={
         {4.92f,2.121f,.95f,.564f,0},{4.54f,1.91f,1.04f,.68f,0},
+        {11.9f,2.115f,.896f,1.075f,0},{9.94f,2.11f,.89f,1.12f,0},
         {8.84f,2.02f,1.076f,.126f,.52f},{11.9f,2.5475f,.9275f,.105f,1.12f},
         {11.9f,2.281f,.78f,.08f,1.93f}
     };
@@ -2119,7 +2130,7 @@ int vaultEntries(){
         bool pressed=false,sprang=false;
         int entry=-1;
         for(int k=0;k<224;k++){
-            Input in{.advance=1,.sideways=side*.134f};
+            Input in{.sideways=side*.134f,.advance=1};
             if(tap&&!pressed&&r.p.z<(tap==2?2.238f:2.686f)*-r.forward.z)pressed=in.jump=true;
             in.jumpDown=tap==2&&pressed;
             if(entry>=0&&k-entry>18&&k-entry<45)in.lookX=side*.036f;

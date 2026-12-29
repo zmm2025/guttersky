@@ -14,6 +14,7 @@ template<class T>struct Placed : T {
 };
 struct GardenSound {
     float dock=0,rigging=0,riggingPan=0;
+    float locks=0,pump=0,pumpPan=0,wheel=0,wheelPan=0,wheelPhase=0;
     float water=0,waterPan=0,leaves=0,leafPan=0,growth=0;
     float spray=0,sprayPan=0,reservoir=0;
     float market=0,stalls=0,porters=0,cartPan=0;
@@ -35,6 +36,7 @@ public:
     std::vector<Placed<Scout>> scouts;
     std::vector<Placed<Cutter>> cutters;
     std::vector<Placed<LiftCar>> lifts;
+    std::vector<Placed<BaleLift>> bales;
     std::vector<Placed<Porter>> porters;
     std::vector<Placed<DropForge>> presses;
     std::vector<Placed<Noria>> wheels;
@@ -51,6 +53,26 @@ public:
         return amount;
     }
     const char* location(V p)const{
+        const char* river=nullptr;
+        Weir::nearby(origin,p,0,seed,[&](Weir w,Frame3 frame){
+            auto q=w.project(frame.local(p));
+            if(q.weight<.6f||q.lift>48.f)return;
+            int row=0;
+            while(row+1<Weir::count&&w.end(row+1)<q.distance)++row;
+            if(Ropewalk::on(w,row)){
+                auto block=Ropewalk::plan(w,seed,row);
+                if(q.side< -85.f||(block.span()&&q.distance<w.end(row)+7.f&&
+                   q.side< -24.f&&q.lift>block.low-2.f)){
+                    river=block.name();
+                    return;
+                }
+            }
+            int strip=int(std::clamp(roundf(q.side/Weir::across),-1.f,1.f));
+            auto it=chunks.find(w.tile(row,strip));
+            if(it!=chunks.end())river=it->second.name;
+            if(!river)river=strip==-1?"Mill Reach":"Orchard Wall";
+        });
+        if(river)return river;
         if(origin==CZ&&Loom::inLoft(p))return "Sun Loft";
         if(!halls.empty())for(const auto& room:halls)if(room.lantern&&room.amount(room.pose.local(p))>.1f){
             auto foundation=Cradle::foundation(origin,seed);
@@ -73,7 +95,7 @@ public:
         return it->second;
     }
     void reset(u64 k,Cell base={}){
-        seed=k;origin=base;chunks.clear();near.clear();targets.clear();linen.clear();fields.clear();halls.clear();shafts.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
+        seed=k;origin=base;chunks.clear();near.clear();targets.clear();linen.clear();fields.clear();halls.clear();shafts.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();bales.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
         cars.clear();staticNear=staticTargets=0;sampled={1.e9f,0,0};
     }
     void moving(V pos,double clock,double last){
@@ -106,6 +128,7 @@ public:
         for(const auto& chain:spindles)chain.parts(clock,last,[&](Solid s){add(chain.pose,s);});
         for(const auto& chain:sorters)chain.parts(clock,last,[&](Solid s){add(chain.pose,s);});
         for(const auto& press:presses)press.parts(clock,last,[&](Solid s){add(press.pose,s);});
+        for(const auto& bale:bales)bale.parts(clock,last,[&](Solid s){add(bale.pose,s);});
         for(const auto& wheel:wheels)wheel.parts(clock,last,[&](Solid s){add(wheel.pose,s);});
         for(const auto& cart:porters)cart.parts(clock,last,[&](Solid s){add(cart.pose,s);});
         for(const auto& car:lifts)car.parts(clock,last,[&](Solid s){add(car.pose,s);});
@@ -115,7 +138,7 @@ public:
     void refresh(V pos,bool force=false){
         if(!force && len2(pos-sampled)<sq(4.f))return;
         sampled=pos;
-        near.clear();targets.clear();linen.clear();fields.clear();halls.clear();shafts.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
+        near.clear();targets.clear();linen.clear();fields.clear();halls.clear();shafts.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();bales.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();
         auto visit=[&](Cell id,Frame3 frame){
             V q=frame.local(pos);
             if(fabsf(q.x)>112||fabsf(q.z)>144)return;
@@ -137,6 +160,7 @@ public:
             for(const auto& press:ch.presses)presses.emplace_back(press,frame);
             for(const auto& wheel:ch.wheels)wheels.emplace_back(wheel,frame);
             for(const auto &lift:ch.lifts)lifts.emplace_back(lift,frame);
+            for(const auto &bale:ch.bales)bales.emplace_back(bale,frame);
             if(ch.activeFreight)freight.emplace_back(ch.route,frame);
             auto add=[&](const Solid& s){
                 if(!s.near(q,28.f))return;

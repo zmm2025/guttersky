@@ -726,6 +726,44 @@ struct TransitArt {
             m.rect(top+Y*.006f,X*1.046f,-Z*.971f,Grating);
         }
     }
+    void bale(const BaleLift& lift,double time,V eye){
+        V top=lift.top(time),head=lift.lower+Y*(lift.rise+5.527f);
+        if(len2(top-eye)>sq(185.f))return;
+        bool near=len2(top-eye)<sq(62.f);
+        float height=lift.travel(time);
+        float angle=height/.324f;
+        auto tint=lift.cloth?GreenCanvas:BlueCanvas;
+        m.box(top-Y*.509f,{1.493f,.15f,2.692f},Fir);
+        m.casing(top-Y*.22f,{1.418f,.44f,2.607f},.096f,tint);
+        for(float k:{-1.f,1.f}){
+            m.box(top-Y*.416f+X*(k*.702f),{.094f,.296f,2.684f},Steel);
+            V belt=top+Z*(k*.726f);
+            m.rect(belt+Y*.006f,X*.684f,-Z*.05f,Lime);
+            if(near)for(float side:{-1.f,1.f}){
+                V a=belt+X*(side*.717f);
+                m.rect(a-Y*.186f,-Z*(side*.05f),Y*.183f,Lime);
+            }
+            V hub=head+Z*(k*.836f);
+            // Both lines wind onto the drum. End plates travel with it.
+            m.pipe(hub-X*.546f,hub+X*.546f,.324f,.324f,Carbon,near?16:8);
+            for(float s:{-1.f,1.f}){
+                V contact=top+Z*(k*1.16f)+X*(.488f*s);
+                m.pipe(contact-Y*.413f,hub+Z*(.324f*k)+X*(.488f*s),.026f,.026f,Deep,5);
+                if(!near)continue;
+                V end=hub+X*(.59f*s);
+                m.pipe(end-X*.054f,end+X*.054f,.391f,.391f,Verdigris,14);
+                V face=end+X*(.059f*s);
+                V spoke=rotate(Y,X,angle*k);
+                m.rect(face,spoke*.361f,cross(X*s,spoke)*.064f,Suncloth);
+                m.pipe(face-X*.01f,face+X*.106f,.103f,.103f,Steel,7);
+            }
+            if(near){
+                V q=top+Z*(k*1.314f)-Y*.215f;
+                m.rect(q,X*(k*.379f),Y*.144f,Lime);
+                numeral(m,q+Z*(k*.011f),X*k,Y,.218f,lift.cloth?3:8,Deep);
+            }
+        }
+    }
     void winch(const LiftCar &lift,double t,V eye){
         auto [x,y,z]=lift.face;
         V base=lift.at(t),weight=lift.ballast(t),head=lift.foot+y*(lift.rise+5.92f);

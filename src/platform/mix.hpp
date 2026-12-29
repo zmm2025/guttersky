@@ -39,10 +39,12 @@ struct Mixer {
     ReplayAudio tape;
     static constexpr int hz=48000;
     enum Id:int {Foot=0,Grid=10,Land=20,Glove=23,Skid=25,Air=28,Click=29,
-                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Clasp,Snap=Clasp+6,Silt=Snap+6,Brook,Leaves,Splash,Conveyor=Splash+6,Ratchet,Letters,Spray,Tide,Rollers,Brine,Cutting,Bias,Jacquard,Parade,Produce,Rattle,Crate,Millrace,Scoop,WoodSoles,WetSoles,Redcast,Cardamom,Drop,CanvasSoles,Phosphor,Downdraught,Bellows,Servos,Knuckle,Sheave=Knuckle+7,Tenter,Webbing,Effort,Petrel,Rope,Keel,Yards,Last};
+                 Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Clasp,Snap=Clasp+6,Silt=Snap+6,Brook,Leaves,Splash,Conveyor=Splash+6,Ratchet,Letters,Spray,Tide,Rollers,Brine,Cutting,Bias,Jacquard,Parade,Produce,Rattle,Crate,Millrace,Scoop,WoodSoles,WetSoles,Redcast,Cardamom,Drop,CanvasSoles,Phosphor,Downdraught,Bellows,Servos,Knuckle,Sheave=Knuckle+7,Tenter,Webbing,Effort,Petrel,Rope,Keel,Yards,
+                 Lockkeeper,Pump,Staves,Last};
     std::array<Sample,Last> samples;
     struct Voice { int id=-1;double pos=0;float pitch=1,gain=0,pan=0;float start=0,end=0,fade=0; };
-    std::array<Voice,62> voices{};
+    static constexpr int beds=45;
+    std::array<Voice,beds+20> voices{};
     struct Mix {float master=.7f,fx=.85f,music=.62f,rush=0,air=0,yard=0,quiet=1,duct=0,rain=0,speedway=0,depth=0,inside=0,motor=0,side=0,fan=0,fanSide=0,chain=0;TransitSound transit{};GardenSound garden{};};
     struct Message {Mix mix{};Voice cue{};};
     std::array<Message,256> queue{};
@@ -58,7 +60,6 @@ struct Mixer {
     std::array<float,10949> echoB{};
     int delayA=0,delayB=0;
     float tailA=0,tailB=0;
-    static constexpr int beds=42;
     static inline Mixer* currentDevice=nullptr;
     AudioStream stream{};
     bool enabled=false,loaded=false;
@@ -124,6 +125,9 @@ struct Mixer {
         samples[Sheave].load(files,"sheave");samples[Tenter].load(files,"tenter");
         samples[Petrel].load(files,"petrel");samples[Rope].load(files,"ropeway");
         samples[Keel].load(files,"keel");samples[Yards].load(files,"yards");
+        samples[Lockkeeper].load(files,"lockkeeper");
+        samples[Pump].load(files,"pumping");
+        samples[Staves].load(files,"staves");
         samples[Webbing].load(files,"webbing");samples[Effort].load(files,"effort");
         samples[CanvasSoles].load(files,"canvassoles");
         samples[WoodSoles].load(files,"oaksoles");samples[WetSoles].load(files,"wetsoles");
@@ -155,6 +159,7 @@ struct Mixer {
         voices[34].id=Bellows;voices[35].id=Servos;
         voices[38].id=Petrel;voices[39].id=Rope;
         voices[40].id=Keel;voices[41].id=Yards;
+        voices[42].id=Lockkeeper;voices[43].id=Pump;voices[44].id=Staves;
         voices[40].pos=.186*samples[Keel].frames;
         voices[36].id=Sheave;voices[37].id=Tenter;
         voices[32].id=Phosphor;voices[33].id=Downdraught;
@@ -215,6 +220,7 @@ struct Mixer {
             // Freeze the mechanical accents with their machines. Keep the
             // room tone and score running while the menu is open.
             now.garden.porters=now.garden.loom=now.garden.cutter=now.transit.press=0;
+            now.garden.wheel=0;
         }
         now.fan=fan;now.fanSide=fanSide;
         now.chain=sat(r.focus*(.4f+.18f*r.chain));
@@ -399,6 +405,11 @@ struct Mixer {
         float t=sat(current.rush+.19f*current.chain);
         float deep=current.depth,iron=current.speedway;
         auto &place=current.garden,&arrive=dest.garden;
+        if((resume||place.wheel<.0001f)&&arrive.wheel>.0001f)
+            voices[44].pos=arrive.wheelPhase*samples[Staves].frames;
+        smoothGain(place.wheel,arrive.wheel,5.68f);smoothGain(place.wheelPan,arrive.wheelPan,9.34f);
+        smoothGain(place.pump,arrive.pump,4.13f);smoothGain(place.pumpPan,arrive.pumpPan,6.12f);
+        smoothGain(place.locks,arrive.locks,arrive.locks>place.locks?.992f:.687f);
         if((resume||place.sluice<.0001f)&&arrive.sluice>.0001f)
             voices[29].pos=arrive.rhythm*samples[Millrace].frames;
         if((resume||place.forge<.0001f)&&arrive.forge>.0001f)
@@ -475,7 +486,9 @@ struct Mixer {
         voices[12].pan=s.liftPan*.79f;
         loop(13,.82f*s.train*current.fx,s.pitch);
         voices[13].pan=s.trainPan*.884f;
-        loop(14,district*orchard*(1.f-letters)*(.77f+.14f*drive),1.f);
+        float locks=ease(.072f,.927f,place.locks);
+        float trees=district*orchard*(1.f-letters);
+        loop(14,trees*sqrtf(1.f-locks)*(.77f+.14f*drive),1.f);
         loop(15,current.fx*place.water*.711f,.96f);
         voices[15].pan=place.waterPan*.78f;
         loop(16,current.fx*place.leaves*.489f,.977f+.062f*current.air);
@@ -517,6 +530,13 @@ struct Mixer {
         loop(40,current.music*dock*(1.f-s.crossing)*(.87f+.197f*drive),1);
         loop(41,current.fx*.623f*place.rigging,.94f);
         voices[41].pan=place.riggingPan*.692f;
+        loop(42,trees*sqrtf(locks)*(.783f+.106f*drive-.169f*place.pump),1.f);
+        loop(43,current.fx*place.pump*.782f,1.f);
+        voices[43].pan=place.pumpPan*.723f;
+        // Sixteen turns of the pawl per recording. Keep the latch in
+        // phase with the wheel even after leaving and returning to it.
+        loop(44,current.fx*place.wheel*.446f,float(18.258/(16*Noria::beat)));
+        voices[44].pan=place.wheelPan*.868f;
         for(int k=0;k<int(voices.size());k++){
             auto &voice=voices[k];if(voice.id<0)continue;
             auto &s=samples[voice.id];if(!s.frames)continue;
@@ -524,7 +544,7 @@ struct Mixer {
             float l=g*sqrtf(1-voice.pan),r=g*sqrtf(1+voice.pan);
             double step=voice.pitch*s.step;
             if(g<.0001f&&k<beds){voice.pos=fmod(voice.pos+step*frames,s.frames);continue;}
-            bool inRoom=k>=beds||(k>=10&&k<=13)||k==15||k==17||k==19||k==21||k==23||k==25||k==27||k==28||k==35||k==36||k==37||k==39||k==41;
+            bool inRoom=k>=beds||(k>=10&&k<=13)||k==15||k==17||k==19||k==21||k==23||k==25||k==27||k==28||k==35||k==36||k==37||k==39||k==41||k==44;
             int last=voice.end>0?std::min(s.frames,int(voice.end)):s.frames;
             for(int i=0;i<frames;i++){
                 if(voice.pos>=last){
