@@ -227,6 +227,7 @@ struct Game {
         listenToFreight(last);
         auto beforeStep=Weir::read(city.origin,r.p,city.seed);
         listenToGarden(beforeStep.affinity);
+        if(city.origin==Cell{})listenToWash(last);
         r.tick(city.near,city.fields,input,events,tick,beforeStep.axes.y);
         if(!city.linen.empty()||r.brush>0)rustle();
         auto afterStep=Weir::read(city.origin,r.p,city.seed);
@@ -307,6 +308,35 @@ struct Game {
         }
         if(r.brush<.057f)r.sweep=side;
         r.brush=approach(r.brush,r.sweep==side?weight:0,tick*(weight>r.brush?13.5f:8.31f));
+    }
+    void listenToWash(double last){
+        using N=NightWash;
+        V ear=r.p+r.up*(r.slide?.74f:1.52f);
+        V door=ear-V{N::drive.x,N::street+1.45f,N::mid};
+        if(fabsf(door.x)>28.f||fabsf(door.z)>11.f||fabsf(door.y)>10.f)return;
+        float aisle=ease(9.536f,1.73f,fabsf(door.z))*ease(8.452f,2.77f,fabsf(door.y));
+        if(aisle<=.001f)return;
+        // Resolve the stereo image from the actual banks. A pair on
+        // opposite sides of the aisle mustn't switch ears at the centre.
+        float weight=0,pan=0;
+        auto& x=N::frontages;
+        for(int j=0;j<5;++j)for(int side:{-1,1}){
+            if(!N::drum(side<0,j))continue;
+            V d=V{std::clamp(ear.x,x[j]+.798f,x[j+1]-.798f),N::street+1.429f,N::mid+side*1.481f}-ear;
+            float power=1.f/(2.65f+len2(d));
+            weight+=power;
+            pan+=dot(r.right(),d)*power/std::max(1.44f,len(d));
+        }
+        garden.washers=aisle*ease(.0048f,.198f,weight);
+        garden.washerPan=pan/weight;
+        garden.washerPhase=float(std::fmod(haulTime,N::cycle)/N::cycle);
+        for(int end:{0,1}){
+            if(!N::clack(last,haulTime,end))continue;
+            float sign=end?1.f:-1.f;
+            V d=N::drive+V{sign*.5f*N::span,0,sign*N::turnRadius}-ear;
+            float gain=aisle*ease(18.7f,4.685f,len(d));
+            if(gain>.012f)events.emit(Cue::Hanger,gain,dot(r.right(),norm(d))*.84f);
+        }
     }
     void listenToGarden(float affinity){
         garden={};

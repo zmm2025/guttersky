@@ -51,6 +51,8 @@ inline void lettering(Batch& m,V p,V u,V v,float h,const char* word,Ink ink){
 #include "textile.hpp"
 #include "market.hpp"
 #include "dwellings.hpp"
+#include "laundry.hpp"
+#include "parcels.hpp"
 
 namespace gs {
 struct Architecture {
@@ -192,7 +194,11 @@ struct Architecture {
         if(lod>1)return;
         for(float hand:{1.f,-1.f}){
             V f=w*hand,right=u*hand,p=s.c+f*(c+.008f);
-            if(!shutter&&(s.key&Dock)){
+            if(!shutter&&(s.key&Laundry)){
+                m.rect(p,right*(a-.109f),v*(b-.116f),Peacock);
+                for(float s:{-.18f,.18f})m.rect(p+v*s+f*.008f,right*(a-.179f),v*.036f,Suncloth);
+                lettering(m,p+f*.016f,right,v,.183f,"LINEN",Opal);
+            }else if(!shutter&&(s.key&Dock)){
                 // A covered ice bin or the paper mill's roller case.
                 // The stamped face repeats on the loading side.
                 m.rect(p,right*(a-.084f),v*(b-.109f),flowers?Enamel:Plank);
@@ -887,6 +893,23 @@ struct Architecture {
                     for(float l:{.46f,.69f,.89f})m.band(q+v*.054f,u,-w,rad*l,.019f,Deep,16);
                 });
             }
+        }else if(s.kind==Kind::Load&&(s.key&Band)){
+            // Tied parcels fill the drop cages. The twine wraps the
+            // side as well, visible when running the transverse stair.
+            Ink paper=s.key&Bay?GreenCanvas:s.key&Steam?Fired:Plank;
+            m.casing(p,r*2,.039f,paper,s.b);
+            if(lod>1)return;
+            for(float k:{-1.f,1.f}){
+                V front=p+w*((r.z+.008f)*k);
+                m.rect(front+u*(r.x*.223f*k),u*(k*.028f),v*(r.y-.023f),Suncloth);
+                m.rect(p+u*((r.x+.008f)*k)+w*(r.z*.349f),-w*(k*.027f),v*(r.y-.021f),Suncloth);
+                m.rect(front-u*(r.x*.35f*k)+v*.059f,u*(k*.149f),v*.091f,Newsprint);
+                if(!lod)for(int j=0;j<3;j++){
+                    m.rect(front-u*(r.x*.35f*k)+v*(.091f-.037f*j)+w*(k*.01f),u*(k*(j==1?.067f:.099f)),v*.009f,DarkPlate);
+                }
+                m.rect(top+v*(k<0?.011f:.018f)+u*(r.x*.223f*k),u*.028f,-w*(r.z-.02f),Suncloth);
+            }
+            m.rect(top+v*.025f+w*(r.z*.349f),u*(r.x-.02f),-w*.027f,Suncloth);
         }else if(s.kind==Kind::Load||s.kind==Kind::Counter){
             bool load=s.kind==Kind::Load;
             m.casing(p,r*2,.08f,load?(s.key?Oxide:Steel):DarkPlate,s.b);
@@ -1074,6 +1097,12 @@ struct Architecture {
         for(const Site& s:ch.sites){
             if(s.type==Monument::Turbine)Landmark(m,s,lod).bake();
             else if(s.type<=Monument::HerbBox)Botany(m,s,lod).grow();
+            else if(s.type==Monument::WashSign)WashArt(m,s,lod).plate();
+            else if(s.type==Monument::LaundryWall)WashArt(m,s,lod).wall();
+            else if(s.type==Monument::Cleaners)WashArt(m,s,lod).runner();
+            else if(s.type==Monument::Dispatch)ParcelRoom(m,s,lod).mail();
+            else if(s.type==Monument::Postmark)ParcelRoom(m,s,lod).postmark();
+            else if(s.type==Monument::BeltPost)ParcelRoom(m,s,lod).drum();
             else if(s.type>=Monument::Kite)Dwelling(m,s,lod).decorate();
             else if(s.type>=Monument::Grocer)MarketArt(m,s,lod).decorate();
             else if(s.type>=Monument::Selvedge)Textile(m,s,lod).decorate();

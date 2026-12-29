@@ -2,6 +2,51 @@
 #pragma once
 namespace gs {
 
+// The west flight turns away from the roof before it dives between two
+// buildings. Roll the outside railing round that corner and ease both
+// changes of pitch at the landing so there is one uninterrupted crown.
+inline void westFlight(Borough& b,V top,V bend,V next,V bottom){
+    auto& rail=b.ch.handrails.emplace_back();
+    auto& line=rail.crown;
+    rail.foot={-11.271f,top.y,-9.205f};
+    rail.street=bottom;
+    line.push_back(rail.foot+Y*1.152f);
+    V a={-13.408f,top.y+.891f,-9.443f};
+    V d=top+Y*.962f+(bend-top)*(1.394f/(bend.z-top.z));
+    V c=d-norm(bend-top)*1.314f;
+    V p=a+norm(a-line.front())*1.421f;
+    for(int i=0;i<=7;i++){
+        float t=float(i)/7;
+        line.push_back(lerp(lerp(lerp(a,p,t),lerp(p,c,t),t),
+                            lerp(lerp(p,c,t),lerp(c,d,t),t),t));
+    }
+    V grade=(bend-top)/(bend.z-top.z);
+    constexpr float round=1.032f;
+    V rise=Y*.962f;
+    line.push_back(bend+rise-grade*round);
+    line.push_back(bend+rise-Y*(grade.y*round*.25f));
+    line.push_back((bend+next)*.5f+rise);
+    line.push_back(next+rise+Y*(grade.y*round*.25f));
+    line.push_back(next+rise+grade*round);
+    line.push_back(bottom+rise);
+    constexpr unsigned tag=StairRail::tag;
+    auto post=[&](V q){
+        float drop=std::clamp(q.z-top.z,0.f,bend.z-top.z)+std::max(0.f,q.z-next.z);
+        float base=top.y+grade.y*drop;
+        b.unit({q.x,base-.071f,q.z},{.119f,q.y-base-.004f,.114f},Kind::Rail,tag|Pylon);
+    };
+    post(line[0]);
+    for(size_t i=1;i<line.size();i++){
+        V u=line[i-1],v=line[i];
+        V n=Basis::along(v-u).y;
+        b.bar(u-n*.058f,v-n*.058f,.119f,.116f,Kind::Rail,tag);
+        b.bar(u-Y*.526f,v-Y*.526f,.062f,.067f,Kind::Rail,tag|Under);
+        int count=std::max(1,int(ceilf(len(v-u)/2.746f)));
+        for(int k=1;k<count;k++)post(lerp(u,v,float(k)/count));
+        if(i==1||i==4||i==8||i==10||i==12||i+1==line.size())post(v);
+    }
+}
+
 inline void Borough::access(){
     constexpr float walk=street+.13f;
     // Open stairs use actual risers for contact and a smooth envelope for
@@ -15,19 +60,29 @@ inline void Borough::access(){
         V drift=(top-bottom-Z*(2.24f*sign))*.5f;
         V post=bottom+drift;
         V resume=post+Z*(2.24f*sign);
+        bool open=home&&sign<0;
+        if(open){
+            // A runner turning back to the store needs a full tread
+            // between the inside stringer and the curved top rail.
+            top.z+=1.096f;
+            float left=x-wd*.5f,right=-13.2f;
+            clad({(left+right)*.5f,upper-.337f,(top.z-9.5f)*.5f},{right-left,.337f,top.z+9.5f},Finish::Wood);
+        }
         steps(bottom,post,wd);
         steps(resume,top,wd);
         plank(post,resume,wd,.36f,Kind::Grate,Side);
         float left=std::min(reach,edge),right=std::max(reach,edge);
-        bool open=home&&sign<0;
         if(!open)volume(left,right,z,z+2.92f*sign,upper-.38f,upper,Kind::Grate,Side);
         float railSide=gs::sign(edge-x);
         V hand=X*((wd*.5f-.099f)*railSide);
         if(!broad()){
-            railing(bottom+hand,post+hand,.88f);
-            railing(post+hand,resume+hand,.88f);
-            railing(resume+hand,top+hand,.88f);
-            if(!open)railing(top+hand,top+hand+Z*(2.92f*sign),.88f);
+            if(open)westFlight(*this,top+hand,resume+hand,post+hand,bottom+hand);
+            else{
+                railing(bottom+hand,post+hand,.88f);
+                if(!home)railing(post+hand,resume+hand,.88f);
+                railing(resume+hand,top+hand,.88f);
+                railing(top+hand,top+hand+Z*(2.92f*sign),.88f);
+            }
             V inner=post+Z*(1.12f*sign);
             for(V q:{inner,finish}){
                 column(q.x,q.z,walk,q.y-.29f,.21f,.27f,Spine);
@@ -37,8 +92,19 @@ inline void Borough::access(){
         }
     };
     if(home){
+        // Retain a through walk to the upper baths behind the rolled end.
+        clad({-11.0875f,-.342f,-12.586f},{4.225f,.342f,1.828f},Finish::Wood);
+        clad({-15.3375f,-.337f,-13.138f},{4.28f,.337f,.732f},Finish::Wood);
+        if(!broad()){
+            railing({-17.449f,0,-13.393f},{-9.109f,0,-13.393f},.917f);
+            railing({-9.109f,0,-13.393f},{-9.109f,0,-11.517f},.917f);
+            bar({-8.98f,-.444f,-13.127f},{-17.48f,-.444f,-13.127f},.309f,.33f,Kind::Girder);
+            for(float x:{-9.454f,-12.808f})
+                bar({x,-1.947f,-11.318f},{x,-.424f,-13.122f},.199f,.188f);
+        }
         flight(-14.69f,-9.46f,0,-13.15f,-15.84f,2.28f,-1);
         flight(14.61f,15.25f,3.42f,15.86f,13.59f,1.98f,1);
+        if(broad())return;
         // The air exchange has a real blower on the alley floor and an
         // open throat all the way up to a high landing on the baths.
         blower({12.92f,walk+.29f,-23.62f},1.998f,19.29f);

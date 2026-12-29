@@ -5,7 +5,7 @@ namespace gs {
 // A repeatable inspection take. It chooses a sightline once, then has
 // exactly the same controls and generated line as the player.
 struct SurveyRun {
-    int cursor=0,used=-1;
+    int cursor=0,used=-1,landing=-1;
     u64 generation=0;
     bool done=false;
     Input input(const Game& g,const routes::Path& p,float lead=2.f){
@@ -14,7 +14,7 @@ struct SurveyRun {
         // Replanning starts the new line at the current feet. The old
         // landing index can be beyond the end of its replacement.
         if(generation!=p.generation||cursor>=int(walk.size())){
-            cursor=0;used=-1;done=false;generation=p.generation;
+            cursor=0;used=landing=-1;done=false;generation=p.generation;
         }
         if(walk.size()<2||done)return {};
         const auto& r=g.r;
@@ -22,6 +22,23 @@ struct SurveyRun {
         auto pos=f.point(r.p);
         auto up=f.b*r.up;
         int m=int(walk.size())-1;
+        if(landing>=0&&landing<=m){
+            // The exit of a short balcony may be back over the shoulder.
+            // Finish the flight to its floor before looking to the exit.
+            V offset=walk[landing].p-pos;
+            if(!r.grounded){
+                V speed=f.b*r.v;
+                float rise=dot(speed,up);
+                float t=(rise+sqrtf(std::max(0.f,rise*rise-49.6f*dot(offset,up))))/24.8f;
+                V need=reject(offset,up)/std::max(t,.115f);
+                V drive=need-reject(speed,up)*.692f;
+                if(t<.146f)drive=reject(offset,up);
+                V aim=norm(reject(offset,up),f.b*r.forward)-up*.586f;
+                return steer(r,f.b.local(drive),f.b.local(aim),sat(len(need)/11.7f));
+            }
+            if(len2(offset)<sq(2.18f))cursor=landing;
+            landing=-1;
+        }
         float best=1.e8f;
         if(auto ride=p.next(cursor)){
             if(auto line=routes::crossing(g,p,cursor);line&&(!line.tram||line.aboard||cursor>=ride.step-5)){
@@ -125,6 +142,38 @@ struct SurveyRun {
         }
         V go=at(stride)-pos,look=at(5.14f)-pos;
         look-=up*.694f;
+        // Match the run-up to a lower landing. A full sprint over a
+        // narrow alley clears the entire balcony on the opposite side.
+        if(r.grounded&&!r.seat.active){
+            for(int k=cursor+1;k<=std::min(cursor+6,m);k++){
+                auto& step=walk[k];
+                if(step.move==Move::Walk)continue;
+                V launch=walk[k-1].p;
+                float below=dot(launch-step.p,up);
+                bool shortRun=k<=2&&step.move==Move::Jump&&fabsf(below)<.35f&&
+                    len2(launch-step.p)>sq(3.35f);
+                if((!shortRun&&(step.move!=Move::Drop||below<1.43f))||k==used)break;
+                V to=reject(launch-pos,up),span=reject(step.p-launch,up);
+                float distance=len(to),time=(9.15f+sqrtf(sq(9.15f)+49.6f*below))/24.8f;
+                if(distance>4.871f)break;
+                float pace=std::clamp(len(span+to)/time,4.2f,11.87f);
+                V dir=norm(shortRun?span+to:span);
+                // A crosswise run-up has only a little floor left in
+                // the direction of takeoff. Turning early can miss a
+                // corner, even though the lip is within one stride.
+                bool corner=!shortRun&&k>1&&
+                    dot(norm(reject(launch-walk[std::max(0,k-3)].p,up),dir),dir)<.79f;
+                float turn=corner?ease(1.07f,.29f,distance):ease(1.68f,.42f,distance);
+                V approach=shortRun?dir:lerp(norm(to,dir),dir,turn);
+                auto request=steer(r,f.b.local(approach),f.b.local(dir-up*(shortRun?.163f:.473f)),pace/11.9f);
+                bool atLip=distance<.673f||(corner&&dot(to,dir)<.47f&&distance<1.023f);
+                if((shortRun||atLip)&&dot(f.b*r.v,dir)>std::min(shortRun?4.1f:3.4f,.67f*pace)){
+                    request.jump=true;
+                    used=landing=k;
+                }
+                return request;
+            }
+        }
         // Sight the coping rather than looking straight through the
         // next turn while the hands are still on it.
         for(int k=cursor;k<=std::min(cursor+5,m);k++){

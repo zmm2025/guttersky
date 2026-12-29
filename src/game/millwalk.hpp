@@ -248,7 +248,7 @@ struct MillWalk:Stonework {
         guard({east-.146f,loft,a+.346f},{east-.146f,loft,d-.35f});
         V counter{outer,loft,table};
         b.unit(counter,{2.39f,.993f,1.074f},Kind::Vault,Station);
-        b.ch.shortcuts.push_back({{counter,{}},2.39f,1.074f,.993f,false});
+        b.ch.shortcuts.push_back({{counter,{}},2.39f,1.074f,.993f,Shortcut::Counter});
         constexpr int count=6;
         for(int j=0;j<=count;j++){
             float z=lerp(a,d,float(j)/count);

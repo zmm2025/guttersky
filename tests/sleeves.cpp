@@ -1,5 +1,8 @@
 #include "view/body.hpp"
+#include "view/camera.hpp"
 #include "game/practice.hpp"
+#include "game/survey_run.hpp"
+#include "game/route.hpp"
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -213,7 +216,96 @@ int diagonal(Courier& courier,Clothing& suit){
     return tested<240||cuts;
 }
 
+int curvedRail(Courier& courier){
+    using namespace gs::routes;
+    V start={0,0,3.5f},end={10.612f,NightWash::street,17.47f};
+    Atlas city(Request{{},homeSeed,start});
+    auto line=Plot(city).find(start,{end,Y,{},true,end});
+    if(!line.arrived||line.steps.size()<2)return 1;
+    Game g;
+    g.restart(homeSeed,{{},start+Y*.02f,norm(line.steps[1].p-start)});
+    SurveyRun run;
+    PoseTrack track;
+    Batch mesh;
+    int poses=0;
+    float clearance=1,clip=0,flex=1;
+    for(int i=0;i<1140&&!run.done;++i){
+        g.step(run.input(g,line));
+        g.events.sounds.clear();
+        const auto& r=g.r;
+        track.advance(r,g.city.near,g.clock);
+        const auto& pose=track.now;
+        if(r.seated>.1f){
+            // Check the whole forearm and fingers against the rising
+            // thigh, including the slope changes at both landings.
+            auto& a=pose.arms[1];
+            auto& leg=pose.legs[1];
+            flex=std::min(flex,dot(norm(a.end-a.joint),a.along));
+            for(int j=0;j<=14;j++){
+                V p=j<9?lerp(a.joint,a.end,j/9.f):a.end+a.along*((j-9)*.031f);
+                V d=leg.joint-leg.root;
+                V near=leg.root+d*std::clamp(dot(p-leg.root,d)/len2(d),0.f,1.f);
+                clearance=std::min(clearance,len(p-near));
+            }
+        }
+        if(!r.seat.active)continue;
+        ++poses;
+        mesh.clear();
+        courier.draw(mesh,pose,r,g.clock,false,false);
+        // A boot can clear the rail it follows and hit the end post
+        // of the next walkway. Test the clothed surface against both.
+        for(auto& box:g.city.near){
+            if(!box.near(r.p,1.8f)||box.form!=Solid::Form::Box||box.stairs())continue;
+            for(auto& v:mesh.data){
+                V d=box.r-abs3(box.b.local(v.pos-box.c));
+                clip=std::max(clip,std::min({d.x,d.y,d.z}));
+            }
+        }
+    }
+    printf("Descending rail %d poses, thigh %.4f, wrist %.2f deg, clip %.4f\n",
+           poses,clearance,acosf(std::clamp(flex,-1.f,1.f))*180/pi,clip);
+    return !run.done||poses<352||clearance<.147f||flex<cosf(29*pi/180)||clip>.004f;
+}
+
 enum Take { Slide, Wall, Post, Bar, WallStep, RailVault };
+int underBeam(Courier& courier){
+    int clips=0,crossed=0;
+    Batch mesh;
+    // A late entry can clear the chest while the swinging glove hits
+    // the leading edge. In a long tunnel the runner may already be
+    // walking out of the slide while the hood is still under the roof.
+    for(bool tunnel:{false,true})for(float lip:{1.09f,1.238f})for(int phase=0;phase<4;phase++){
+        float width=tunnel?5.8f:1.242f,lead=tunnel?3.89f:2.63f;
+        Solid level[]={Solid(-Y,{18,2,90}),Solid({0,lip+.31f,-width*.5f},{2.7f,.62f,width})};
+        Scene scene(level,2);
+        Runner r;Events events;PoseTrack track;
+        r.p={0,.003f,lead+3.5f+.552f*phase};r.v=-Z*(tunnel?7.3f:11.9f);
+        int age=-1;
+        bool entered=false;
+        for(int j=0;j<360;j++){
+            if(r.p.z<=lead)age++;
+            Runner before=r;
+            r.tick(scene,{},Input{.advance=1,.duck=age>=0&&age<3,.walk=tunnel},events);
+            events.sounds.clear();
+            track.advance(r,scene,j*tick);
+            entered|=r.slide;
+            if(r.p.z>1.36f)continue;
+            if(r.p.z< -width-1.07f){crossed+=entered;break;}
+            if(r.skid>.857f&&r.p.z<-.61f&&r.p.z>1.f-width)continue;
+            for(float alpha:{.5f,1.f}){
+                mesh.clear();
+                courier.draw(mesh,track.sample(alpha),tween(before,r,alpha),(j-1+alpha)*tick,false,false);
+                for(auto& v:mesh.data)
+                    if(v.pos.z<0&&v.pos.z>-width&&v.pos.y>lip+.0003f&&fabsf(v.pos.x)<1.35f){
+                        clips++;
+                        break;
+                    }
+            }
+        }
+    }
+    printf("Low beams, %d crossings, %d intersecting poses\n",crossed,clips);
+    return clips||crossed!=16;
+}
 int watch(Courier& courier,Sleeve (&sleeves)[2],Clothing& suit,Take take){
     Game g;Footwork steps;CornerRun turn;RoofRun roof;
     auto start=take==Slide?steps.start():take==Wall?WallPass::start():take==Post?turn.start():Anchor{};
@@ -272,7 +364,7 @@ int main(){
     for(int i=0;i<2;i++)sleeves[i].mark(mesh,base.arms[i]);
     Clothing suit;
     if(!suit.mark(mesh,base.pelvis))return 1;
-    int bad=diagonal(courier,suit)+fingerContact(courier,suit);
+    int bad=underBeam(courier)+diagonal(courier,suit)+fingerContact(courier,suit)+curvedRail(courier);
     for(Take take:{Slide,Wall,Post,Bar,WallStep,RailVault})bad+=watch(courier,sleeves,suit,take);
     for(const auto& sleeve:sleeves)for(auto s:{&sleeve.upper,&sleeve.hem})
         printf("Sleeve %zu points, width %.4f to %.4f ratio %.3f wall %.4f\n",

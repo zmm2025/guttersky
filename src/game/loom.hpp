@@ -112,35 +112,144 @@ struct Loom:Stonework {
         // The lower flight has a clear run-up from the roof. The open gap
         // alongside it remains short enough to jump.
         flight({.65f,0,-64.28f},{.65f,market,-60.4f},4.41f,-X);
-        auto cross=[&](V a,V q,float w,bool upper){
-            b.sweep(a,a+Z*7.4f,q-Z*6.47f,q,w,.617f,Laundry,0,distant()?4:12);
-            for(float side:{-1.f,1.f}){
-                V off=X*(side*(w*.5f-.246f));
-                V start=a+off,end=q+off;
-                V p=start-Y*1.1f,u=end-Y*1.1f;
-                strut(p,u,.397f,1.01f,F::Glazed);
-                V prev=p;
-                for(int i=1;i<=6;i++){
-                    float f=i/6.f;
-                    V now=lerp(p,u,f)-Y*(4.83f*sinf(pi*f));
-                    strut(prev,now,.356f,.563f,F::Wood);
-                    if(i<6)b.tube(now,lerp(p,u,f),.113f,Kind::Pipe,Branch);
-                    prev=now;
-                }
-                if(!close())continue;
-                b.railing(start+Z*.342f,end-Z*.294f,.89f);
-                for(float k:{.09f,.91f}){
-                    V v=lerp(start,end,k);
-                    b.clad(v,{.318f,2.739f,.35f},F::Onyx);
-                    lamp(v+Y*3.23f,{.261f,.982f,.298f});
-                }
-                if(!upper){
-                    b.trough(lerp(start,end,.5f)-X*(side*.37f),5.96f,.745f,.601f,Basis::along(X*side),2.85f,.82f);
-                }
+        receiving();
+        V a={20.9f,loft,-53.69f},q={20.9f,loft,north};
+        constexpr float w=5.19f;
+        b.sweep(a,a+Z*7.4f,q-Z*6.47f,q,w,.617f,Laundry,0,distant()?4:12);
+        for(float side:{-1.f,1.f}){
+            V off=X*(side*(w*.5f-.246f));
+            V start=a+off,end=q+off;
+            V p=start-Y*1.1f,u=end-Y*1.1f;
+            strut(p,u,.397f,1.01f,F::Glazed);
+            V prev=p;
+            for(int i=1;i<=6;i++){
+                float f=i/6.f;
+                V now=lerp(p,u,f)-Y*(4.83f*sinf(pi*f));
+                strut(prev,now,.356f,.563f,F::Wood);
+                if(i<6)b.tube(now,lerp(p,u,f),.113f,Kind::Pipe,Branch);
+                prev=now;
             }
-        };
-        cross({.65f,market,-49.4f},{.65f,market,north},6.267f,false);
-        cross({20.9f,loft,-53.69f},{20.9f,loft,north},5.19f,true);
+            if(!close())continue;
+            b.railing(start+Z*.342f,end-Z*.294f,.89f);
+            for(float k:{.09f,.91f}){
+                V v=lerp(start,end,k);
+                b.clad(v,{.318f,2.739f,.35f},F::Onyx);
+                lamp(v+Y*3.23f,{.261f,.982f,.298f});
+            }
+        }
+    }
+    // Bolts come up through the buying floor from the street. The
+    // carrying lane goes round the drum, the short line clears the well.
+    static constexpr float spindleX=-2.193f,slot=-38.293f;
+    static constexpr float mouth=-39.122f,lip=2.613f;
+    static constexpr float sump=street-4.182f;
+    static constexpr V pitFoot{4.73f,sump,-32.714f},pitHead{4.73f,street,-38.872f};
+    void pumpRoom(float edge){
+        constexpr float width=2.326f,l=pitHead.x-.5f*width,r=l+width;
+        constexpr float a=pitHead.z,bottom=pitFoot.z;
+        // Below the pallet there's room to stand even at its lowest stop.
+        // A return stair to the tramway opens on the other side of the bay.
+        slab(edge,l,-40,north,street,.813f,F::Terrazzo);
+        slab(r,8.96f,-40,north,street,.813f,F::Terrazzo);
+        slab(l,r,-40,a,street,.821f,F::Straw);
+        slab(l,r,bottom,north,street,.813f,F::Terrazzo);
+        room(l-.312f,l,a,bottom-.163f,sump,street-.813f,F::Glazed);
+        room(r,r+.293f,a,bottom-.163f,sump,street-.813f,F::Glazed);
+        flight(pitFoot,pitHead,width,X);
+        room(-12.13f,-9.874f,-40,north,sump,street-.813f,F::Basalt);
+        if(distant())return;
+        for(float x:{l-.142f,r+.157f})
+            b.railing({x,street,a+.115f},{x,street,bottom+.129f},.923f);
+        b.railing({l+.041f,street,bottom+.129f},{r-.046f,street,bottom+.129f},.928f);
+        b.railing({-9.781f,sump,-39.883f},{8.83f,sump,-39.883f},.956f);
+        b.railing({8.83f,sump,-39.608f},{8.83f,sump,north-.108f},.956f);
+        for(float z:{-38.172f,-35.714f,-33.271f}){
+            V foot={-8.875f,sump,z};
+            b.tube(foot,foot+Y*2.361f,.526f,Kind::Pipe,Steam);
+            b.tube(foot+Y*2.087f,foot+Y*3.421f,.274f,Kind::Pipe,Intake);
+            b.tube(foot+Y*.418f,foot+Y*.694f,.589f,Kind::Pipe,Branch);
+            lamp({-6.412f,street-.89f,z},{1.219f,.182f,.266f},true);
+        }
+        lamp({1.327f,street-.909f,-32.144f},{4.039f,.214f,.372f});
+        lamp({1.267f,street-.909f,-38.893f},{2.804f,.214f,.372f});
+        lamp({4.74f,street-.925f,-32.401f},{1.613f,.245f,.327f});
+    }
+    void receiving(){
+        constexpr float a=-49.4f,l=-3.776f,r=6.884f,inside=3.019f;
+        constexpr float off=mouth-lip,on=mouth+lip,rail=inside+.21f;
+        constexpr float ax=spindleX,tower=market+5.55f;
+        // The opening stays open on the skyline silhouette as well.
+        slab(l,r,a,off-.342f,market,.683f,F::Plank);
+        slab(l,inside,off-.342f,off,market,.682f,F::Straw);
+        slab(inside,r,off-.342f,on+.342f,market,.704f,F::Fired);
+        slab(l,inside,on,on+.342f,market,.682f,F::Straw);
+        slab(l,r,on+.342f,north,market,.683f,F::Plank);
+        b.ch.shortcuts.push_back({{{.568f,market,mouth},{}},4.174f,2*lip,0,Shortcut::Gap});
+
+        // A receiving dock fills the recess under the market, flush with
+        // the public street. Leave the full travel of the pallet clear.
+        constexpr float pit=sump,cap=market+.027f;
+        constexpr float front=slot-1.493f,back=slot+1.493f;
+        constexpr float west=ax-.899f,east=ax+.899f;
+        slab(-12.13f,8.96f,-40,north,pit,.92f,F::Basalt);
+        slab(-12.13f,west,-40,north,street,.813f,F::Fired);
+        pumpRoom(east);
+        slab(west,east,-40,front,street,.73f,F::Straw);
+        slab(west,east,back,north,street,.73f,F::Straw);
+        if(!distant()){
+            u32 tag=(u32(hash64(b.ch.key+13577))&0xffffff00u)|52u;
+            b.ch.bales.push_back({{ax,street+.031f,slot},cap-street-.031f,
+                                  2.794+(b.ch.key%105)*.047,tag,true});
+        }
+        for(float side:{-1.f,1.f}){
+            float x=side<0?l+.245f:r-.263f;
+            float z=side<0?off-.518f:on+.518f;
+            room(x-.236f,x+.236f,-39.856f,-39.396f,pit,market-.683f,F::Glazed);
+            room(x-.274f,x+.274f,-35.208f,-34.596f,pit,market-.683f,F::Zinc);
+            strut({x,market-1.302f,a},{x,market-1.302f,north},.453f,1.238f,F::Indigo);
+            strut({x,street+6.357f,-39.631f},{x,market-1.238f,a+1.253f},.429f,.527f,F::Zinc);
+            strut({x,pit-.18f,-39.786f},{x,pit-8.894f,north},.624f,.894f,F::CastIron);
+            room(l+.074f,l+.38f,z-.22f,z+.22f,market,tower+.656f,F::Indigo);
+            room(inside+.092f,inside+.431f,z-.18f,z+.18f,market,tower+.471f,F::Copper);
+            slab(l-.166f,inside+.586f,z-.221f,z+.221f,tower+.633f,.533f,F::Zinc);
+            if(distant())continue;
+            // Load strips and axle brackets share the post spacing.
+            float end=slot+side*.836f;
+            for(float s:{-1.f,1.f}){
+                float u=ax+s*.806f;
+                room(u-.082f,u+.082f,end-.128f,end+.128f,tower-.264f,tower+.967f,F::Copper);
+            }
+            b.tube({ax-.93f,tower+.004f,end},{ax+.93f,tower+.004f,end},.094f,Kind::Pipe,Bay);
+            b.railing({x,market,a+.29f},{x,market,north-.17f},1.034f);
+            b.railing({side<0?-11.96f:8.79f,street,-39.886f},
+                      {side<0?-11.96f:8.79f,street,north-.106f},.963f);
+            if(!close())continue;
+            V beam={l+.245f,tower+.15f,z};
+            strut(beam-Y*1.782f,beam+X*1.96f,.196f,.204f,F::Copper);
+            strut(beam+X*6.782f-Y*1.541f,beam+X*5.73f,.178f,.205f,F::Copper);
+            V endCap={.62f,market-.414f,z+side*.481f};
+            b.bar(endCap-X*3.872f,endCap+X*3.872f,.442f,.466f,Kind::Girder,Steam);
+            lamp({.194f,tower+.01f,z},{3.943f,.189f,.338f});
+        }
+        slab(l-.394f,-.842f,off-1.226f,on+1.381f,tower+1.036f,.381f,F::Glazed);
+        if(distant())return;
+        b.railing({rail,market,off-.23f},{rail,market,on+.23f},.927f);
+        b.trough({5.973f,market,mouth+.27f},5.837f,.858f,.689f,Basis::along(X),3.35f,.82f);
+        // The fabric shade and rack face the deliveries on the lower road.
+        room(-10.92f,-4.998f,-33.24f,-31.08f,street,street+7.756f,F::Glazed);
+        slab(-11.138f,-4.851f,-36.29f,-31.01f,street+7.94f,.318f,F::Copper);
+        if(!close())return;
+        b.prop(Monument::Creel,{-7.96f,street+.284f,-33.245f},Basis::along(-Z),5.894f,{5.61f,0,0});
+        b.prop(Monument::Skein,{-8.053f,street+7.42f,-35.649f},Basis::along(-Z),2.337f,{5.562f,0,0});
+        b.prop(Monument::Skein,{l-.271f,tower-.146f,mouth},Basis::along(-X),4.534f,{5.198f,0,0});
+        for(float z:{off-.864f,on+.817f}){
+            float side=z<mouth?-1.f:1.f;
+            V at={ax,tower-.979f,z};
+            b.box(at,{2.73f,.765f,.132f},Kind::Cladding,unsigned(F::Onyx));
+            b.trim(Monument::ServicePlate,at+Z*(side*.067f),Basis::along(Z*side),.765f,
+                   {2.73f,float(MillLabel::Dock),0});
+            for(float x:{ax-1.19f,ax+1.19f})b.tube({x,at.y+.373f,z},{x,tower+.231f,z},.049f);
+        }
     }
     // Both roofs spring from the same columns. Above the reeling hall a
     // glazed monitor faces west. The wet end has the steeper tiled pitch.

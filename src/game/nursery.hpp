@@ -52,7 +52,7 @@ inline void Borough::nursery(){
     };
     planter({-4.82f,0,-3.45f},3.14f,1.27f,.684f,east,0,.52f);
     if(!broad()){
-        trough({-7.54f,0,-10.78f},4.08f,.73f,.73f,Basis::along(-Z),2.3f,.56f);
+        trough({-7.017f,0,-10.78f},3.034f,.73f,.73f,Basis::along(-Z),1.86f,.52f);
         trough({5.96f,0,-6.03f},2.29f,.91f,.716f,west,0,.64f);
     }
     planter({7.31f,5.72f,9.08f},2.63f,1.32f,.68f,west,0,.73f);

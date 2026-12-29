@@ -12,6 +12,8 @@ struct PostHouse:Stonework {
     static constexpr float rise=(high-ground)/6.f;
     static constexpr float north=z-span,south=z+span;
     static constexpr float pavement=Borough::street+.13f;
+    static constexpr float pitch=6.19f,sacks=pavement+pitch,letters=sacks+pitch;
+    static constexpr float first=10.532f,last=20.708f;
     void pad(float l,float r,float n,float s,float level,float depth,Finish ink){
         b.clad({.5f*(l+r),level-depth,.5f*(n+s)},{r-l,depth,s-n},ink);
     }
@@ -33,20 +35,100 @@ struct PostHouse:Stonework {
                 b.clad({cx,pavement,q},{.96f,1.42f,.894f},Finish::Warm);
             }
             float edge=z+side*9.788f;
-            for(float upper:{pavement,pavement+6.19f,pavement+12.38f}){
+            for(int k=0;k<3;++k){
+                float upper=pavement+k*pitch;
                 b.clad({x,upper,edge},{9.53f,5.81f,3.83f},Finish::Indigo);
-                b.clad({x,upper+5.81f,edge-side*1.39f},{10.4f,.374f,6.62f},Finish::Wood);
+                b.clad({x,upper+5.81f,edge-side*1.39f},{10.4f,.38f,6.62f},Finish::Wood);
                 if(b.broad())continue;
                 b.prop(Monument::Shutter,{x,upper,edge+side*1.921f},Basis::along(Z*side),5.77f,{9.32f,0,0});
-                for(float k:{1.f,-1.f})b.unit({x+k*3.84f,upper,edge-side*3.7f},
-                    {1.47f,1.01f,1.52f},Kind::Load,side<0?Plain:Steam);
+                b.trim(Monument::Dispatch,{x,upper,edge-side*1.923f},Basis::along(-Z*side),5.81f,{9.53f,float(k),side});
+                for(float j:{1.f,-1.f}){
+                    b.trim(Monument::Postmark,{x+j*4.773f,upper,edge},Basis::along(X*j),5.81f,{3.83f,float(k),side});
+                    // Reserve the end bays for the stair turns and the
+                    // two loading lanes alongside the hanging baskets.
+                    if(!k&&j<0&&side>0)continue;
+                    if(k==1&&side*j<0)continue;
+                    float offset=k?1.317f:3.84f;
+                    float height=k==0?1.01f:k==1?.916f:j*side>0?.71f:1.19f;
+                    b.unit({x+j*offset,upper,edge-side*(k?3.12f:3.7f)},
+                        {k&&j<0?.975f:1.47f,height,k?.877f:1.52f},Kind::Load,
+                        Band|(j*side>0?Steam:Plain)|(k==1?Bay:Plain));
+                }
             }
         }
         if(b.broad())return;
         b.railing({16.09f,ground,8.84f},{16.09f,ground,12.74f},.817f);
-        b.railing({28.86f,ground,13.44f},{28.86f,ground,22.64f},.817f);
+        b.railing({28.86f,ground,13.44f},{28.86f,ground,20.61f},.817f);
         // The swing from dispatch lands at the mouth of the counter hall.
         b.trough({27.32f,ground,4.31f},3.33f,1.061f,.713f,Basis::along(-Z),2.761f,.73f);
+    }
+
+    void receiving(){
+        b.ch.halls.push_back({{x,pavement+9.f,z},{8.32f,10.43f,9.817f},{.74f,.752f,.953f},.746f});
+        // From the street, cross the front of the sorting hall. Two
+        // further stages climb the tram side, leaving the public road
+        // below intact. Each has a walk back around the running belt.
+        constexpr float west=18.61f,east=30.191f;
+        b.steps({west,pavement,last},{west,sacks,first},2.358f,31);
+        for(float y:{sacks,letters}){
+            pad(27.68f,31.263f,7.854f,first,y,.38f,F::Plank);
+            pad(27.68f,31.263f,last,23.41f,y,.38f,F::Plank);
+            b.steps({east,y,first},{east,y==sacks?letters:ground,last},2.108f,y==sacks?31:34);
+            // The bins swing round the drums at both ends. The
+            // catwalks and their footings stop outside that envelope.
+            pad(25.269f,27.684f,first,last,y,.361f,F::CastIron);
+        }
+        pad(29.1f,31.263f,last,23.41f,ground,.52f,F::Plank);
+        // Step across the well at the upper end of the drying floor.
+        // The first and last steps sit between the existing columns.
+        constexpr float lower=(pavement+ground)*.5f;
+        constexpr float join=17.608f;
+        b.steps({13.362f,lower,join},{17.28f,letters,join},1.466f,14);
+        // Receive a long diagonal from the end of the laundry walk.
+        // Keep both heels on the floor even when coming in obliquely.
+        pad(16.013f,17.28f,7.854f,first,sacks,.38f,F::Plank);
+        // The removable section over the climbing flight is kept open
+        // for long sacks. Both lips leave two strides for the jump.
+        pad(17.28f,19.96f,first,12.427f,letters,.372f,F::CastIron);
+        pad(17.28f,19.96f,15.497f,last,letters,.372f,F::CastIron);
+        if(b.broad())return;
+        for(float y:{sacks,letters}){
+            float high=y==sacks?letters:ground;
+            for(float k:{-1.f,1.f}){
+                float along=east+k*.953f;
+                b.railing({along,y,first+.059f},{along,high,last-.059f},.911f);
+                float a=west+k*1.094f;
+                if(y==sacks)b.railing({a,pavement,last-.046f},{a,sacks,first+.046f},.933f);
+            }
+            b.railing({31.194f,y,7.943f},{31.194f,y,first-.118f},.914f);
+            b.railing({31.194f,y,last+.118f},{31.194f,y,23.312f},.914f);
+            b.railing({31.072f,y,7.939f},{27.633f,y,7.939f},.914f);
+            b.railing({31.072f,y,23.326f},{27.633f,y,23.326f},.914f);
+            b.railing({27.574f,y,first+.089f},{27.574f,y,last-.089f},.885f);
+            // A transfer slot opens onto each line of moving trays.
+            b.railing({25.363f,y,z-1.31f},{25.363f,y,z+1.27f},.834f);
+            for(float q:{first+.27f,last-.27f}){
+                V post={27.237f,y-.49f,q};
+                b.bar(post-X*2.13f,post,.164f,.231f,Kind::Girder,Steam);
+            }
+            b.trim(Monument::BeltPost,{20.346f,y,z},Basis::along(-X),3.68f,{1.04f,y,0});
+        }
+        for(float k:{-1.f,1.f}){
+            float q=join+k*.694f;
+            b.railing({13.421f,lower,q},{17.216f,letters,q},.871f);
+        }
+        b.railing({17.351f,letters,18.436f},{17.351f,letters,20.596f},.858f);
+        b.railing({31.194f,ground,last+.084f},{31.194f,ground,23.32f},.912f);
+        b.railing({31.06f,ground,23.325f},{29.193f,ground,23.325f},.912f);
+        b.railing({17.384f,sacks,last+.111f},{17.384f,sacks,23.288f},.871f);
+        for(float q:{first-.434f,last+.491f}){
+            b.clad({31.299f,pavement,q},{.288f,ground-pavement,.249f},F::CastIron);
+            for(float h:{sacks,letters}){
+                V foot={31.299f,h-.49f,q};
+                b.bar(foot,foot-X*4.16f,.241f,.211f,Kind::Girder,Steam);
+                b.bar(foot-Y*1.561f,foot-X*2.019f,.226f,.158f,Kind::Girder,Bay);
+            }
+        }
     }
 
     void sorter(){
@@ -58,6 +140,9 @@ struct PostHouse:Stonework {
         for(float side:{1.f,-1.f}){
             V root=mail.axle+X*(side*mail.gauge);
             b.clad({x+side*1.98f,pavement,z},{.292f,h-pavement+5.351f,1.123f},Finish::Indigo);
+            if(!b.broad())for(float d:{-1.f,1.f})
+                b.trim(Monument::BeltPost,{x+side*1.98f+d*.154f,pavement,z},
+                       Basis::along(X*d),5.57f,{1.1f,side,d});
             for(float k:{-1.f,1.f}){
                 V a=root+Z*(mail.radius*k);
                 b.clad(a,{.231f,mail.rise,.173f},Finish::Onyx);
@@ -71,7 +156,7 @@ struct PostHouse:Stonework {
         b.clad({x,h+5.35f,z},{4.57f,.64f,1.54f},Finish::Wood);
         if(b.broad())return;
         for(int i=0;i<3;++i){
-            float y=pavement+5.65f*i;
+            float y=pavement+pitch*i;
             for(float k:{1.f,-1.f}){
                 float q=z+k*4.917f;
                 b.clad({x,y+3.981f,q},{10.63f,.567f,.782f},Finish::Glazed);
@@ -207,6 +292,6 @@ struct PostHouse:Stonework {
         b.railing({30.071f,high,17.14f},{30.071f,high,25.72f},.96f);
         b.unit({16.22f,high,25.67f},{.154f,3.15f,.154f},Kind::Lamp,Overlook);
     }
-    void make(){freight();sorter();stairs();dispatch();}
+    void make(){freight();sorter();stairs();dispatch();receiving();}
 };
 } // namespace gs

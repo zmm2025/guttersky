@@ -420,6 +420,21 @@ struct Plot {
                 if(local.arrived)std::reverse(local.steps.begin(),local.steps.end());
             }else local=first.find(start,pin,budget);
             visited+=first.visited;
+            // On stacked landings the top-down probes can miss a narrow
+            // return flight and exit the building. Trace the same stairs
+            // uphill before sending the runner out to the street.
+            if(local.arrived&&!inward&&!atlas.stopped()&&fromCell==far&&
+               dot(start-pin.p,pin.up)>9.f&&len2(start-pin.p)<sq(46.f)&&
+               local.length>std::max(61.f,3.92f*len(start-pin.p))){
+                Search uphill(atlas,true);
+                auto stairs=uphill.find(pin.p,{start,atlas.vertical(start),{},true,start},
+                                        std::min(budget,6400));
+                visited+=uphill.visited;
+                if(stairs.arrived&&stairs.length+2.f<local.length){
+                    std::reverse(stairs.steps.begin(),stairs.steps.end());
+                    local=std::move(stairs);
+                }
+            }
         }
         if(!local.arrived&&!atlas.stopped()){
             local=search.find(start,pin,budget);

@@ -262,7 +262,21 @@ struct SlideMotion : Anatomy {
             {.836f,{.249f,.071f,.208f}},
             {1.f,{.361f,-.164f,.167f}},
         };
-        V up=MotionKey::sample(fan,r.skid);
+        // Under a lintel the free hand stays on the outside of the
+        // leg. Lead with the elbow, then reach across the knee as the
+        // shoulder drops. In open air it can arc above the head.
+        constexpr MotionKey low[]={
+            {0.f,{-.084f,-.409f,.162f}},
+            {.146f,{-.171f,-.213f,.307f}},
+            {.273f,{-.092f,-.124f,.381f}},
+            {.467f,{.057f,-.054f,.403f}},
+            {.574f,{.161f,-.053f,.371f}},
+            {.697f,{.244f,-.031f,.311f}},
+            {.836f,{.305f,-.054f,.219f}},
+            {1.f,{.361f,-.164f,.167f}},
+        };
+        auto draw=[&](float t){return r.slideRoof?MotionKey::sample(low,t):MotionKey::sample(fan,t);};
+        V up=draw(r.skid);
         float trail=ease(.043f,.307f,r.slideImpact());
         float gather=r.slideGather();
         V drift={.335f-.067f*gather,-.175f+.163f*gather,.341f+.088f*gather};
@@ -284,7 +298,7 @@ struct SlideMotion : Anatomy {
         float falling=ease(.351f,.55f,r.slideDepth);
         float release=ease(.0f,.27f,r.slideDepth-r.skid)*falling;
         V lower=MotionKey::sample(sweep,r.skid);
-        V brush=MotionKey::sample(fan,r.slideDepth);
+        V brush=draw(r.slideDepth);
         float early=1-ease(.7f,.908f,r.slideDepth);
         up=lerp(up,brush,early*ease(0,.11f,r.slideDepth-r.skid));
         lower+=V{.093f,.182f,.018f}*(early*ease(.196f,.533f,r.skid));

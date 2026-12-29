@@ -237,6 +237,7 @@ struct Page {
     std::vector<Node> tree;
     PublicStair entrance;
     std::vector<Shortcut> shortcuts;
+    std::vector<StairRail> handrails;
     std::vector<Solid> pieces,motion;
     std::vector<Placed<LiftCar>> lifts;
     std::vector<Field> fields;
@@ -263,6 +264,12 @@ struct Page {
         entrance=std::move(page.entrance);
         shortcuts=std::move(page.shortcuts);
         for(auto& cut:shortcuts)cut.floor=f*cut.floor;
+        handrails=std::move(page.handrails);
+        for(auto& rail:handrails){
+            for(V& point:rail.crown)point=f.point(point);
+            rail.foot=f.point(rail.foot);
+            rail.street=f.point(rail.street);
+        }
         pieces.reserve(page.shapes.size()+page.fittings.size()+page.roads.size()*64);
         for(auto& s:page.shapes)pieces.push_back(s.placed(f));
         for(auto& s:page.fittings)pieces.push_back(s.placed(f));
@@ -285,6 +292,7 @@ struct Page {
             V base=cart.floor+Y*.883f;
             motion.emplace_back(f.point(base),Porter::size+Z*(2*Porter::outer),f.b,Kind::Rail);
         }
+        for(const auto& lift:page.bales)motion.push_back(lift.boundary().placed(f));
         for(auto &s:page.lifts)lifts.emplace_back(s,f);
         for(auto s:page.fields){s.at=f.point(s.at);s.axis=f.b*s.axis;fields.push_back(s);}
         divide(0,pieces.size());

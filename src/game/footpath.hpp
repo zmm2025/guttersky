@@ -172,6 +172,12 @@ struct Search {
         bool low=false;
         Move move=dy<-.82f?Move::Drop:Move::Jump;
         auto face=atlas.segment(a+up*.839f,dir,std::min(d,3.72f));
+        if(!face&&fabsf(dy)<.37f&&d<3.52f){
+            // The top tube of an open rail can sit entirely above the
+            // normal counter probe. Give it a hand plant of its own.
+            auto bar=atlas.segment(a+up*.914f,dir,d);
+            if(bar&&bar.hit->kind==Kind::Rail&&!(bar.hit->key&(Pylon|Under)))face=bar;
+        }
         if(face&&dot(face.normal,dir)<-.49f&&fabsf(dot(face.normal,up))<.34f){
             float z=face.t;
             contact=sat(z/d);
@@ -375,6 +381,13 @@ struct Search {
                 continue;
             }
             to.up=atlas.vertical(to.p);
+            // A diagonal probe on a small landing can run past the
+            // corner, but the first shorter fallback still lies on the
+            // same floor. Don't make a runner jump during the turn.
+            if(to.move==Move::Jump&&range<1.5f&&fabsf(dot(to.p-a,up))<.119f&&walk(a,to.p,up)){
+                enqueue(id,{to.p,to.up,Move::Walk,{},{},0,to.material},at.cost+diff+.32f);
+                break;
+            }
             float pause=to.move==Move::Vault?5.17f:to.move==Move::Mantle?9.433f:7.17f;
             if(to.move==Move::Drop&&fabsf(dot(to.p-a,up))>2.f)pause+=15.7f;
             if(at.step.material==Kind::Stair)pause+=19.f;

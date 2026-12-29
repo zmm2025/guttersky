@@ -20,6 +20,7 @@ inline bool Runner::rideRail(Scene scene,const Input& input,Events& ev,float dt)
             float line=std::max(0.f,dot(end-start,d)+beyond);
             if(2*s.r.z-line<.18f)continue;
             rail.line=line;rail.length=2*s.r.z;
+            rail.previous=rail.axis;
             rail.axis=d;rail.normal=s.b.y;rail.top=start;
             return true;
         }
@@ -59,6 +60,8 @@ inline bool Runner::rideRail(Scene scene,const Input& input,Events& ev,float dt)
             Seat trial{};
             trial.active=true;trial.mark=s.key;
             trial.from=p;trial.top=top;trial.axis=d;trial.normal=s.b.y;
+            trial.previous=trial.tangent=d;
+            trial.incline=grade;
             trial.pace=std::clamp(dot(v,along)*.934f,3.78f,18.3f);
             trial.length=length;
             if(grade<.093f){
@@ -71,6 +74,14 @@ inline bool Runner::rideRail(Scene scene,const Input& input,Events& ev,float dt)
             float travel=dot(top+d*trial.line-p,along);
             trial.duration=std::clamp(travel/trial.pace,hop?.264f:.066f,hop?.497f:.128f);
             trial.height=hop?std::clamp(.633f-reach*.286f,.773f,1.02f):.021f;
+            if(trial.stair()&&hop&&grade<.18f){
+                float approach=trial.pace;
+                trial.pace=std::min(approach,6.14f);
+                trial.duration=std::clamp(2*travel/(approach+trial.pace),.329f,.549f);
+                trial.brake=std::clamp(1.f-trial.pace*trial.duration/travel,0.f,.482f);
+                // A late mount has to tuck the feet sooner over the end post.
+                trial.height=.614f+.268f*ease(1.734f,.883f,-start);
+            }
             // Check the actual arc above the post before committing to it.
             bool blocked=false;
             int steps=std::max(5,int(ceilf(trial.duration/dt)));
@@ -118,7 +129,12 @@ inline bool Runner::rideRail(Scene scene,const Input& input,Events& ev,float dt)
                 }
             }
             launch(std::max(power,1.69f),ev,Cue::Jump);
-        }else{release();setVertical(-1.23f);jumpAge=0;}
+        }else{
+            release();
+            if(rail.stair())v=rotate(rail.heading(),up,rail.steer)*rail.pace;
+            else setVertical(-1.23f);
+            jumpAge=0;
+        }
         if(slideTime>.24f)reward(Link::Slide,.96f);
         slideTime=0;
     };
@@ -129,7 +145,8 @@ inline bool Runner::rideRail(Scene scene,const Input& input,Events& ev,float dt)
         return true;
     }
     if(!boarding){
-        float drive=-19.6f*dot(rail.axis,up)-1.56f-.015f*sq(rail.pace);
+        float drag=rail.stair()?.047f:.015f;
+        float drive=-19.6f*dot(rail.axis,up)-1.56f-drag*sq(rail.pace);
         rail.pace=std::clamp(rail.pace+drive*dt,3.16f,18.32f);
         float previous=rail.line;
         rail.line+=dt*rail.pace;
@@ -159,6 +176,43 @@ inline bool Runner::rideRail(Scene scene,const Input& input,Events& ev,float dt)
         last=!jointed||!follow(rail,rail.line-rail.length);
         if(last)rail.line=rail.length;
     }
+    if(rail.stair()){
+        V old=norm(reject(rail.tangent,up),forward);
+        float span=std::min(.529f,.5f*rail.length);
+        rail.tangent=norm(lerp(rail.previous,rail.axis,ease(-span,span,rail.line)));
+        float left=rail.length-rail.line;
+        // Load the outside foot for a turn at the bottom. The player
+        // can look freely without redirecting the exit unless pushing.
+        float load=0.f,turn=0.f;
+        if(left<3.19f){
+            Seat more=rail;
+            if(last||!follow(more,0)){
+                load=ease(3.19f,.23f,left);
+                V aim=forward*input.advance+right()*input.sideways;
+                if(len2(aim)>.128f&&dot(aim,rail.tangent)>-.33f)
+                    turn=std::clamp(atan2f(dot(cross(rail.tangent,aim),up),dot(rail.tangent,aim)),-.623f,.623f);
+            }
+        }
+        rail.release=load;
+        rail.steer=damp(rail.steer,turn*load,21.f,dt);
+        if(left<span&&!last){
+            Seat next=rail;
+            if(follow(next,0))rail.tangent=norm(lerp(rail.axis,next.axis,ease(span,-span,left)));
+        }
+        // Carry the player's own look angle round the corner.
+        V dir=norm(reject(rail.tangent,up),forward);
+        forward=rotate(forward,up,atan2f(dot(cross(old,dir),up),dot(old,dir)));
+    }
+    // Let the ribs and free limbs absorb changes in pitch. The stride
+    // and the point carrying the weight still follow the actual bars.
+    float grade=-dot(rail.heading(),up);
+    rail.incline=damp(rail.incline,grade,8.51f,dt);
+    rail.load=damp(rail.load,std::clamp((rail.incline-grade)*3.8f,-1.f,1.f),17.f,dt);
+    // A short landing gives two impulses in quick succession. The
+    // forearm lifts to steady the body, then trails the second pitch
+    // instead of driving straight down into the raised thigh.
+    float reach=std::max(rail.load,-.49f*rail.load);
+    rail.balance=damp(rail.balance,reach,reach>rail.balance?12.4f:4.64f,dt);
     V next=rail.arc(t,up);
     h=lerp(rail.tall,crouched,ease(0,.69f,t));
     if(!clear(next,up,h,radius,scene)){
