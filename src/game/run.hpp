@@ -7,7 +7,7 @@ struct Options {
     float fov=71.f,sensitivity=.105f,motion=.84f;
     float volume=.77f,music=.65f,effects=.81f,ink=1.f;
     int quality=2,limit=144;
-    bool hud=true,debug=false,invert=false,autoRun=true,fullRoll=false;
+    bool hud=true,debug=false,invert=false,autoRun=true,fullRoll=true;
 };
 struct Anchor {
     Cell cell{};

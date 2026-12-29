@@ -1,4 +1,5 @@
 #pragma once
+#include "game/run.hpp"
 #include "game/airborne.hpp"
 #include "game/sliding.hpp"
 #include "game/rolling.hpp"
@@ -96,7 +97,7 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
     r.gravity.mix=lerp(prev.gravity.mix,next.gravity.mix,f);
     return r;
 }
-inline Lens eyes(const Runner& r,float fov,float motion,bool fullRoll=false){
+inline Lens eyes(const Runner& r,float fov,float motion,bool fullRoll=Options{}.fullRoll){
     float sway=cosf(r.stride-.837f)*(.014f*r.runTime+.005f*r.stepping);
     float brace=r.reach.high?r.reachArm*r.reach.lead*ease(.217f,.513f,r.reach.phase())*ease(.912f,.577f,r.reach.phase()):0;
     float support=r.reach.high?0.f:r.vaultPose*.184f;
