@@ -18,7 +18,8 @@ enum Mark : unsigned {
 struct Field { V at; float radius, height; unsigned type; V axis=Y; float core=.72f; bool silk=false; };
 enum class Monument:unsigned { Turbine, Fig, Flowering, Reed, Vine, Citrus, HerbBox, Sunshade, Shutter, Drying, FishShop, Glasshouse, BathSign, PantrySign, Aperture, OrchardSign, Pantry, Cuttings, PostBoxes, Express, DyeWorks, Bunting, Cataract, IntakeHall, Gazette, TypeCase, Letterpress, SaltSign,
     Watermark, Selvedge, Skein, Banner, WeaveShop, Creel, Pinion, Pattern, Jacquard, Proof, DryingBed, ServicePlate,
-    Grocer, Lightwell, Gable, Roundel, Lantern, Spillway, Landing, Furnace, Kite, Chase, Tenement, Counter, Registry, Loft, Exhaust, Passage, CourtSign, CourtDoor, Ropery, HoistLip };
+    Grocer, Lightwell, Gable, Roundel, Lantern, Spillway, Landing, Furnace, Kite, Chase, Tenement, Counter, Registry, Loft, Exhaust, Passage, CourtSign, CourtDoor, Ropery, HoistLip,
+    LaundryWall, WashSign, Cleaners, Dispatch, Postmark, BeltPost };
 enum class MillLabel {Rise,Dock,Stairs,Packing,Pattern,Air};
 enum class Finish:unsigned { Stucco, Glazed, Indigo, Wood, Onyx, Warm, Straw, Salt, Brick, Leafage, Tile, Clear, Basalt, Halite, StoneCap, CastIron, Copper, Skylight, Terrazzo, Fired, Plaster, Zinc, Shale, Plank, RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion, Gauge };
 struct Site {
@@ -75,12 +76,22 @@ struct PublicStair {
     struct Canopy {V center{},half{},edge{},out{};} cover;
     explicit operator bool()const{return !up.empty();}
 };
-// The level approach to a real work surface, measured from the floor.
-// Both directions share its clear width and the contact height.
+// Survey points on the top of a continuous stair rail, from the upper
+// approach to the last post. The walking route remains on the treads.
+struct StairRail {
+    static constexpr unsigned tag=Main|Branch|Drum|Circulation;
+    std::vector<V> crown;
+    V foot{},street{};
+};
+// The level approach to a work surface or an opening. The clear span
+// is measured along floor.x and the direction of travel along floor.z.
 struct Shortcut {
+    enum Passage {Counter,Shutter,Gap};
     Frame3 floor;
     float width,depth,lip;
-    bool under;
+    Passage passage;
+    // A tram stop has a parallel approach along its platform edge.
+    bool platform=false;
 };
 struct Chunk {
     Cell id{};
@@ -107,6 +118,7 @@ struct Chunk {
     V hub{};
     PublicStair entrance;
     std::vector<Shortcut> shortcuts;
+    std::vector<StairRail> handrails;
     int district{};
 };
 inline int district(Cell c,u64 seed){

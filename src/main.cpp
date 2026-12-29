@@ -727,9 +727,10 @@ struct App {
                                opts.fov,opts.motion,dt);
         }
         if(!active&&screen!=Screen::Play){
-            float a=.097f*time;
-            return {{-3.85f+2.1f*sinf(a),9.8f+1.42f*sinf(a*.72f),4.9f+cosf(a)*2.5f},
-                norm(V{-.016f+.05f*sinf(a*.77f),.392f+.07f*sinf(a),-1.f}),Y,67};
+            // Drift past the garden canopy with the folded river in view.
+            float a=.069f*time;
+            V at={-6.1f+4.15f*sinf(a),36.2f+1.42f*sinf(a+.27f),25.19f+1.29f*cosf(a)};
+            return {at,norm(V{-.484f-.167f*sinf(a),.059f-.094f*sinf(a+.24f),-1.f}),Y,66};
         }
         // The inspection camera shares the interpolated gameplay pose. Leave
         // input, simulation and the listener at the runner's position.
@@ -739,6 +740,10 @@ struct App {
         }
         if(len2(track)>1.e-4f){
             V hip=pose.p+pose.up*(.92f-.31f*pose.compression-pose.takeoff.lower);
+            if(pose.seated>0&&rig.live){
+                V center=rig.sample(sat(float(accumulator/tick))).pelvis;
+                hip+=pose.up*(pose.seated*(dot(center-hip,pose.up)+.152f));
+            }
             // When a vault tucks the feet, the collision base can be
             // above the knee. Keep the hand in frame by following the
             // runner's actual rise, with a little lead from the eye.
@@ -874,6 +879,9 @@ inline int run(Capture &cap,Bundle& files){
                     std::count_if(timings.begin(),timings.end(),[](double ms){return ms>1000./60;}));
                 report("simulation",simulation);report("stream",streaming);
                 report("draw+mix",drawCalls);report("present",presentation);
+                const auto& stream=app.draw.stream;
+                std::printf("last frame %d of %d street vertices, %d shadow vertices\n",
+                            stream.submitted,stream.vertices,stream.casters);
                 std::printf("%d tiles built, %d frames backlogged, peak %d tiles, %s depth\n",tiles,gaps,maxPending,
                     app.draw.viewDepth.reversed?"float reversed":app.draw.viewDepth.range?"three-band":"standard");
             }

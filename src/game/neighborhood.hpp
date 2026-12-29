@@ -14,6 +14,7 @@
 #include "lantern.hpp"
 #include "kitecourt.hpp"
 #include "quarters.hpp"
+#include "nightwash.hpp"
 #include "chandlers.hpp"
 #include "coopers.hpp"
 #include "cableworks.hpp"
@@ -515,7 +516,8 @@ struct Fabric : Borough {
     // against the full street, including details omitted in the distance.
     int baySide=2;
     static int sideOfBay(const Chunk& c){
-        return c.shortcuts.empty()?0:(c.shortcuts.front().floor.p.z<0?-1:1);
+        for(auto& cut:c.shortcuts)if(cut.platform)return cut.floor.p.z<0?-1:1;
+        return 0;
     }
     void furnish();
     Chunk make(bool connect=true){
@@ -611,6 +613,7 @@ struct Fabric : Borough {
                 postLift();
                 highStreet();
                 KiteCourt{{*this}}.footbridge();
+                NightWash{*this}.make();
             }
             else{
                 refinery();
@@ -619,7 +622,7 @@ struct Fabric : Borough {
                     elevator(Exchange::lift,Exchange::street-Exchange::hot,{},2.38f,street+.13f);
                 }
             }
-            if(!broad())access();
+            if(home||!broad())access();
         }else{
             // A factory's street frontage is a pedestrian quay. Keep
             // the through tram lane, and turn the narrower lanes into

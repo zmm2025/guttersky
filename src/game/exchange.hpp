@@ -352,7 +352,39 @@ struct Exchange:Stonework {
             if(k!=1)b.tree(planter+Y*.62f,5.28f+k,k==0);
         }
     }
+    // A pair of expansion loops feed the pressure vessel. Workers reach
+    // its valves through the wide service aisle on the tank side.
+    void returnPipe(){
+        constexpr float x=23.286f,y=.4f,near=-.219f,far=-4.17f;
+        constexpr float center=(near+far)*.5f,lip=1.238f,width=near-far-.326f;
+        V floor={x,y,center};
+        Basis face=Basis::along(X);
+        b.box(floor+Y*(lip+.474f),{width,.948f,1.242f},Kind::Gate,Steam,face);
+        b.ch.shortcuts.push_back({{floor,face},width-.134f,1.242f,lip,Shortcut::Shutter});
+        for(float z:{near,far}){
+            V p={x,y,z};
+            b.tube(p,p+Y*3.83f,.243f,Kind::Pipe,Steam);
+            b.box(p+Y*.25f,{.926f,.5f,.698f},Kind::Girder,Bay);
+            if(b.broad())continue;
+            for(float h:{.63f,1.919f,3.21f})
+                b.tube(p+Y*h,p+Y*(h+.171f),.315f,Kind::Pipe,Intake);
+        }
+        b.conduit({{x,y+3.452f,near},{x,y+4.442f,near},{x,y+4.442f,-8.174f}},.315f);
+        b.tube({x,y+3.594f,far},{x,y+4.351f,far},.269f,Kind::Pipe,Steam);
+        b.tube({x,y+2.432f,near},{x,y+2.432f,far},.245f,Kind::Pipe,Steam);
+        if(b.broad())return;
+        for(float dir:{-1.f,1.f}){
+            float u=x+dir*.493f;
+            b.box({u,y+2.2f,center},{.172f,.114f,width+.064f},Kind::Lamp,Shelter);
+            for(float z:{near-.643f,far+.643f}){
+                b.tube({u,y+2.271f,z},{u,y+4.38f,z},.058f,Kind::Pipe,Branch);
+                b.bar({u,y+4.314f,z},{x,y+4.314f,z},.17f,.213f,Kind::Girder,Bay);
+            }
+        }
+        b.tube({x,y+4.442f,-7.631f},{x,y+4.442f,-8.147f},.632f,Kind::Pipe,Intake);
+    }
     void intake(){
+        returnPipe();
         // This half is generated with the home block. The flues and the
         // pressure vessel remain serviceable on the floor below.
         constexpr float a=-25.61f;

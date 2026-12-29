@@ -32,6 +32,22 @@ struct Circuit {
         return false;
     }
 };
+bool pallet(){
+    auto page=City::build(CZ,homeSeed);
+    if(page.bales.size()!=1)return false;
+    auto& lift=page.bales.front();
+    // No button or trigger. The unloaded car and the car with a rider
+    // reach the same level at every point in the cycle.
+    Game ride;
+    ride.haulTime=2*lift.leg()-lift.phase+.134;
+    ride.restart(homeSeed,{CZ,lift.lower+Y*.005f,Z});
+    for(int i=0;i<int((2*lift.leg()+.51f)/tick);++i){
+        ride.step({});
+        V p=Fold::frame(CZ,ride.city.origin).point(ride.r.p);
+        if(ride.r.carrier!=lift.id||len2(p-lift.top(ride.haulTime))>sq(.012f))return false;
+    }
+    return true;
+}
 int main(){
     Game g;g.restart(homeSeed);auto& r=g.r;
     int failures=0,passed=0;Circuit c;
@@ -51,10 +67,10 @@ int main(){
         std::vector<V> rev(course.rbegin(),course.rend());run(name,rev);
     };
     check("rotary",rotary);
-    V buying[]={{.65f,1.8f,-45.f},{.65f,1.8f,-20.f},{-21.47f,1.8f,-20.f},
+    V buying[]={{4.46f,1.8f,-45.f},{4.46f,1.8f,-34.1f},{.65f,1.8f,-20.f},{-21.47f,1.8f,-20.f},
         {-21.47f,21.815f,31.62f},{20.9f,31.82f,31.62f},{20.9f,31.82f,-57.39f}};
     check("west",buying);
-    V tram[]={{.65f,1.8f,-45.f},{.65f,1.8f,-20.f},{19.79f,1.8f,-20.f},
+    V tram[]={{4.46f,1.8f,-45.f},{4.46f,1.8f,-34.1f},{.65f,1.8f,-20.f},{19.79f,1.8f,-20.f},
         {19.79f,-16,30.81f},{15.6f,-16,30.81f},{15.6f,-16,1.48f},{36,-16,1.48f}};
     check("east",tram);
     V lower[]={{9.6f,6.64f,24.f},{9.6f,6.64f,43.816f},{-.98f,6.64f,43.816f},{-.98f,6.64f,48.66f},
@@ -160,6 +176,7 @@ int main(){
     }
     printf("%d complete transfers\n",trips);
     if(trips!=20)failures++;
+    if(!pallet()){printf("Lost the receiving pallet\n");failures++;}
     printf("%d sprint runs passed, %d failed checks\n",passed,failures);
     return failures>0;
 }

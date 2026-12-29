@@ -78,12 +78,28 @@ public:
             runs.swap(other.runs);std::swap(count,other.count);
         }
         int vertices()const{return count;}
-        void draw()const{
-            for(auto r:runs){
-                rlEnableVertexArray(r.page->vao);
-                rlDrawVertexArray(r.first,r.count);
-            }
-            if(!runs.empty())rlDisableVertexArray();
+        // The same visible interval can straddle upload pages. Advance
+        // through the mesh in order and keep each page bound across gaps.
+        template<class Draw>
+        int draw(Draw issue)const{
+            size_t index=0;
+            int start=0;
+            Page* bound=nullptr;
+            int drawn=issue([&](int begin,int end){
+                while(index<runs.size()&&start<end){
+                    const auto& r=runs[index];
+                    int l=std::max(start,begin),h=std::min(start+r.count,end);
+                    if(h>l){
+                        if(bound!=r.page){bound=r.page;rlEnableVertexArray(bound->vao);}
+                        rlDrawVertexArray(r.first+(l-start),h-l);
+                    }
+                    if(start+r.count>end)break;
+                    start+=r.count;
+                    index++;
+                }
+            });
+            if(bound)rlDisableVertexArray();
+            return drawn;
         }
     };
     bool append(Mesh& dst,const Batch& src){

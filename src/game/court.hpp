@@ -257,7 +257,7 @@ struct Court {
         }else{
             b.block(center,{wide,lip,depth},Kind::Vault,b.land.model%2?Station:Shop,frame);
         }
-        b.ch.shortcuts.push_back({{center,frame},wide-.12f,depth,lip,pipe});
+        b.ch.shortcuts.push_back({{center,frame},wide-.12f,depth,lip,pipe?Shortcut::Shutter:Shortcut::Counter});
         V bypass=center-rim*1.962f;
         route.insert(route.end(),{elbow,center+face*4.461f,bypass+face*2.174f,
                                   bypass-face*2.174f,center-face*4.461f});

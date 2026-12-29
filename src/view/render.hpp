@@ -95,12 +95,14 @@ struct Program {
 struct Tile {
     TileStorage::Mesh mesh;
     std::vector<Site> rotors;
+    std::vector<TileSection> sections;
     int lod=4;
     V center{},half{};
     void publish(const TileGeometry& geometry,int detail){
         lod=detail;
         center=geometry.center;half=geometry.half;
         rotors=geometry.rotors;
+        sections=geometry.sections;
     }
     void upload(const TileGeometry& geometry,int detail,TileStorage& store){
         store.upload(mesh,geometry.mesh);
@@ -150,7 +152,7 @@ struct Stream {
     std::vector<Visible> draws;
     struct Dial {Site site;Frame3 pose;double offset;};
     std::vector<Dial> clocks;
-    std::vector<Placed<Site>> washing;
+    std::vector<Placed<Site>> washing,cleaners;
     std::vector<Placed<Site>> fans;
     std::vector<Placed<Hauler>> freight;
     std::vector<Placed<Scout>> scouts;
@@ -168,12 +170,12 @@ struct Stream {
     u64 seed=0;
     Cell focus{};
     float radius=0;
-    int made=0,vertices=0,pending=0,live=0,upgrades=0;
+    int made=0,vertices=0,submitted=0,casters=0,pending=0,live=0,upgrades=0;
     bool background=true;
     float nearestGap=0;
     Cell atGap{};
     void update(City &city,Lens cam,float aspect,float range,bool prime){
-        draws.clear();clocks.clear();washing.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();bales.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();order.clear();
+        draws.clear();clocks.clear();washing.clear();cleaners.clear();fans.clear();freight.clear();scouts.clear();cutters.clear();lifts.clear();bales.clear();porters.clear();wheels.clear();presses.clear();sorters.clear();spindles.clear();order.clear();
         if(city.seed!=seed){seed=city.seed;stage.cancel();tiles.clear();}
         Cell mid=Fold::nearest(city.origin,cam.p);
         V x=cam.right(),y=norm(cross(x,cam.dir));
@@ -234,7 +236,7 @@ struct Stream {
         Cradle::patches(city.origin,cam.p,range,seed,addSurface);
         std::sort(order.begin(),order.end(),[](auto &a,auto &b){return a.depth<b.depth;});
         int work=0;
-        made=vertices=pending=upgrades=0;nearestGap=range+500;
+        made=vertices=submitted=casters=pending=upgrades=0;nearestGap=range+500;
         auto wants=[&](Cell id,int lod){
             auto want=std::find_if(order.begin(),order.end(),[&](const Need& n){return n.id==id;});
             return want!=order.end()&&want->lod==lod;
@@ -299,6 +301,8 @@ struct Stream {
                 for(Site site:ch.sites){
                     if(site.type==Monument::Drying)
                         washing.emplace_back(site,n.pose);
+                    if(site.type==Monument::Cleaners||site.type==Monument::LaundryWall)
+                        cleaners.emplace_back(site,n.pose);
                     if(site.type==Monument::Roundel)
                         clocks.push_back({site,n.pose,Tramway::clockOffset(n.id,seed)});
                 }
@@ -329,9 +333,16 @@ struct Stream {
         store.trim();
         live=int(tiles.size());
     }
-    void draw(Program& prog,bool shadow=false,float begin=0,float end=1660) const{
+    void draw(Program& prog,const Matrix& vp,V eye,bool shadow=false,float begin=0,float end=1660){
+        int& total=shadow?casters:submitted;
         for(auto &d:draws)if(shadow?d.cast:d.camera&&d.farZ>begin&&d.nearZ<end){
-            prog.at(d.pose.p,d.pose.b,d.valley);d.tile->mesh.draw();
+            const auto& tile=*d.tile;
+            prog.at(d.pose.p,d.pose.b,d.valley);
+            total+=tile.mesh.draw([&](auto emit){
+                if(!tile.sections.empty())return TileClip(vp,d.pose,eye).ranges(tile.sections,emit);
+                emit(0,tile.mesh.vertices());
+                return tile.mesh.vertices();
+            });
         }
     }
 };
@@ -571,6 +582,9 @@ struct Renderer {
         if(runnerCount)motion.advance(lines.body,contact,city,travel);
         else motion.clock=-1.;
         lines.draw(dynamic,stream.washing,camera.p,travel,runnerCount!=0);
+        for(auto& s:stream.cleaners)place(s.pose,[&]{
+            WashArt(dynamic,s,0).laundry(travel,s.pose.local(camera.p));
+        });
         for(auto &s:stream.clocks)place(s.pose,[&]{
             MarketArt(dynamic,s.site,0).hands(Tramway::phase(travel,s.offset));
         });
@@ -678,7 +692,7 @@ struct Renderer {
             ClearBackground(WHITE);
             depth.begin();depth.set("lightVP",light);depth.set("clockTime",time);
             motion.apply(depth);
-            stream.draw(depth,true);
+            stream.draw(depth,light,zero,true);
             depth.at(zero);live.draw(runnerEnd);
             rlDisableShader();EndTextureMode();
             // Reserve a small light frustum for the courier. A whole
@@ -728,8 +742,9 @@ struct Renderer {
         // An infinite reversed projection needs only one pass. Older GL
         // contexts get bounded near, street and skyline intervals instead.
         auto pass=[&](float nearClip,float farClip,bool reversed=false){
-            paint.set("vp",camera.vp(w,h,nearClip,farClip,reversed));
-            stream.draw(paint,false,nearClip,farClip);
+            Matrix vp=camera.vp(w,h,nearClip,farClip,reversed);
+            paint.set("vp",vp);
+            stream.draw(paint,vp,camera.p,false,nearClip,farClip);
             paint.at(zero);live.draw(shadowOnly);
         };
         if(viewDepth.reversed){

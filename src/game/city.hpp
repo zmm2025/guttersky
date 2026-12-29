@@ -13,6 +13,7 @@ template<class T>struct Placed : T {
     Placed(const T& item,Frame3 p):T(item),pose(p){}
 };
 struct GardenSound {
+    float washers=0,washerPan=0,washerPhase=0;
     float dock=0,rigging=0,riggingPan=0;
     float locks=0,pump=0,pumpPan=0,wheel=0,wheelPan=0,wheelPhase=0;
     float water=0,waterPan=0,leaves=0,leafPan=0,growth=0;

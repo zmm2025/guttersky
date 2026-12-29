@@ -178,14 +178,14 @@ struct Borough : Planner {
         if(broad())return;
         unit({-6.392f,0,-2.33f},{1.44f,1.14f,2.16f},Kind::Vent);
         unit({-6.77f,0,2.19f},{1.21f,.87f,1.91f},Kind::Vent);
-        unit({-10.f,0,-6.82f},{3.63f,.71f,3.24f},Kind::Vent,Steam);
+        unit({-10.f,0,-5.836f},{3.63f,.71f,3.24f},Kind::Vent,Steam);
         unit({6.47f,0,-3.7f},{5.72f,.88f,2.1f},Kind::Vent);
         unit({7.9f,0,-8.76f},{2.4f,.71f,2.22f},Kind::Counter);
         unit({8.45f,0,-8.57f},{.81f,.83f,.86f},Kind::Load);
         for(int k=0;k<3;k++)unit({6.28f,-1.12f,-25.6f+k*3.83f},{3.1f,1.15f,2.61f},Kind::Vent,Steam);
         railing({-5.11f,0,-11.49f},{3.6f,0,-11.49f},.87f);
         railing({10.1f,0,-10.27f},{10.1f,0,-2.4f},.84f);
-        unit({-8.94f,0,-11.41f},{7.87f,.64f,.49f},Kind::Parapet);
+        unit({-6.951f,0,-11.41f},{3.892f,.64f,.49f},Kind::Parapet);
         unit({7.1f,0,-11.41f},{6.12f,.64f,.49f},Kind::Parapet);
         unit({10.1f,0,7.77f},{.25f,.62f,14.8f},Kind::Parapet);
         unit({-13.f,0,-5.521f},{.24f,.62f,4.024f},Kind::Parapet);

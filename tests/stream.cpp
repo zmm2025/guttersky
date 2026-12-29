@@ -1,4 +1,5 @@
 #include "view/tile.hpp"
+#include "view/camera.hpp"
 #include "view/tile_storage.hpp"
 #include <chrono>
 #include <cstdio>
@@ -46,7 +47,71 @@ static bool reuse(){
     return page.empty()&&page.take(size)==0&&page.take(3)==-1;
 }
 
+// Test the public draw ranges against direct homogeneous clipping. Put
+// the block on a fold and vary the eye independently of the light map.
+static bool clipping(){
+    Batch batch;
+    std::vector<TileSection> parts;
+    V center{},half{};
+    Rng rng{563611};
+    for(int i=0;i<57;i++){
+        V p{rng.range(-43,42),rng.range(-42,90),rng.range(-52,48)};
+        for(int j=0;j<64;++j){
+            V a=p+V{rng.range(-3,3),rng.range(-6,6),rng.range(-4,4)};
+            batch.tri(a,a+X,a+Z,{40,40,255,i%2?u8(Steel):u8(Leaf|flexible)});
+        }
+    }
+    TileSection::partition(batch,true,center,half,parts);
+    int done=0;
+    for(auto& s:parts){
+        if(s.first!=done||s.count%3||s.count<=0)return false;
+        done+=s.count;
+        for(int i=s.first;i<done;i++){
+            auto v=batch.data[i];
+            V margin=s.half-abs3(s.center-v.pos);
+            float pad=v.rgba.a&flexible?1.1f:0;
+            if(std::min({margin.x,margin.y,margin.z})<pad)return false;
+        }
+    }
+    if(done!=int(batch.data.size()))return false;
+    int culled=0;
+    for(int j=0;j<48;j++){
+        Frame3 f{{411,29,-851},Basis{}.turn(X,j*.13f).turn(Y,j*.31f)};
+        V eye=f.p+X*5.937f-Y*10.f;
+        V dir=rotate(-Z,Y,j*.54f);
+        auto proj=Lens{eye,dir,Y,71}.vp(800,512,.052f,1660,j%3==1);
+        if(j%3==2){
+            proj=MatrixMultiply(MatrixLookAt(eye+dir*76,eye,Y),MatrixOrtho(-26,26,-26,26,.5,182));
+            eye=zero;
+        }
+        std::vector<bool> shown(done);
+        int prev=0;
+        bool ordered=true;
+        int count=TileClip(proj,f,eye).ranges(parts,[&](int first,int end){
+            if(first<prev||first>=end||first%3||end%3||end>done){ordered=false;return;}
+            std::fill(shown.begin()+first,shown.begin()+end,true);
+            prev=end;
+        });
+        if(!ordered||std::count(shown.begin(),shown.end(),true)!=count)return false;
+        culled+=done-count;
+        for(int k=0;k<done;k+=3){
+            if(shown[k])continue;
+            int outside=63;
+            for(int corner=0;corner<3;corner++){
+                V v=f.point(batch.data[k+corner].pos)-eye;
+                auto q=QuaternionTransform({v.x,v.y,v.z,1.f},proj);
+                outside&=(q.x>q.w)|((q.y>q.w)<<1)|((q.z>q.w)<<2)|
+                         ((q.x<-q.w)<<3)|((q.y<-q.w)<<4)|((q.z<-q.w)<<5);
+            }
+            if(!outside)return false;
+        }
+    }
+    TileSection::partition({},true,center,half,parts);
+    return culled>0&&parts.empty()&&!len2(center)&&!len2(half);
+}
+
 int main(){
+    if(!clipping()){std::puts("Incomplete street or shadow pass");return 4;}
     if(!reuse()){std::puts("Overlapping or unrecoverable vertex range");return 3;}
     TileWorker worker;
     TileGeometry expected;

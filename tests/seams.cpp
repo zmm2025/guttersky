@@ -2,6 +2,7 @@
 #include "view/lamps.hpp"
 #include "view/transit.hpp"
 #include "view/panels.hpp"
+#include "view/laundry.hpp"
 #include <cstdio>
 using namespace gs;
 
@@ -173,6 +174,10 @@ int moving(){
         }
         Noria wheel{{0,0,0},8.836f,i%2?1:-1,i%3?1:-1,128};
         art.noria(wheel,t,X*12.72f);check("waterwheel",i);
+        Site hooks{Monument::Cleaners,{},Basis{},.937f,23,{NightWash::span,NightWash::turnRadius,0}};
+        WashArt(mesh,hooks,0).laundry(t,{});check("garments",i);
+        Site bank{Monument::LaundryWall,{},Basis{},3.66f,27,{23.215f,i%2?1.f:-1.f,0}};
+        WashArt(mesh,bank,0).laundry(t,{});check("turning drums",i);
         DropForge forge{{},Basis::along(X*(i%2?1.f:-1.f)),0,34u};
         art.forge(forge,t,{-3.f,5.f,2.2f});check("forge",i);
         Site dial{Monument::Roundel,{40,11.119f,21.184f},{},3.674f,13};

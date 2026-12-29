@@ -27,6 +27,18 @@ inline Runner tween(const Runner& prev,const Runner& next,float f){
     r.v=lerp(prev.v,next.v,f);
     r.gait=norm(lerp(prev.gait,next.gait,f),next.gait);
     r.torso=norm(lerp(prev.torso,next.torso,f),next.torso);
+    r.seated=lerp(prev.seated,next.seated,f);
+    if(next.seat.active&&prev.seat.active){
+        r.seat.bank=lerp(prev.seat.bank,next.seat.bank,f);
+        r.seat.age=lerp(prev.seat.age,next.seat.age,f);
+        r.seat.release=lerp(prev.seat.release,next.seat.release,f);
+        r.seat.steer=lerp(prev.seat.steer,next.seat.steer,f);
+        r.seat.load=lerp(prev.seat.load,next.seat.load,f);
+        r.seat.balance=lerp(prev.seat.balance,next.seat.balance,f);
+        r.seat.incline=lerp(prev.seat.incline,next.seat.incline,f);
+        r.seat.tangent=norm(lerp(prev.seat.tangent,next.seat.tangent,f),next.seat.tangent);
+        r.seat.line+=dot(r.p-next.p,r.seat.axis);
+    }
     auto pad=[&](Footprint& p,const Footprint& old){
         if(p.surface==old.surface&&p.carrier==old.carrier&&len2(p.at-old.at)<.18f){
             p.at=lerp(old.at,p.at,f);

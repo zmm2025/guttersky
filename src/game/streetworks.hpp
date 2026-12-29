@@ -72,7 +72,7 @@ struct StreetWorks {
         float center=(inside+lip)*.5f;
         unsigned pattern=trade==Flower?Shop:trade==Post?Station:trade==Water?Steam:Bay;
         b.unit(q(center,0,t),{lip-inside,rise,depth},Kind::Vault,pattern);
-        b.ch.shortcuts.push_back({{q(center,0,t),{}},lip-inside,depth,rise,false});
+        b.ch.shortcuts.push_back({{q(center,0,t),{}},lip-inside,depth,rise,Shortcut::Counter,true});
     }
     void sluice(float t){
         // The conduit loop returns below the deck through the two risers.
@@ -85,7 +85,7 @@ struct StreetWorks {
         }
         b.tube(q(a,2.259f,t),q(c,2.259f,t),.219f,Kind::Pipe,Steam);
         b.unit(q((a+c)*.5f,rise,t),{c-a+.14f,.828f,.824f},Kind::Gate,Steam);
-        b.ch.shortcuts.push_back({{q((a+c)*.5f,0,t),{}},c-a-.26f,.824f,rise,true});
+        b.ch.shortcuts.push_back({{q((a+c)*.5f,0,t),{}},c-a-.26f,.824f,rise,Shortcut::Shutter,true});
         if(b.broad())return;
         for(float d:{a+.374f,c-.374f})
             b.tube(q(d-.072f,2.259f,t),q(d+.072f,2.259f,t),.276f,Kind::Pipe,Intake);
@@ -103,7 +103,7 @@ struct StreetWorks {
         }
         b.unit(q((a+c)*.5f,low,0),{c-a-.205f,2.114f,.273f},Kind::Gate,Shop);
         b.tube(q(a-.11f,3.374f,0),q(c+.11f,3.374f,0),.246f,Kind::Pipe,Intake);
-        b.ch.shortcuts.push_back({{q((a+c)*.5f,0,0),{}},c-a-.214f,.413f,low,true});
+        b.ch.shortcuts.push_back({{q((a+c)*.5f,0,0),{}},c-a-.214f,.413f,low,Shortcut::Shutter,true});
     }
     void dispatch(){
         Basis f=face();

@@ -108,6 +108,8 @@ public:
         float tuck=r.grounded?ease(.626f,.904f,r.skid):0.f;
         float curl=r.roll>0?ease(.261f,.353f,r.rollAge())*ease(1.071f,.901f,r.rollAge()):0.f;
         V ground=r.p+(r.up-r.floorN)*radius;
+        float riding=r.seat.stair()?ease(.862f,.984f,r.seated):0.f;
+        V crown=r.p-r.up*r.seat.clearance(r.up)-body.pelvis;
         float fold=r.reach.crossingWeight();
         V socket[2],femur[2];
         if(fold>0)for(int j=0;j<2;j++){
@@ -193,6 +195,27 @@ public:
                         float depth=std::min(.012f,.5f*(sqrtf(h*h+.000001f)-h));
                         pos+=axis*(weight*depth);
                         n=norm(n+axis*(dot(n,axis)*weight*depth*116.f),n);
+                    }
+                }
+            }
+            // A narrow bar compresses only the strip of cloth and glove
+            // resting on it. The fingers and thighs pass on either side.
+            if(riding>0){
+                V delta=pos-crown;
+                if(len2(delta)<sq(.661f)){
+                    V along=r.seat.axis,normal=r.seat.normal;
+                    if(dot(delta,along)<-r.seat.line){
+                        delta+=along*r.seat.line;
+                        along=r.seat.previous;
+                        normal=norm(reject(r.up,along),normal);
+                    }
+                    float gap=dot(delta,normal);
+                    float side=fabsf(dot(delta,cross(normal,along)));
+                    if(gap<.007f&&gap>-.056f&&side<.094f){
+                        float pressure=riding*ease(.094f,.06f,side)*ease(-.056f,-.019f,gap);
+                        float give=.5f*(sqrtf(gap*gap+.000014f)-gap)*pressure;
+                        pos+=normal*std::min(.021f,give);
+                        n=norm(lerp(n,-normal,.366f*ease(.0f,.017f,give)),n);
                     }
                 }
             }

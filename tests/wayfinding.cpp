@@ -453,12 +453,147 @@ bool wallMark(){
 bool replaced(){
     Game g;g.restart(homeSeed);
     SurveyRun run;
-    run.used=run.cursor=81;run.done=true;
+    run.used=run.cursor=run.landing=81;run.done=true;
     Path p;
     p.steps={{g.r.p,Y},{g.r.p-Z*3,Y},{g.r.p-Z*6,Y}};
     p.generation=2;
     run.input(g,p);
-    return run.cursor==0&&run.used<0&&!run.done;
+    return run.cursor==0&&run.used<0&&run.landing<0&&!run.done;
+}
+bool washHouse(){
+    using N=NightWash;
+    V west={-14.642f,N::west,3.639f},east={14.531f,N::east,-.385f};
+    V start={0,0,3.5f},alley={10.612f,N::street,17.47f};
+    Atlas world(Request{{},homeSeed,start});
+    auto trace=[&](V a,V b){return Plot(world).find(a,{b,Y,{},true,b});};
+    for(int i=0;i<2;i++){
+        auto top=trace(west,east);
+        // The short way threads all four lines. Dropping to the
+        // street and coming back up the other stair misses the room.
+        if(!top.arrived||top.length>69.f)return false;
+        for(auto& s:top.steps)if(s.p.y<N::west-.09f)return false;
+        for(float lead:{1.45f,2.f,2.795f})
+            if(!follow(top,homeSeed,"drying walk",lead))return false;
+        std::swap(west,east);
+    }
+    for(V target:{east,V{-12.77f,N::west,17.719f}}){
+        auto path=trace(start,target);
+        if(!follow(path,homeSeed,"balcony"))return false;
+    }
+    auto lower=trace(start,alley);
+    if(!lower.arrived||lower.length>86.f)return false;
+    for(float lead:{1.45f,2.f,2.795f}){
+        Game g;
+        g.restart(homeSeed,{{},start,norm(lower.steps[1].p-start)});
+        SurveyRun run;
+        int ride=0,entries=0;
+        bool vault=false;
+        for(int i=0;i<1300&&!run.done;i++){
+            bool above=g.r.seat.active;
+            g.step(run.input(g,lower,lead));
+            auto& r=g.r;
+            if(r.seat.active){ride++;entries+=!above;}
+            if(r.action==Action::Vault&&r.p.y<N::street+1.75f&&ride>0)vault=true;
+            if(g.resetFlash>0||r.wall)return false;
+            g.events.sounds.clear();
+        }
+        if(entries!=1||ride<352||!vault||!run.done||len(g.r.p-alley)>1.87f)return false;
+    }
+    return true;
+}
+bool sortingHall(){
+    using P=PostHouse;
+    V low={18.714f,P::pavement,22.738f},top={26.667f,P::ground,22.185f};
+    V front={18.689f,P::letters,9.163f},rear={18.673f,P::letters,17.658f};
+    V shelf={18.619f,P::sacks,9.245f},line={11.58f,NightWash::east,17.59f};
+    Atlas city(Request{{},homeSeed,low});
+    auto pass=[&](V a,V b,float limit,bool gap=false,bool doubleDrop=false){
+        auto path=Plot(city).find(a,{b,Y,{},true,b});
+        if(!path.arrived||path.steps.size()<2||path.length>limit)return false;
+        if(doubleDrop&&std::count_if(path.steps.begin(),path.steps.end(),
+            [](const Step& s){return s.move==Move::Drop;})!=2)return false;
+        // A pin may be close in plan with a whole flight still left
+        // to fall. Carry the last input through to actual foot contact.
+        for(float lead:{1.45f,2.f,2.795f}){
+            Game g;
+            g.restart(homeSeed,{{},a+Y*.02f,norm(reject(path.steps[1].p-a,Y))});
+            SurveyRun trial;
+            bool jumped=false,planted=false,landedBetween=false;
+            int flight=0;
+            for(int i=0;i<1800;i++){
+                g.step(trial.input(g,path,lead));
+                g.events.sounds.clear();
+                const auto& r=g.r;
+                if(g.resetFlash>0||r.p.y<std::min(a.y,b.y)-.29f)break;
+                if(r.grounded&&fabsf(r.p.y-NightWash::east)<.12f&&r.p.x<14.7f)
+                    landedBetween=true;
+                // A fast running stride clears the gap with a low
+                // trajectory. Measure suspension over the opening and
+                // require a raised foot at its centre in both directions.
+                if(gap&&!r.grounded&&r.p.z>12.43f&&r.p.z<15.49f){
+                    flight++;
+                    if(fabsf(r.p.z-13.96f)<.39f&&r.p.y>P::letters+.153f)jumped=true;
+                }
+                if(trial.done&&r.grounded&&fabsf(r.p.y-b.y)<.19f&&len(r.p-b)<2.1f){
+                    planted=true;break;
+                }
+            }
+            if(!planted||(gap&&(!jumped||flight<22))||(doubleDrop&&!landedBetween)){
+                V p=g.r.p;
+                printf("Sorting hall %.2f to %.2f, lead %.2f, last %.2f %.2f %.2f, jump %d\n",
+                       a.y,b.y,lead,p.x,p.y,p.z,jumped);
+                return false;
+            }
+        }
+        return true;
+    };
+    return pass(front,rear,11,true)&&pass(rear,front,11,true)&&
+           pass(line,front,19,true)&&pass(front,line,19,true)&&pass(line,shelf,19)&&
+           pass(front,shelf,19,false,true)&&pass(shelf,front,56)&&pass(low,top,93)&&pass(top,low,93);
+}
+bool washSound(){
+    using N=NightWash;
+    Game g;
+    g.restart(homeSeed,{{},{1.23f,N::street,16.916f},X});
+    g.listenToWash(0);
+    auto sound=g.garden;
+    if(sound.washers<.68f||sound.washerPan>=0)return false;
+    g.r.forward=-X;g.listenToWash(0);
+    if(fabsf(sound.washerPan+g.garden.washerPan)>.001f)return false;
+    // An empty bracket has no hook to knock against a return wheel.
+    // The two ends sound at different places, half a slot apart.
+    g.r.p={N::drive.x,N::street,N::mid};g.r.forward=-Z;
+    int left=0,right=0;
+    double lap=N::circuit/N::speed;
+    for(double t=.681;t<lap+.681;t+=tick){
+        g.haulTime=t+tick;
+        g.listenToWash(t);
+        for(auto e:g.events.sounds)if(e.type==Cue::Hanger){
+            if(e.pan<-.4f)left++;
+            if(e.pan>.4f)right++;
+        }
+        g.events.sounds.clear();
+    }
+    g.r.p.y=N::west;g.garden={};g.listenToWash(g.haulTime);
+    return left==22&&right==22&&g.garden.washers<.01f;
+}
+bool receiving(){
+    // The street is accessible from beneath the carriage while it's
+    // parked at the lower stop, including on the return trip.
+    for(int leg=0;leg<4;++leg){
+        bool pit=leg<2;
+        Cell origin=pit?CZ:Cell{};
+        V start=pit?V{Loom::spindleX,Loom::sump,Loom::slot}:V{0,Loom::market,23.f};
+        V end=pit?V{3.12f,Loom::street,-43.61f}:V{0,Loom::market,54.f};
+        if(leg%2)std::swap(start,end);
+        Atlas map(Request{origin,homeSeed,start});
+        auto path=Plot(map).find(start,{end,Y,origin,true,end});
+        if(!path.arrived||path.length>(pit?26.f:31.34f))return false;
+        int count=0;
+        for(auto& step:path.steps)if(step.move==Move::Jump)count++;
+        if(count!=int(!pit)||!follow(path,homeSeed,"receiving"))return false;
+    }
+    return true;
 }
 bool workBays(){
     int sites=0;
@@ -477,13 +612,14 @@ bool workBays(){
                 auto floor=bay.floor;
                 auto dir=floor.b.z*side;
                 V center=floor.p;
-                if(id!=Siphon::aqueduct)center.x=id.x==1?-37.369f:37.369f;
-                V start=center-dir*12.074f+Y*.012f,finish=center+dir*12.074f;
+                if(bay.platform)center.x=id.x==1?-37.369f:37.369f;
+                float lead=bay.platform||id==Siphon::aqueduct?12.074f:8.72f;
+                V start=center-dir*lead+Y*.012f,finish=center+dir*lead;
                 Game g;g.restart(homeSeed,{id,start,dir});
                 Guide guide;
                 auto& p=guide.path;
                 p=Plot(map).find(start,{finish,Y,id,true,finish});
-                Move expected=bay.under?Move::Slide:Move::Vault;
+                Move expected=bay.passage==Shortcut::Shutter?Move::Slide:Move::Vault;
                 if(!p.arrived||p.length>25.2f||guide.cue(start)!=expected)return false;
                 bool action=false,under=false,over=false;
                 SurveyRun run;
@@ -491,7 +627,7 @@ bool workBays(){
                     g.step(run.input(g,p));
                     guide.update(g,tick);
                     auto& r=g.r;
-                    action|=r.action==(bay.under?Action::Slide:Action::Vault);
+                    action|=r.action==(bay.passage==Shortcut::Shutter?Action::Slide:Action::Vault);
                     auto at=floor.local(r.p);
                     if(fabsf(at.z)<.164f&&fabsf(at.x)<bay.width*.5f){
                         under|=r.h<bay.lip&&r.slide;
@@ -499,11 +635,11 @@ bool workBays(){
                     }
                     if(g.resetFlash>0)return false;
                 }
-                if(!guide.reached||!action||!(bay.under?under:over))return false;
+                if(!guide.reached||!action||!(bay.passage==Shortcut::Shutter?under:over))return false;
             }
         }
     }
-    return sites>=7;
+    return sites>=9;
 }
 bool interchange(int from,int to,bool tramFirst){
     Game g;g.haulTime=0;
@@ -787,6 +923,10 @@ int main(){
     check(millLift(),"Wait, board and leave the mill lift in both directions");
     check(nightPost(),"Follow the open van on both line directions, including a missed departure");
     check(workBays(),"Keep the same bay at all distances and pass over or under it both ways");
+    check(receiving(),"Jump the receiving well and get out from under the unoccupied load");
+    check(washHouse(),"Take the west rail to the linen return and cross both ways upstairs");
+    check(sortingHall(),"Land on the sorting gallery, cross the sack well and reach each level");
+    check(washSound(),"Localise the drums and sound only loaded hangers at both wheels");
     check(interchange(2,16,true)&&interchange(15,19,false),"Exit both cars in order on tram and cable connections");
     check(markTram(),"Mark a passing carriage and replan from its moving floor");
     check(signalTiming(),"The rail crossing follows the timetable, including a train at rest");

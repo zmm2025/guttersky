@@ -40,12 +40,12 @@ struct Mixer {
     static constexpr int hz=48000;
     enum Id:int {Foot=0,Grid=10,Land=20,Glove=23,Skid=25,Air=28,Click=29,
                  Wind=34,Shaft,Works,Strings,Pulse,Water,Hollow,Undertow,Press,Turbine,Walker,Shift=Walker+4,Push=Shift+3,Intake=Push+6,Engage,Venting,Pressure,Sole,Winch=Sole+17,Catch,Pawl,Train,Brake,Release,Clasp,Snap=Clasp+6,Silt=Snap+6,Brook,Leaves,Splash,Conveyor=Splash+6,Ratchet,Letters,Spray,Tide,Rollers,Brine,Cutting,Bias,Jacquard,Parade,Produce,Rattle,Crate,Millrace,Scoop,WoodSoles,WetSoles,Redcast,Cardamom,Drop,CanvasSoles,Phosphor,Downdraught,Bellows,Servos,Knuckle,Sheave=Knuckle+7,Tenter,Webbing,Effort,Petrel,Rope,Keel,Yards,
-                 Lockkeeper,Pump,Staves,Last};
+                 Lockkeeper,Pump,Staves,Tumble,Hangers,Banister,Last};
     std::array<Sample,Last> samples;
     struct Voice { int id=-1;double pos=0;float pitch=1,gain=0,pan=0;float start=0,end=0,fade=0; };
-    static constexpr int beds=45;
+    static constexpr int beds=47;
     std::array<Voice,beds+20> voices{};
-    struct Mix {float master=.7f,fx=.85f,music=.62f,rush=0,air=0,yard=0,quiet=1,duct=0,rain=0,speedway=0,depth=0,inside=0,motor=0,side=0,fan=0,fanSide=0,chain=0;TransitSound transit{};GardenSound garden{};};
+    struct Mix {float master=.7f,fx=.85f,music=.62f,rush=0,air=0,yard=0,quiet=1,duct=0,rain=0,speedway=0,depth=0,inside=0,motor=0,side=0,fan=0,fanSide=0,chain=0;TransitSound transit{};GardenSound garden{};float rail=0,glide=0;};
     struct Message {Mix mix{};Voice cue{};};
     std::array<Message,256> queue{};
     std::atomic<unsigned> pushed{},popped{};
@@ -64,7 +64,7 @@ struct Mixer {
     AudioStream stream{};
     bool enabled=false,loaded=false;
     Rng rnd{8349};
-    std::array<int,22> prev=[](){std::array<int,22> a;a.fill(-1);return a;}();
+    std::array<int,23> prev=[](){std::array<int,23> a;a.fill(-1);return a;}();
     static void callback(void* out,unsigned count){
         if(currentDevice)currentDevice->mix(static_cast<float*>(out),int(count));
     }
@@ -128,6 +128,9 @@ struct Mixer {
         samples[Lockkeeper].load(files,"lockkeeper");
         samples[Pump].load(files,"pumping");
         samples[Staves].load(files,"staves");
+        samples[Tumble].load(files,"tumble");
+        samples[Hangers].load(files,"hangers");
+        samples[Banister].load(files,"banister");
         samples[Webbing].load(files,"webbing");samples[Effort].load(files,"effort");
         samples[CanvasSoles].load(files,"canvassoles");
         samples[WoodSoles].load(files,"oaksoles");samples[WetSoles].load(files,"wetsoles");
@@ -160,6 +163,8 @@ struct Mixer {
         voices[38].id=Petrel;voices[39].id=Rope;
         voices[40].id=Keel;voices[41].id=Yards;
         voices[42].id=Lockkeeper;voices[43].id=Pump;voices[44].id=Staves;
+        voices[45].id=Tumble;
+        voices[46].id=Banister;
         voices[40].pos=.186*samples[Keel].frames;
         voices[36].id=Sheave;voices[37].id=Tenter;
         voices[32].id=Phosphor;voices[33].id=Downdraught;
@@ -216,11 +221,16 @@ struct Mixer {
         now.inside=sat(chamber*.85f+(r.floating?.16f:.04f));
         now.motor=machine;now.side=direction;
         now.transit=transit;now.garden=garden;
+        if(!quiet&&r.seat.active&&r.seat.age>=r.seat.duration){
+            auto& seat=r.seat;
+            now.glide=ease(2.6f,15.1f,seat.pace);
+            now.rail=(.123f+.151f*now.glide)*(1.f+.374f*seat.load-.28f*seat.release);
+        }
         if(quiet){
             // Freeze the mechanical accents with their machines. Keep the
             // room tone and score running while the menu is open.
             now.garden.porters=now.garden.loom=now.garden.cutter=now.transit.press=0;
-            now.garden.wheel=0;
+            now.garden.wheel=now.garden.washers=0;
         }
         now.fan=fan;now.fanSide=fanSide;
         now.chain=sat(r.focus*(.4f+.18f*r.chain));
@@ -289,6 +299,11 @@ struct Mixer {
             }
             case Cue::Vault:play(Push+variant(5,6),.26f,1.1f);play(Air,.31f,1.22f);break;
             case Cue::Brush:fabric(true,.537f*gain);break;
+            case Cue::Hanger:{
+                float t=1.25f*variant(22,8);
+                portion(Hangers,gain*.384f,rnd.range(.921f,1.061f),pan,t+.043f,t+1.248f,.16f);
+                break;
+            }
             case Cue::Rustle:fabric(true,.202f*gain);break;
             case Cue::Effort:exhale(false);break;
             case Cue::Plant:fabric(false,.23f*gain);play(Glove+variant(4,2),.48f*gain,rnd.range(.86f,1.14f),pan);break;
@@ -376,6 +391,8 @@ struct Mixer {
         float dt=frames/float(hz);
         elapsed+=dt;
         auto smoothGain=[&](float &x,float y,float k){x=damp(x,y,k,dt);};
+        smoothGain(current.rail,dest.rail,dest.rail>0?19.f:49.f);
+        if(dest.rail>0)smoothGain(current.glide,dest.glide,13.f);
         smoothGain(current.master,dest.master,18.f);smoothGain(current.music,dest.music,8.f);
         smoothGain(current.fx,dest.fx,9.f);smoothGain(current.quiet,dest.quiet,8.f);
         smoothGain(current.rush,dest.rush,dest.rush>current.rush?1.25f:.42f);
@@ -405,6 +422,10 @@ struct Mixer {
         float t=sat(current.rush+.19f*current.chain);
         float deep=current.depth,iron=current.speedway;
         auto &place=current.garden,&arrive=dest.garden;
+        if((resume||place.washers<.0001f)&&arrive.washers>.0001f)
+            voices[45].pos=arrive.washerPhase*samples[Tumble].frames;
+        smoothGain(place.washers,arrive.washers,6.52f);
+        smoothGain(place.washerPan,arrive.washerPan,12.3f);
         if((resume||place.wheel<.0001f)&&arrive.wheel>.0001f)
             voices[44].pos=arrive.wheelPhase*samples[Staves].frames;
         smoothGain(place.wheel,arrive.wheel,5.68f);smoothGain(place.wheelPan,arrive.wheelPan,9.34f);
@@ -537,6 +558,10 @@ struct Mixer {
         // phase with the wheel even after leaving and returning to it.
         loop(44,current.fx*place.wheel*.446f,float(18.258/(16*Noria::beat)));
         voices[44].pan=place.wheelPan*.868f;
+        loop(45,current.fx*place.washers*.653f,1.f);
+        voices[45].pan=place.washerPan*.816f;
+        loop(46,current.fx*current.rail,.729f+current.glide*.485f);
+        voices[46].pan=-.123f;
         for(int k=0;k<int(voices.size());k++){
             auto &voice=voices[k];if(voice.id<0)continue;
             auto &s=samples[voice.id];if(!s.frames)continue;

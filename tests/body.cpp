@@ -2171,7 +2171,7 @@ int counters(){
     float low=100,peak=0;
     for(Cell id:{Cell{5,0,1},Cell{0,0,-4},Cell{},Siphon::aqueduct}){
         auto city=City::build(id,homeSeed);
-        for(auto& bay:city.shortcuts)if(!bay.under)for(int side:{-1,1})for(int mode:{0,1,2,3}){
+        for(auto& bay:city.shortcuts)if(bay.passage==Shortcut::Counter)for(int side:{-1,1})for(int mode:{0,1,2,3}){
             auto f=bay.floor;
             V dir=f.b.z*float(side),center=f.p+Y*bay.lip;
             V from=f.p-dir*(id==Siphon::aqueduct?13.f:8.32f)+Y*.012f;

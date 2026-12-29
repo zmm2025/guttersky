@@ -1,6 +1,7 @@
 #pragma once
 #include "transit.hpp"
 #include "panels.hpp"
+#include "sections.hpp"
 #include <atomic>
 #include <thread>
 #include <mutex>
@@ -14,6 +15,7 @@ namespace gs {
 struct TileGeometry {
     Batch mesh;
     std::vector<Site> rotors;
+    std::vector<TileSection> sections;
     V center{},half{};
     void bake(const Chunk& ch,u64 seed,int lod,PanelCuts& cuts){
         mesh.clear();
@@ -36,14 +38,7 @@ struct TileGeometry {
         Architecture{mesh,Rng{ch.key},lod,ch.district}.build(ch);
         if(!ch.id.y)TransitArt{mesh}.tracks(ch.id,seed,lod);
         cuts.solve(mesh);
-        if(mesh.data.empty()){center=half=zero;return;}
-        V lo=mesh.data.front().pos,hi=lo;
-        for(const auto& v:mesh.data){
-            V p=v.pos;
-            lo={std::min(p.x,lo.x),std::min(p.y,lo.y),std::min(p.z,lo.z)};
-            hi={std::max(p.x,hi.x),std::max(p.y,hi.y),std::max(p.z,hi.z)};
-        }
-        center=(lo+hi)*.5f;half=(hi-lo)*.5f;
+        TileSection::partition(mesh,lod<2,center,half,sections);
     }
 };
 
