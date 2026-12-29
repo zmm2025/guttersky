@@ -306,7 +306,7 @@ struct Stream {
                         cleaners.emplace_back(site,n.pose);
                     if(site.type==Monument::Condenser||site.type==Monument::SluiceDial)
                         waterworks.emplace_back(site,n.pose);
-                    if(site.type==Monument::Roundel)
+                    if(site.type==Monument::Roundel||site.type==Monument::ClockFace)
                         clocks.push_back({site,n.pose,Tramway::clockOffset(n.id,seed)});
                 }
             }
@@ -592,7 +592,9 @@ struct Renderer {
             CondensingRoom(dynamic,s,0).needle(travel);
         });
         for(auto &s:stream.clocks)place(s.pose,[&]{
-            MarketArt(dynamic,s.site,0).hands(Tramway::phase(travel,s.offset));
+            MarketArt dial(dynamic,s.site,0);
+            if(s.site.type==Monument::ClockFace)dial.towerHands(BellCourt::clock(travel));
+            else dial.hands(Tramway::phase(travel,s.offset));
         });
         for(auto &s:stream.fans)place(s.pose,[&]{
             if(s.type==Monument::Exhaust){

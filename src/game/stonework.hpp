@@ -26,6 +26,23 @@ struct Stonework {
             b.bar(girder-f.x*(.5f*width+.07f),girder+f.x*(.5f*width+.07f),.276f,.283f,Kind::Girder,Bay);
         }
     }
+    void handrail(V level,V end){
+        V offset=Y*.951f;
+        V cap=Basis::along(end-level).y*.058f;
+        constexpr unsigned tag=StairRail::tag;
+        auto& rail=b.ch.handrails.emplace_back();
+        rail.foot=level;
+        rail.street=end;
+        // Keep the next waypoint on the rail closer than the street below.
+        int spans=std::max(2,int(ceilf(len(level-end)/8.6f)));
+        for(int k=0;k<=spans;k++)rail.crown.push_back(lerp(level,end,float(k)/spans)+offset);
+        b.bar(level+offset-cap,end+offset-cap,.127f,.116f,Kind::Rail,tag);
+        b.bar(level+Y*.411f,end+Y*.411f,.067f,.065f,Kind::Rail,tag|Under);
+        for(int k=0;k<=spans*3;k++){
+            V post=lerp(level,end,float(k)/(spans*3));
+            b.unit(post-Y*.102f,{.122f,.973f,.114f},Kind::Rail,tag|Pylon);
+        }
+    }
     void facet(V a,V q,V r,Finish skin){
         b.ch.shapes.push_back(Solid::face(a,q,r,Kind::Cladding,unsigned(skin)));
     }

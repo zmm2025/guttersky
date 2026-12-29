@@ -752,6 +752,30 @@ void main(){
         marble=mix(vec3(.714,.609,.451),marble*(.958+.132*grain-.31*joint),fade);
         base=marble*(.342+.537*value+.361*lit)*tone+warm*vis*(.051*rim+.18*glint);
     }
+    if(ink==89){
+        // Old red brick in running bond. Fade mortar before it falls below
+        // a pixel so distant stacks keep their colour in motion.
+        vec2 module=vec2(3.37,8.88);
+        vec2 course=uv*module;
+        float offset=mod(floor(course.y),2.)*.5;
+        course.x+=offset;
+        vec2 id=floor(course),edge=fract(course);
+        vec2 blur=aa*module;
+        float salt=hash(id+vec2(17.7,2.93));
+        float load=hash(vec2(25.7,floor(id.y*.167)));
+        float grit=hash(floor(uv*vec2(62.,84.)));
+        float age=hash(floor(uv*vec2(.275,.543)));
+        float fade=1.-smoothstep(.21,1.068,max(blur.x,blur.y));
+        float dust=1.-smoothstep(.003,.014,pixel);
+        float joint=max(line(course.x,.019,blur.x*.44),line(course.y,.043,blur.y*.44));
+        vec3 clinker=mix(vec3(.272,.106,.083),vec3(.656,.289,.141),salt);
+        clinker=mix(clinker,vec3(.344,.215,.187),.419*smoothstep(.763,.934,salt));
+        clinker*=.899+.145*load+.112*age+dust*(grit-.5)*.167;
+        clinker+=vec3(.067,.041,.028)*smoothstep(.762,.983,edge.y);
+        vec3 mortar=mix(vec3(.567,.448,.367),vec3(.731,.605,.508),load);
+        vec3 brick=mix(vec3(.463,.222,.144)*(.93+.092*age),mix(clinker,mortar,joint*.817),fade);
+        base=brick*tone*(.503+.564*value+.478*lit)+warm*(.041*rim+.113*vis*glint);
+    }
     if(ink>=65&&ink<=67){
         bool brick=ink==65;
         vec2 grid=uv*(brick?vec2(1.63,3.77):ink==66?vec2(.279,.482):vec2(.721,.289));

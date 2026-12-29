@@ -289,6 +289,8 @@ int main(){
         errors+=inspect({{0,0,4},{1,0,4},{0,0,3},{1,0,3}},level,next);
         Cell plant=Stillhouse::first;
         errors+=inspect({plant,plant+CX,plant-CX,plant+CZ,plant-CZ},level,next);
+        Cell court=BellCourt::first;
+        errors+=inspect({court,court+CX,court-CX,court+CZ,court-CZ},level,next);
     }
     for(int level:{0,1,2}){
         errors+=inspect({{5,0,-4},{6,0,-4}},level,level+1);

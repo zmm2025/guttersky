@@ -858,6 +858,57 @@ bool highBanks(){
     }
     return true;
 }
+bool heatWorks(){
+    constexpr Cell foundry=BellCourt::first,gardens=Stillhouse::first;
+    constexpr float floor=BellCourt::street;
+    V clock{.049f,BellCourt::walk(4)+.02f,-13.174f};
+    V high{17.823f,BellCourt::walk(2)+.017f,18.238f};
+    V rear{-22.8f,BellCourt::walk(3)+.016f,-18.789f};
+    V low{-18.315f,floor+.015f,19.2f};
+    Game g;
+    g.restart(homeSeed,{foundry,clock,Z});
+    g.haulTime=12.947;
+    int rings=0;
+    for(int i=0;i<32;i++){
+        g.events.sounds.clear();
+        g.step({});
+        for(auto& e:g.events.sounds)if(e.type==Cue::Toll){
+            if(e.amount<.63f||!BellCourt::toll(g.haulTime,g.haulTime-tick))return false;
+            rings++;
+        }
+    }
+    if(rings!=1||g.garden.court<.82f)return false;
+    auto run=[&](u64 seed,Cell a,V start,Cell b,V end,Move use,float limit){
+        Atlas atlas({a,seed,start});
+        V goal=Fold::frame(a,b).point(end);
+        auto path=Plot(atlas).find(start,{goal,atlas.vertical(goal),b,true,goal});
+        if(!path.arrived||path.length>limit)return false;
+        int n=0;
+        for(auto& step:path.steps)n+=step.move==use;
+        if(use!=Move::Walk&&n<1)return false;
+        if(use==Move::Jump&&n!=1)return false;
+        if(len2(start-clock)<.01f){
+            int rides=0,scales=0;
+            Move last=Move::Walk;
+            for(auto& step:path.steps){
+                if(step.move==Move::Rail&&last!=step.move)rides++;
+                scales+=step.move==Move::Vault;
+                last=step.move;
+            }
+            if(rides!=4||scales!=1)return false;
+        }
+        return follow(path,seed,"Heat mains");
+    };
+    for(auto seed:{homeSeed,u64(49627)}){
+        Borough lot(gardens,seed);
+        V west{-20.455f,Stillhouse(lot).roof+.016f,18.615f};
+        if(!run(seed,foundry,high,gardens,west,seed==homeSeed?Move::Jump:Move::Walk,48.f)||
+           !run(seed,gardens,west,foundry,high,Move::Jump,48.f))return false;
+    }
+    return run(homeSeed,foundry,rear,foundry,high,Move::Rail,94.f)&&
+           run(homeSeed,foundry,clock,foundry,low,Move::Rail,246.f)&&
+           run(homeSeed,foundry,{-32,floor,.719f},foundry,{33.1f,floor,1},Move::Slide,73.f);
+}
 bool filtration(){
     constexpr Cell plant=Stillhouse::first;
     Fabric district(plant,homeSeed);
@@ -965,6 +1016,7 @@ int main(){
     check(replaced(),"A shorter replacement route starts at the current feet");
     check(roofCourts(),"Reach both apartment roofs and time the outside service lift");
     check(filtration(),"Drop to the basins, cross the sorting deck and ride the updraft to the shutter");
+    check(heatWorks(),"Reach the gardens by roof, ride down from the bells and slide under the shutter");
     check(upperPorches(),"Climb to both upper galleries and descend to the courtyard");
     check(oppositeBanks(),"Cross the folded city both ways and enter the marked chimney gallery");
     check(wallMark(),"Offer a nearby approach only for a wall hit");

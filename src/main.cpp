@@ -542,10 +542,14 @@ struct App {
                 selected=(selected+stopCount-1)%stopCount;
             if(IsKeyPressed(KEY_DOWN)||IsKeyPressedRepeat(KEY_DOWN)||IsKeyPressed(KEY_S)||wheel<0)
                 selected=(selected+1)%stopCount;
+            if(IsKeyPressed(KEY_LEFT)||IsKeyPressed(KEY_PAGE_UP)||(click&&ui.pageHover(-1)))
+                selected=Ui::pageTurn(selected,-1);
+            if(IsKeyPressed(KEY_RIGHT)||IsKeyPressed(KEY_PAGE_DOWN)||(click&&ui.pageHover(1)))
+                selected=Ui::pageTurn(selected,1);
             bool middle=active&&IsMouseButtonPressed(MOUSE_BUTTON_MIDDLE);
             bool mark=active&&(IsKeyPressed(KEY_M)||(click&&ui.routeButton()));
             if(click||middle)for(int i=0;i<stopCount;i++)
-                if(ui.stopRow(i)){selected=i;mark|=middle;break;}
+                if(ui.stopRow(i,selected)){selected=i;mark|=middle;break;}
             if(mark){
                 guide.destination(game,stops[selected].anchor(game.city.seed));
                 change(Screen::Play);
@@ -619,7 +623,7 @@ struct App {
         if(screen==Screen::Replay)playback(watching?dt:0);
         else mixer.tape.live(screen==Screen::Play);
         if(screen==Screen::Starts){
-            if(cap.test)selected=int(time*2.f)%stopCount;
+            if(cap.test)selected=cap.departure>=0&&cap.departure<stopCount?cap.departure:int(time*2.f)%stopCount;
             if(shown<0||(selected!=shown&&time>=selectionTime))showStart();
             if(active)previewTime+=dt;
         }

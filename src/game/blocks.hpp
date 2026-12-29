@@ -30,9 +30,9 @@ enum class Monument:unsigned { Turbine, Fig, Flowering, Reed, Vine, Citrus, Herb
     Watermark, Selvedge, Skein, Banner, WeaveShop, Creel, Pinion, Pattern, Jacquard, Proof, DryingBed, ServicePlate,
     Grocer, Lightwell, Gable, Roundel, Lantern, Spillway, Landing, Furnace, Kite, Chase, Tenement, Counter, Registry, Loft, Exhaust, Passage, CourtSign, CourtDoor, Ropery, HoistLip,
     LaundryWall, WashSign, Cleaners, Dispatch, Postmark, BeltPost, Condenser, StillSign, SluiceDial,
-    SortingLip, Clerestory };
+    SortingLip, Clerestory, ClockFace, FoundryBell, BellSign };
 enum class MillLabel {Rise,Dock,Stairs,Packing,Pattern,Air};
-enum class Finish:unsigned { Stucco, Glazed, Indigo, Wood, Onyx, Warm, Straw, Salt, Brick, Leafage, Tile, Clear, Basalt, Halite, StoneCap, CastIron, Copper, Skylight, Terrazzo, Fired, Plaster, Zinc, Shale, Plank, RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion, Gauge };
+enum class Finish:unsigned { Stucco, Glazed, Indigo, Wood, Onyx, Warm, Straw, Salt, Brick, Leafage, Tile, Clear, Basalt, Halite, StoneCap, CastIron, Copper, Skylight, Terrazzo, Fired, Plaster, Zinc, Shale, Plank, RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion, Gauge, RedBrick };
 struct Site {
     Monument type;V at;Basis frame;float size;u64 key;V dims{};
     // Large fitted objects have a solid public face even when the shelf
@@ -49,7 +49,7 @@ struct Enclosure {
     int market=0;
     bool lantern=false;
     float bendRadius=0;
-    bool settling=false,condensing=false;
+    bool settling=false,condensing=false,bells=false;
     float amount(V p)const{
         V d=half-abs3(p-center);
         if(radius>0&&p.y>outlet.y-8.f){
@@ -83,6 +83,7 @@ struct PublicStair {
     std::vector<std::vector<V>> branches;
     int cage=-1;
     V lowerStop{},upperStop{};
+    std::vector<V> streetDoors;
     static constexpr float rise=3.44f;
     struct Canopy {V center{},half{},edge{},out{};} cover;
     explicit operator bool()const{return !up.empty();}

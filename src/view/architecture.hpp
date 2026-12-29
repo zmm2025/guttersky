@@ -195,7 +195,23 @@ struct Architecture {
         if(lod>1)return;
         for(float hand:{1.f,-1.f}){
             V f=w*hand,right=u*hand,p=s.c+f*(c+.008f);
-            if(!shutter&&(s.key&Laundry)){
+            if(!shutter&&(s.key&Drum)){
+                // A beam scale with its dial recessed below the brass top.
+                m.rect(p,right*(a-.086f),v*(b-.112f),Verdigris);
+                V at=p+f*.012f;
+                signboard(at-right*.427f,right,v,1.52f,.384f,"BRASS",DarkPlate,Opal);
+                V dial=at+right*.818f;
+                m.pipe(dial,dial+f*.037f,.33f,.314f,Bronze,24,true,1,right);
+                m.pipe(dial+f*.032f,dial+f*.048f,.286f,.286f,Chalk,24,true,1,right);
+                if(!lod){
+                    for(int i=-6;i<=6;i++){
+                        V d=right*sinf(i*.321f)+v*cosf(i*.321f);
+                        m.rect(dial+f*.055f+d*.229f,cross(d,f)*.009f,d*(i%3?.027f:.047f),DarkPlate);
+                    }
+                    m.rect(dial+f*.06f+v*.087f,right*.013f,v*.113f,Hibiscus);
+                    m.pipe(dial+f*.064f,dial+f*.079f,.041f,.041f,Zinc,8,true,1,right);
+                }
+            }else if(!shutter&&(s.key&Laundry)){
                 m.rect(p,right*(a-.109f),v*(b-.116f),Peacock);
                 for(float s:{-.18f,.18f})m.rect(p+v*s+f*.008f,right*(a-.179f),v*.036f,Suncloth);
                 lettering(m,p+f*.016f,right,v,.183f,"LINEN",Opal);
@@ -607,8 +623,8 @@ struct Architecture {
     static Ink cover(const Solid& s){
         constexpr Ink treatments[]={Lime,Enamel,Ultramarine,Fir,Cinder,Sandstone,Suncloth,SeaGlass,Hibiscus,Moss,Mosaic,SlateGlass,Fieldstone,SaltVein,Crust,Verdigris,Bronze,
                                     Skylight,Terrazzo,Fired,Plaster,Zinc,Shale,Plank,
-                                     RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion, Enamel};
-        static_assert(std::size(treatments)==int(Finish::Gauge)+1);
+                                     RedCanvas, GreenCanvas, OchreCanvas, BlueCanvas, Opal, Mullion, Enamel,RedBrick};
+        static_assert(std::size(treatments)==int(Finish::RedBrick)+1);
         return treatments[s.key];
     }
     void planted(const Solid& s){
@@ -1103,6 +1119,9 @@ struct Architecture {
             else if(s.type==Monument::Cleaners)WashArt(m,s,lod).runner();
             else if(s.type==Monument::Condenser)CondensingRoom(m,s,lod).bank();
             else if(s.type==Monument::StillSign)CondensingRoom(m,s,lod).lintel();
+            else if(s.type==Monument::ClockFace)MarketArt(m,s,lod).towerDial();
+            else if(s.type==Monument::FoundryBell)MarketArt(m,s,lod).bell();
+            else if(s.type==Monument::BellSign)MarketArt(m,s,lod).bellSign();
             else if(s.type==Monument::SluiceDial)CondensingRoom(m,s,lod).registerPlate();
             else if(s.type==Monument::Clerestory)CondensingRoom(m,s,lod).canopy();
             else if(s.type==Monument::SortingLip)CondensingRoom(m,s,lod).loading();

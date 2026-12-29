@@ -245,9 +245,11 @@ struct Stillhouse : Houses {
                 }
                 for(float r:{a,11.31f,17.68f,23.53f}){
                     V post={x,street,j*r};
-                    b.clad(post,{1.399f,roof-street+1.045f,1.068f},F::Fired);
+                    bool passage=b.ch.id==first&&i<0&&j>0&&r>16.f&&r<20.f;
+                    b.clad(post,{1.399f,roof-street+(passage?0.f:1.045f),1.068f},F::Fired);
                     if(!close())continue;
-                    b.clad(post+X*(i*.721f)+Y*2.111f,{.113f,stage*3.78f,.479f},F::Warm);
+                    float height=passage?roof-street-2.559f:stage*3.78f;
+                    b.clad(post+X*(i*.721f)+Y*2.111f,{.113f,height,.479f},F::Warm);
                 }
                 if(!close())continue;
                 for(int k=0;k<3;k++){
@@ -306,7 +308,11 @@ struct Stillhouse : Houses {
             if(close()){
                 b.railing({i*(start-.123f),roof,end*4.131f},{i*(start-.123f),roof,end*(door+.116f)},.907f);
                 b.railing({i*start,roof,end*4.12f},{i*(finish-.124f),roof,end*4.12f},.904f);
-                b.railing({i*(finish-.114f),roof,-end*23.894f},{i*(finish-.114f),roof,end*3.592f},.853f);
+                if(i<0&&b.ch.id==first){
+                    float x=i*(finish-.114f);
+                    b.railing({x,roof,-3.592f},{x,roof,16.12f},.853f);
+                    b.railing({x,roof,21.769f},{x,roof,23.894f},.853f);
+                }else b.railing({i*(finish-.114f),roof,-end*23.894f},{i*(finish-.114f),roof,end*3.592f},.853f);
             }
         }
         for(int k:{-1,1}){

@@ -175,7 +175,11 @@ struct SurveyRun {
             V u=norm(reject(b.p-a.p,up)),v=norm(reject(c.p-b.p,up));
             if(dot(u,v)>=.86f)continue;
             bool stairs=a.material==Kind::Stair||b.material==Kind::Stair||c.material==Kind::Stair;
-            if(stairs)stride=std::min(stride,1.353f);
+            // Take a square entry onto the first uphill tread. Cutting
+            // this corner at speed can put the feet under the stringer.
+            bool toe=c.material==Kind::Stair&&b.material!=Kind::Stair&&dot(c.p-b.p,up)>.066f;
+            if(toe&&dot(u,v)<.45f)stride=std::min(stride,.591f);
+            else if(stairs)stride=std::min(stride,1.353f);
             else if(b.move==Move::Walk&&c.move==Move::Walk)stride=std::min(stride,1.497f);
         }
         V go=at(stride)-pos,look=at(5.14f)-pos;
@@ -240,8 +244,13 @@ struct SurveyRun {
             const auto& s=walk[k];
             if(s.move==Move::Ride)break;
             if(s.move==Move::Rail){
-                float left=dot(s.edge-pos,norm(reject(s.side,up)));
-                if((left<2.867f&&left>.11f)||r.seat.active)in.duck=true;
+                V axis=norm(reject(s.side,up));
+                float left=dot(s.edge-pos,axis);
+                // Wait until the runner has rounded the landing. Crouching
+                // across it would start a knee slide before the mount.
+                bool line=fabsf(dot(s.edge-pos,cross(axis,up)))<.757f&&
+                          dot(norm(reject(f.b*r.v,up)),axis)>.838f;
+                if((line&&left<2.867f&&left>.11f)||r.seat.active)in.duck=true;
                 break;
             }
             if(s.move!=Move::Slide)continue;

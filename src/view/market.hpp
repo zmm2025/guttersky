@@ -235,6 +235,100 @@ struct MarketArt:Interior {
             }
         }
     }
+    void bellSign(){
+        cut(0,0,.086f,w,h,.184f,Verdigris);
+        tile(0,0,.194f,w-.123f,h-.164f,Bronze);
+        tile(0,0,.213f,w-.239f,h-.279f,DarkPlate);
+        if(lod>1)return;
+        lettering(m,at(0,.167f,.235f),x,y,.458f,"BELL COURT",Opal);
+        lettering(m,at(0,-.326f,.234f),x,y,.227f,trade()?"WEIGH HOUSE":"CASTING HALL",Marigold);
+        for(float s:{-1.f,1.f}){
+            cut(w*.383f*s,.833f,.115f,.077f,.662f,.088f,Bronze);
+            cut(w*.46f*s,0,.231f,.115f,.593f,.069f,Opal);
+        }
+    }
+    void bell(){
+        int n=lod==0?32:lod==1?18:12;
+        auto up=[&](float rise){return p+y*(h*rise);};
+        auto cast=[&](float low,float high,float a,float b,Ink k,float shade=1){
+            m.pipe(up(low),up(high),a*h,b*h,k,n,false,shade,x);
+        };
+        // Cast rim, sound bow, waist, shoulder, crown. The mouth is open.
+        cast(0,.058f,.557f,.582f,Bronze);
+        cast(.058f,.121f,.582f,.493f,Marigold,.73f);
+        cast(.121f,.214f,.493f,.433f,Bronze);
+        cast(.214f,.407f,.433f,.371f,Verdigris);
+        cast(.407f,.675f,.371f,.332f,Verdigris,.954f);
+        cast(.675f,.792f,.332f,.314f,Bronze);
+        cast(.792f,.865f,.314f,.267f,Verdigris);
+        cast(.865f,.91f,.267f,.113f,Bronze);
+        m.pipe(up(.91f),up(1.f),h*.119f,h*.114f,Bronze,n,true,1,x);
+        m.band(p,x,z,h*.558f,h*.074f,Bronze,n);
+        cast(.324f,0,.332f,.486f,DarkPlate,.77f);
+        m.pipe(up(.326f),up(.342f),h*.339f,h*.328f,Cinder,n,true,.89f,x);
+        if(lod>1)return;
+        cast(.184f,.202f,.468f,.454f,Marigold);
+        cast(.236f,.267f,.436f,.421f,Bronze);
+        cast(.643f,.666f,.347f,.345f,Marigold);
+        cast(.695f,.725f,.33f,.339f,Marigold,.849f);
+        m.pipe(up(.341f),up(-.032f),.022f*h,.024f*h,Bronze,n,true,.847f,x);
+        m.pipe(up(-.049f),up(.016f),.059f*h,.083f*h,DarkPlate,n,true,1,x);
+        m.pipe(up(.016f),up(.087f),.083f*h,.031f*h,DarkPlate,n,true,.921f,x);
+        for(float s:{-1.f,1.f})m.band(up(.919f)+x*(h*s*.126f),x,y,h*.096f,h*.032f,Bronze,10);
+        if(!lod)for(int i=0;i<16;i++){
+            float a=tau*i/16;
+            V n=x*cosf(a)+z*sinf(a),u=cross(y,n);
+            V spot=up(.561f)+n*(h*.358f);
+            m.rect(spot,u*(.017f*h),(y*.043f-n*.006f)*h,Suncloth);
+            m.rect(up(.524f)+n*(h*.365f),u*(.038f*h),y*(.008f*h),Bronze);
+        }
+    }
+    // A face of fired blue enamel. Graduations mark the same time on
+    // all four elevations, even as the tower enters a new survey frame.
+    void towerDial(){
+        float r=h*.5f;
+        V c=at(0,r,.157f);
+        int n=lod<2?56:24;
+        m.pipe(c-z*.261f,c,r*1.08f,r*1.036f,Bronze,n,true,1,y);
+        m.pipe(c-z*.071f,c+z*.078f,r*.982f,r*.958f,Ultramarine,n,true,1,y);
+        m.band(c+z*.114f,x,y,r*.926f,.078f,Lime,n);
+        m.band(c+z*.108f,x,y,r*.604f,.109f,Marigold,n);
+        m.band(c+z*.107f,x,y,r*.562f,.044f,Suncloth,n);
+        for(int i=0;i<12;i++){
+            float t=i*pi/6.f;
+            V arm=x*sinf(t)+y*cosf(t),side=cross(arm,z);
+            V label=c+arm*(r*.743f)+z*.143f;
+            if(lod<2){
+                int hour=i?i:12;
+                if(hour>9)numeral(m,label-x*.307f,x,y,.831f,1,Opal);
+                numeral(m,label+x*(hour>9?.301f:0.f),x,y,.831f,hour%10,Opal);
+            }
+            m.rect(c+arm*(r*.886f)+z*.126f,side*.058f,arm*.156f,Opal);
+            m.rect(c+arm*(r*.44f)+z*.122f,side*.059f,arm*(i%3?.312f:.485f),Suncloth);
+            if(!lod)for(int j=1;j<5;j++){
+                float a=t+j*tau/60;
+                V u=x*sinf(a)+y*cosf(a);
+                m.rect(c+u*(r*.884f)+z*.138f,cross(u,z)*.019f,u*.081f,Chalk);
+            }
+        }
+        if(lod<2){
+            lettering(m,c+y*.81f+z*.174f,x,y,.386f,"BELL",Opal);
+            lettering(m,c-y*.8f+z*.176f,x,y,.334f,"COURT",Chalk);
+        }
+    }
+    void towerHands(double time){
+        V c=at(0,h*.5f,.385f);
+        for(int i=0;i<3;i++){
+            double period=i==0?43200.:i==1?3600.:60.;
+            float a=tau*float(fmod(i==2?floor(time):time,period)/period);
+            V axis=x*sinf(a)+y*cosf(a);
+            float w=i==0?.168f:i==1?.106f:.046f;
+            float reach=h*(i==0?.258f:i==1?.39f:.449f);
+            m.rect(c+axis*((reach-.688f)*.5f),cross(axis,z)*w,axis*((reach+.688f)*.5f),i==2?Vermilion:Opal);
+            c+=z*.056f;
+        }
+        m.pipe(c-z*.273f,c,.361f,.217f,Bronze,16,true,1,y);
+    }
     void dial(){
         // Read seconds until arrival on either side of a cast case.
         int count=lod?36:68;

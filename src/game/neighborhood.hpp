@@ -15,6 +15,7 @@
 #include "kitecourt.hpp"
 #include "quarters.hpp"
 #include "stillhouse.hpp"
+#include "bellcourt.hpp"
 #include "nightwash.hpp"
 #include "chandlers.hpp"
 #include "coopers.hpp"
@@ -49,7 +50,7 @@ struct Land {
             if(c==CZ)return Habitats;
             if(c==CX-CZ)return Substation;
             if(c==-CX-CZ)return Habitats;
-            if(c==Stillhouse::first)return Purifier;
+            if(c==Stillhouse::first||c==BellCourt::first)return Purifier;
             if(c.x==-1&&c.z==-2)return Purifier;
             if(c.x==1&&c.z==-2)return Kilns;
             if(c.x==-1&&c.z==-3)return Causeway;
@@ -504,6 +505,13 @@ struct Fabric : Borough {
         if(id==Cell{-2,0,2}||id==Cell{1,0,1})return false;
         return imod(id.x+id.z*3,5)==1;
     }
+    bool bellCourt()const{
+        auto id=ch.id;
+        if(land.place!=Place::Purifier||land.empty||stillhouse())return false;
+        if(id==BellCourt::first)return true;
+        if(id==Cell{1,0,1}||id.y||!BellCourt::fits(id))return false;
+        return imod(id.x*2+id.z,7)==4;
+    }
     bool tradeQuarter()const{
         if(land.empty||Drydock::inside(ch.id)||Siphon::terminal(ch.id-CX)||home||yard(ch.id,seed)||wharf||ch.id==CX||ch.id==CX-CZ)return false;
         if(land.place==Place::Street)return true;
@@ -512,7 +520,7 @@ struct Fabric : Borough {
     }
     // The plant shares the street grid and footbridges with the shops.
     // Only a trade quarter can supply a shop's departure address.
-    bool neighborhood()const{return tradeQuarter()||stillhouse();}
+    bool neighborhood()const{return tradeQuarter()||stillhouse()||bellCourt();}
     // Market loading alleys also serve the workshops behind them.
     // A river cut or a cable span has no matching street on its side.
     bool streetFront()const{
@@ -607,6 +615,10 @@ struct Fabric : Borough {
         }else if(wharf){
             ch.hub={0,street,0};
             Quay{{*this},wharf}.make();
+        }else if(bellCourt()){
+            settled=true;
+            carriageway(true);
+            BellCourt(*this).make();
         }else if(stillhouse()){
             settled=true;
             carriageway(true);
@@ -665,6 +677,7 @@ struct Fabric : Borough {
                 if(len2(outward)<.8f)undercity();
             }
         }
+        if(ch.id==BellCourt::first||ch.id==Stillhouse::first)SteamWalk{{*this}}.make();
         if(!connect||far())return;
         if(broad()){
             // A crossing can span two detail levels. Survey with the same

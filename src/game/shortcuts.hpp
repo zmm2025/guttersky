@@ -149,10 +149,13 @@ struct Shortcuts {
         if(len2(gap)>sq(1.913f)||fabsf(dot(gap,up))>.18f||
            dot(gap,into)>1.319f||dot(gap,into)<-.69f)return false;
         int l=i,r=i;
+        // A narrow switchback gives the rider a shorter straight run.
+        // Only shorten the entry on a steep, continuous downhill rail.
+        bool steep=dot(line.front()-line.back(),up)>.38f*len(line.front()-line.back());
         for(;l>=copied;--l){
             V approach=rail.foot-steps[l].p;
             if(steps[l].move!=Move::Walk||fabsf(dot(approach,up))>.175f)return false;
-            if(dot(approach,into)>4.62f||
+            if(dot(approach,into)>(steep?2.748f:4.62f)||
                (l==0&&copied==0&&dot(approach,into)>3.24f))break;
         }
         if(l<copied||dot(norm(rail.foot-steps[l].p),into)<.927f)return false;
@@ -164,7 +167,7 @@ struct Shortcuts {
                dot(delta,out)>=-.198f&&step.material!=Kind::Stair)break;
         }
         if(r+2>=int(steps.size())||dot(steps[r+2].p-rail.street,out)<-.62f)return false;
-        V enter=rail.foot-into*3.186f;
+        V enter=rail.foot-into*(steep?2.423f:3.186f);
         if(!clear(steps[l].p,enter,up)||!clear(enter,rail.foot-into*.587f,up))return false;
         for(size_t j=1;j<line.size();++j){
             V from=line[j-1],to=line[j];
